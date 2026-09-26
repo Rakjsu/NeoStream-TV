@@ -104,6 +104,13 @@ html[data-contrast="alto"] .seek-focused .progress-bar {
     box-shadow: none !important;
 }
 
+/* A bolinha da barra focada acompanha o anel: amarela, com aro preto para
+   não sumir no preenchimento nem no contorno amarelo da barra (T006). */
+html[data-contrast="alto"] .seek-focused .progress-handle {
+    background: #ffe600;
+    box-shadow: 0 0 0 3px #000;
+}
+
 html[data-contrast="alto"] .settings-option.selected,
 html[data-contrast="alto"] .quality-menu-item.selected {
     border-bottom: 4px solid #ffe600;
