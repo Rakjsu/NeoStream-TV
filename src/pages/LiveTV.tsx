@@ -21,6 +21,7 @@ import { EpgGrid } from '../components/EpgGrid';
 import { FavoritesNowPanel, SportsPanel } from '../components/LivePanels';
 import { RemindersPanel } from '../components/RemindersPanel';
 import { reminderService } from '../services/reminderService';
+import { dentroDoArquivo } from '../services/janelaDeArquivo';
 import { favoriteOrder, isRadioChannel, isSportsCategory, type SportsEvent } from '../services/liveDiscovery';
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
 import { VideoPlayer, type PlayerChannel } from '../components/VideoPlayer';
@@ -548,9 +549,11 @@ export function LiveTV() {
     };
 
     // Programa reproduzível na fila: passado e com arquivo (campo ausente
-    // conta como reproduzível — o canal já passou pelo gate de tv_archive)
-    const isArchivable = (program: EpgProgram, nowMs: number) =>
-        program.end <= nowMs && program.hasArchive !== false;
+    // conta como reproduzível — o canal já passou pelo gate de tv_archive) e
+    // ainda dentro da janela que o provedor guarda (T056: o ⏮ anterior não
+    // pode cair num programa já apagado)
+    const isArchivable = (channel: LiveStream, program: EpgProgram, nowMs: number) =>
+        program.end <= nowMs && program.hasArchive !== false && dentroDoArquivo(program, channel, nowMs);
 
     const advanceArchive = () => {
         if (!archivePlayback) return;
@@ -580,7 +583,7 @@ export function LiveTV() {
         if (!archivePlayback) return -1;
         const nowMs = Date.now();
         for (let i = archivePlayback.index - 1; i >= 0; i--) {
-            if (isArchivable(archivePlayback.programs[i], nowMs)) return i;
+            if (isArchivable(archivePlayback.channel, archivePlayback.programs[i], nowMs)) return i;
         }
         return -1;
     };

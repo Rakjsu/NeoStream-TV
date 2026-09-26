@@ -144,3 +144,19 @@
     font-weight: 700;
     white-space: nowrap;
 }
+
+/* Programa mais velho que o arquivo do canal (T056) */
+.agenda-badge-expired {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.agenda-aviso {
+    padding: 10px 24px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    color: #facc15;
+    font-size: 15px;
+    text-align: center;
+}
