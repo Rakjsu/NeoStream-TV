@@ -89,6 +89,18 @@ export function MyList({ onNavigate }: MyListProps) {
         loadItems();
     };
 
+    // "Limpar Tudo" pelo OK E pelo clique (T038): o primeiro arma, o segundo
+    // apaga. O clique chamava o clearAll direto — um toque do ponteiro
+    // apagava a lista inteira sem a confirmação que o OK sempre pediu.
+    const armarOuLimpar = () => {
+        if (clearArmed) {
+            clearAll();
+            setClearArmed(false);
+        } else {
+            setClearArmed(true);
+        }
+    };
+
     const movies = items.filter(item => item.type === 'movie');
     const series = items.filter(item => item.type === 'series');
     const listaAtiva = activeTab.startsWith('list:')
@@ -265,12 +277,7 @@ export function MyList({ onNavigate }: MyListProps) {
         if (focusArea === 'tabs') {
             if (focusedTabIndex >= tabs.length) {
                 // Apagar tudo é irreversível: o primeiro OK arma, o segundo faz
-                if (clearArmed) {
-                    clearAll();
-                    setClearArmed(false);
-                } else {
-                    setClearArmed(true);
-                }
+                armarOuLimpar();
                 return;
             }
             const aba = tabs[focusedTabIndex];
@@ -418,7 +425,7 @@ export function MyList({ onNavigate }: MyListProps) {
                 {temLimparTudo && (
                     <button
                         className={`clear-btn ${focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
-                        onClick={clearAll}
+                        onClick={armarOuLimpar}
                     >
                         <span>🗑️</span>
                         <span>{clearArmed ? 'OK de novo apaga' : 'Limpar Tudo'}</span>
@@ -550,7 +557,10 @@ export function MyList({ onNavigate }: MyListProps) {
                                     className="remove-btn"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        removeItem(item);
+                                        // O mesmo do 🔴 (T038): numa lista nomeada tira
+                                        // DELA — o removeItem apagava da lista padrão,
+                                        // que nem estava na tela
+                                        removerDaVista(item);
                                     }}
                                 >
                                     🗑️

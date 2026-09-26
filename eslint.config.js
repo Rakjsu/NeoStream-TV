@@ -33,6 +33,24 @@ export default defineConfig([
       // bundle gerado em scripts/build-tizen.mjs — ver scripts/tizen-polyfills.mjs.
       polyfills: POLYFILLS_DO_BUILD,
     },
+    rules: {
+      // Atributo de HTML que o Chromium 69 descarta calado (T038). O compat
+      // acima só olha API de JS e o scripts/check-tizen-css.mjs só lê .css:
+      // `loading="lazy"` (Chrome 77) compilava, passava no lint, funcionava no
+      // navegador e na TV baixava a imagem na hora — passou sete vezes. Casa
+      // na árvore sintática: comentário e texto que só CITAM o atributo não contam.
+      'no-restricted-syntax': ['error', ...[
+        "JSXAttribute[name.name='loading'] :matches(Literal[value='lazy'], TemplateElement[value.cooked='lazy'])",
+        "CallExpression[callee.property.name='setAttribute'][arguments.0.value='loading'][arguments.1.value='lazy']",
+        "AssignmentExpression[left.property.name='loading'][right.value='lazy']",
+        "Property[key.name='loading'][value.value='lazy']",
+      ].map(selector => ({
+        selector,
+        message: 'loading="lazy" chegou no Chrome 77 e a TV roda 69: lá o atributo é ignorado e a imagem '
+          + 'baixa na hora. Use <ImagemPreguicosa> / <PosterPreguicoso> (IntersectionObserver, Chrome 51), '
+          + 'ou só tire o atributo se a lista já monta apenas o que está na tela.',
+      }))],
+    },
   },
   {
     // Os testes rodam em node e jsdom, nunca na TV: cobrar deles a
