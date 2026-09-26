@@ -52,6 +52,10 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
             const currentIndex = list.findIndex(p => p.start <= now && p.end > now);
             if (currentIndex >= 0) setFocusedIndex(currentIndex);
             else if (list.length > 0) setFocusedIndex(list.length - 1);
+        }).catch(() => {
+            // O getDayEpg rejeita na falha de rede: sem isto a agenda ficava
+            // em "Carregando programação..." pra sempre
+            if (!cancelled) setPrograms([]);
         });
         return () => { cancelled = true; };
     }, [channel.stream_id]);

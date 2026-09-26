@@ -1,0 +1,321 @@
+// @vitest-environment jsdom
+//
+// 📡 Um tropeço de rede virava "Sem programação" naquele canal (T058).
+//
+// O get_simple_data_table tem timeout de 15 s e o guia dispara ~10 pedidos ao
+// abrir, 3 de cada vez: no Wi-Fi da TV um ou outro estoura. O catch do
+// getDayEpg devolvia [] — igual a um canal que não tem EPG — e a grade gravava
+// esse [] como entregue: a linha dizia "Sem programação" e nada pedia de novo
+// enquanto o guia estivesse aberto.
+//
+// Os testes montam a grade e o epgService DE VERDADE e só trocam a rede (o
+// api.getSimpleDataTable): é o caminho inteiro que a TV percorre.
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { render, cleanup, act, waitFor } from '@testing-library/react';
+import { EpgGrid } from './EpgGrid';
+import { ChannelAgendaOverlay } from './ChannelAgendaOverlay';
+import { epgService } from '../services/epgService';
+import { api } from '../services/api';
+import type { LiveStream } from '../types';
+
+const canais = (quantos: number): LiveStream[] =>
+    Array.from({ length: quantos }, (_, i) => ({
+        num: i + 1,
+        name: `Canal ${i + 1}`,
+        stream_type: 'live',
+        stream_id: i + 1,
+        stream_icon: '',
+        epg_channel_id: '',
+        added: '0',
+        category_id: '1',
+        custom_sid: '',
+        tv_archive: 0,
+        direct_source: '',
+        tv_archive_duration: 0,
+    }) as unknown as LiveStream);
+
+const b64 = (texto: string) =>
+    btoa(String.fromCharCode(...new TextEncoder().encode(texto)));
+
+/** Resposta do provedor: um programa no ar agora, com o título carimbando o canal. */
+const respostaDe = (streamId: number) => {
+    const agora = Math.floor(Date.now() / 1000);
+    return {
+        epg_listings: [{
+            title: b64(`Programa ${streamId}`),
+            description: '',
+            start_timestamp: agora - 30 * 60,
+            stop_timestamp: agora + 60 * 60,
+        }],
+    };
+};
+
+/** Canais cuja requisição estoura (como o timeout de 15 s do api.ts). */
+let falham: Set<number>;
+/** Canais que respondem, mas sem programa nenhum (o "vazio" de verdade). */
+let vazios: Set<number>;
+/** Canais cujo PRÓXIMO pedido fica pendurado até o teste soltar com erro. */
+let prender: Set<number>;
+let soltarComErro: Map<number, () => void>;
+
+beforeEach(() => {
+    epgService.clearCache();
+    falham = new Set();
+    vazios = new Set();
+    prender = new Set();
+    soltarComErro = new Map();
+    vi.spyOn(api, 'getSimpleDataTable').mockImplementation(async (streamId: number) => {
+        if (prender.has(streamId)) {
+            prender.delete(streamId);
+            return new Promise<never>((_, rejeitar) => {
+                soltarComErro.set(streamId, () => rejeitar(new Error('Tempo esgotado. O servidor demorou muito para responder.')));
+            });
+        }
+        if (falham.has(streamId)) {
+            throw new Error('Tempo esgotado. O servidor demorou muito para responder.');
+        }
+        if (vazios.has(streamId)) return { epg_listings: [] };
+        return respostaDe(streamId);
+    });
+});
+
+afterEach(async () => {
+    cleanup();
+    // Deixa terminar a carga que ainda estava pendurada (não vaza pro próximo)
+    await new Promise(resolve => setTimeout(resolve, 0));
+    vi.restoreAllMocks();
+    epgService.clearCache();
+});
+
+function montar(lista: LiveStream[], onPlay: (canal: LiveStream) => void = () => { /* não interessa */ }) {
+    return render(
+        <EpgGrid
+            channels={lista}
+            initialChannelId={lista[0].stream_id}
+            onClose={() => { /* não interessa */ }}
+            onPlay={onPlay}
+            onPlayArchive={() => { /* não interessa */ }}
+            onToggleReminder={() => false}
+            isReminded={() => false}
+        />
+    );
+}
+
+/** OK do controle como a Samsung manda (`key` chega 'Unidentified'). */
+function ok() {
+    act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Unidentified', keyCode: 13, bubbles: true, cancelable: true,
+        }));
+    });
+}
+
+function tecla(key: string, keyCode: number) {
+    act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, bubbles: true, cancelable: true }));
+    });
+}
+
+const pedidos = () => vi.mocked(api.getSimpleDataTable).mock.calls.map(([id]) => id);
+const linhaDo = (numero: number) =>
+    Array.from(document.querySelectorAll<HTMLElement>('.epgrid-row'))
+        .find(linha => linha.querySelector('.epgrid-channel-name')?.textContent === `Canal ${numero}`);
+const textoDa = (numero: number) => linhaDo(numero)?.textContent ?? '';
+
+/**
+ * Espia o getDayEpg SEM trocá-lo (o epgService continua o de verdade): conta o
+ * que a GRADE pede (o cache de 10 min do serviço esconderia isso da rede) e
+ * guarda a promessa de cada pedido.
+ */
+function espiarGetDayEpg() {
+    const original = epgService.getDayEpg.bind(epgService);
+    const entregas: { id: number; promessa: Promise<unknown> }[] = [];
+    vi.spyOn(epgService, 'getDayEpg').mockImplementation(id => {
+        const promessa = original(id);
+        entregas.push({ id, promessa });
+        return promessa;
+    });
+    return entregas;
+}
+
+/** Espera a CONDIÇÃO: as outras linhas visíveis com o programa do próprio canal. */
+async function esperarVizinhos() {
+    await waitFor(() => {
+        for (let n = 2; n <= 7; n++) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+    });
+}
+
+describe('EpgGrid — falha de rede não é "sem programação"', () => {
+    it('um timeout no canal mostra que FALHOU, não "Sem programação"', async () => {
+        falham.add(1);
+        montar(canais(20));
+        await esperarVizinhos();
+
+        await waitFor(() => expect(textoDa(1)).not.toContain('Carregando…'));
+        expect(textoDa(1)).not.toContain('Sem programação');
+        expect(textoDa(1)).toContain('Falhou ao carregar');
+    });
+
+    it('OK na linha que falhou tenta de novo e a programação aparece (sem abrir o canal)', async () => {
+        falham.add(1);
+        const onPlay = vi.fn();
+        const daGrade = espiarGetDayEpg();
+        montar(canais(20), onPlay);
+        await esperarVizinhos();
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+        expect(pedidos().filter(id => id === 1)).toHaveLength(1);
+
+        falham.delete(1); // a rede voltou
+        ok();
+
+        await waitFor(() => expect(textoDa(1)).toContain('Programa 1'));
+        expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+        expect(onPlay).not.toHaveBeenCalled();
+        // Quem já tinha chegado (as linhas que a tela mostrou) a grade não pede
+        // de novo no "tentar de novo" — nem ao cache do serviço
+        for (let n = 2; n <= 7; n++) expect(daGrade.filter(e => e.id === n), `Canal ${n}`).toHaveLength(1);
+    });
+
+    it('canal que respondeu SEM programa continua "Sem programação" e OK assiste', async () => {
+        vazios.add(1);
+        const onPlay = vi.fn();
+        const lista = canais(20);
+        montar(lista, onPlay);
+        await esperarVizinhos();
+        await waitFor(() => expect(textoDa(1)).toContain('Sem programação'));
+        expect(textoDa(1)).not.toContain('Falhou');
+
+        ok();
+        expect(onPlay).toHaveBeenCalledWith(lista[0]);
+        // Vazio é resposta: não vira nova tentativa
+        expect(pedidos().filter(id => id === 1)).toHaveLength(1);
+    });
+
+    it('nova tentativa que volta VAZIA vira "Sem programação" e o OK volta a assistir', async () => {
+        falham.add(1);
+        const onPlay = vi.fn();
+        const lista = canais(20);
+        montar(lista, onPlay);
+        await esperarVizinhos();
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+
+        falham.delete(1);
+        vazios.add(1); // a rede voltou, e o canal de fato não tem EPG
+        ok();
+        await waitFor(() => expect(textoDa(1)).toContain('Sem programação'));
+        expect(textoDa(1)).not.toContain('Falhou');
+        expect(onPlay).not.toHaveBeenCalled();
+
+        ok();
+        expect(onPlay).toHaveBeenCalledWith(lista[0]);
+        expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+    });
+
+    it('falhas seguidas não param a fila: os canais de trás continuam chegando', async () => {
+        // Os 3 primeiros ocupam as 3 vagas paralelas e falham juntos
+        falham.add(1);
+        falham.add(2);
+        falham.add(3);
+        montar(canais(20));
+        await waitFor(() => {
+            for (let n = 4; n <= 7; n++) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+        });
+        for (let n = 1; n <= 3; n++) expect(textoDa(n), `Canal ${n}`).toContain('Falhou ao carregar');
+    });
+
+    it('OK de novo com a nova tentativa ainda em voo não dispara outro pedido', async () => {
+        falham.add(1);
+        montar(canais(20));
+        await esperarVizinhos();
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+
+        falham.delete(1);
+        prender.add(1); // a nova tentativa fica pendurada
+        ok();
+        expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+        expect(textoDa(1)).toContain('Carregando…');
+
+        ok();
+        expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+    });
+
+    it('a falha ATRASADA de uma rodada cancelada não marca como falho o canal que já respondeu', async () => {
+        prender.add(1); // o 1º pedido do Canal 1 fica pendurado
+        falham.add(2);
+        const entregas = espiarGetDayEpg();
+        montar(canais(20));
+        await waitFor(() => {
+            for (let n = 3; n <= 7; n++) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+            expect(textoDa(2)).toContain('Falhou ao carregar');
+        });
+
+        // Desce pro Canal 2 e tenta de novo: a rodada antiga (com o Canal 1 em
+        // voo) é cancelada e a nova pede o Canal 1 outra vez
+        tecla('ArrowDown', 40);
+        falham.delete(2);
+        vazios.add(1);
+        ok();
+        await waitFor(() => {
+            expect(textoDa(2)).toContain('Programa 2');
+            expect(textoDa(1)).toContain('Sem programação');
+        });
+        expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+
+        // Só agora o 1º pedido do Canal 1 estoura. A grade já tratou quando a
+        // promessa dele assenta (quem aguardava primeiro é o trabalhador)
+        const antiga = entregas.find(e => e.id === 1);
+        const soltar = soltarComErro.get(1);
+        if (!antiga || !soltar) throw new Error('o 1º pedido do Canal 1 não ficou pendurado');
+        await act(async () => {
+            soltar();
+            await antiga.promessa.catch(() => { /* esperado */ });
+        });
+        expect(textoDa(1)).toContain('Sem programação');
+        expect(textoDa(1)).not.toContain('Falhou');
+    });
+});
+
+describe('epgService.getDayEpg — falha não entra no cache do dia', () => {
+    it('erro de rede é sinalizado ao chamador e a próxima chamada pede de novo', async () => {
+        falham.add(1);
+        await expect(epgService.getDayEpg(1)).rejects.toThrow('Tempo esgotado');
+
+        falham.delete(1);
+        const programas = await epgService.getDayEpg(1);
+        expect(programas.map(p => p.title)).toEqual(['Programa 1']);
+        expect(pedidos()).toEqual([1, 1]);
+    });
+});
+
+describe('ChannelAgendaOverlay — a agenda não fica presa em "Carregando" quando a rede falha', () => {
+    it('erro de rede termina a espera', async () => {
+        falham.add(1);
+        const { container } = render(
+            <ChannelAgendaOverlay channel={canais(1)[0]} onClose={() => { /* não interessa */ }} onPlayArchive={() => { /* não interessa */ }} />
+        );
+        await waitFor(() => expect(container.textContent).not.toContain('Carregando programação'));
+        expect(container.textContent).toContain('Sem programação disponível');
+    });
+
+    it('a falha atrasada do canal ANTERIOR não apaga a agenda do canal atual', async () => {
+        prender.add(1);
+        const semAcao = () => { /* não interessa */ };
+        const { container, rerender } = render(
+            <ChannelAgendaOverlay channel={canais(1)[0]} onClose={semAcao} onPlayArchive={semAcao} />
+        );
+        const soltar = soltarComErro.get(1);
+        if (!soltar) throw new Error('o pedido do Canal 1 não ficou pendurado');
+
+        rerender(<ChannelAgendaOverlay channel={canais(2)[1]} onClose={semAcao} onPlayArchive={semAcao} />);
+        await waitFor(() => expect(container.textContent).toContain('Programa 2'));
+
+        // O Canal 1 estoura só agora. Uma volta de macrotarefa = a fila de
+        // microtarefas VAZIA, ou seja, toda a corrente da falha já assentou
+        await act(async () => {
+            soltar();
+            await new Promise(resolve => setTimeout(resolve, 0));
+        });
+        expect(container.textContent).toContain('Programa 2');
+        expect(container.textContent).not.toContain('Sem programação disponível');
+    });
+});

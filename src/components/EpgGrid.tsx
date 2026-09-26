@@ -74,6 +74,10 @@ export function EpgGrid({
     const [instanteFoco, setInstanteFoco] = useState(() => Date.now());
     const [epgPorCanal, setEpgPorCanal] = useState<Map<number, EpgProgram[]>>(new Map());
     const [carregando, setCarregando] = useState<Set<number>>(new Set());
+    // Falha de rede ≠ canal sem EPG: o que falhou NÃO entra no epgPorCanal
+    // nem no buscadosRef, a linha diz que falhou e o OK nela pede de novo
+    const [falhou, setFalhou] = useState<Set<number>>(new Set());
+    const [tentativa, setTentativa] = useState(0);
     const [aviso, setAviso] = useState('');
     // Ligar/desligar lembrete não muda nenhum state próprio: este contador é o
     // que faz o ⏰ aparecer no bloco
@@ -122,8 +126,28 @@ export function EpgGrid({
             while (fila.length > 0 && !cancelado) {
                 const canal = fila.shift();
                 if (!canal) return;
-                const programas = await epgService.getDayEpg(canal.stream_id);
+                let programas: EpgProgram[];
+                try {
+                    programas = await epgService.getDayEpg(canal.stream_id);
+                } catch {
+                    if (cancelado) return;
+                    // Fica FORA do buscadosRef: a próxima rodada (faixa que
+                    // anda ou OK na linha) pede de novo
+                    setFalhou(prev => new Set(prev).add(canal.stream_id));
+                    setCarregando(prev => {
+                        const proximo = new Set(prev);
+                        proximo.delete(canal.stream_id);
+                        return proximo;
+                    });
+                    continue;
+                }
                 if (cancelado) return;
+                setFalhou(prev => {
+                    if (!prev.has(canal.stream_id)) return prev;
+                    const proximo = new Set(prev);
+                    proximo.delete(canal.stream_id);
+                    return proximo;
+                });
                 // "Buscado" = ENTREGUE. Marcar no pedido deixava a fila
                 // cancelada (a faixa andou, o StrictMode remontou) marcada
                 // como buscada sem nunca ter chegado: a linha ficava em
@@ -153,7 +177,7 @@ export function EpgGrid({
                 return proximo;
             });
         };
-    }, [primeiraLinha, channels]);
+    }, [primeiraLinha, channels, tentativa]);
 
     const canalAtual = channels[linha];
     const programasDoCanal = canalAtual ? epgPorCanal.get(canalAtual.stream_id) : undefined;
@@ -217,6 +241,12 @@ export function EpgGrid({
     const confirmar = () => {
         if (!canalAtual) return;
         if (!focado) {
+            // Linha que FALHOU (rede): OK tenta de novo — 🔵 continua
+            // assistindo direto
+            if (falhou.has(canalAtual.stream_id) && !carregando.has(canalAtual.stream_id)) {
+                setTentativa(t => t + 1);
+                return;
+            }
             // Linha sem EPG: OK ainda assim assiste ao canal — é o que a
             // pessoa queria de qualquer jeito
             onPlay(canalAtual);
@@ -323,7 +353,11 @@ export function EpgGrid({
                                 <div className="epgrid-track">
                                     {programas.length === 0 && (
                                         <div className="epgrid-empty">
-                                            {buscando || !jaVeio ? 'Carregando…' : 'Sem programação'}
+                                            {buscando
+                                                ? 'Carregando…'
+                                                : falhou.has(canal.stream_id)
+                                                    ? 'Falhou ao carregar · OK tenta de novo'
+                                                    : !jaVeio ? 'Carregando…' : 'Sem programação'}
                                         </div>
                                     )}
                                     {programas.map((programa, pIndex) => {
