@@ -327,6 +327,11 @@ export function MyList({ onNavigate }: MyListProps) {
             // 🔴 remove o item em foco — mesma convenção do resto do app
             if (action === 'red') {
                 removerDaVista(item);
+            } else if (action === 'green') {
+                // 🟢 assiste sem passar pela ficha (T035): o ▶ do card só
+                // existia no hover, e controle remoto não tem hover. Filme toca
+                // na hora; série abre a ficha pra escolher o episódio.
+                void playItem(item);
             } else if (action === 'yellow') {
                 // 🟡 adicionar a uma lista nomeada (item 30)
                 if (listas.length === 0) {
@@ -545,15 +550,21 @@ export function MyList({ onNavigate }: MyListProps) {
                             <div className="card-type">
                                 {item.type === 'movie' ? '🎬' : '📺'}
                             </div>
+                            {/* Na TV o overlay aparece no card em foco (T035), e
+                                os botões não recebem foco do D-pad: cada um leva
+                                a cor da tecla que faz a mesma coisa. */}
                             <div className="card-overlay">
                                 <button
                                     className="remove-btn"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        removeItem(item);
+                                        // O mesmo que o 🔴 da legenda: numa lista
+                                        // nomeada tira só dela
+                                        removerDaVista(item);
                                     }}
                                 >
                                     🗑️
+                                    <span className="card-overlay-tecla" aria-hidden="true">🔴</span>
                                 </button>
                                 <button
                                     className="play-btn"
@@ -563,6 +574,7 @@ export function MyList({ onNavigate }: MyListProps) {
                                     }}
                                 >
                                     ▶️
+                                    <span className="card-overlay-tecla" aria-hidden="true">🟢</span>
                                 </button>
                             </div>
                         </div>
@@ -582,6 +594,7 @@ export function MyList({ onNavigate }: MyListProps) {
                 <span>↑↓←→ Navegar</span>
                 <span>OK Selecionar</span>
                 <span className="hint-red">🔴 Remover</span>
+                <span className="hint-green">🟢 Assistir</span>
                 <span className="hint-yellow">🟡 Adicionar a uma lista</span>
                 <span className="hint-blue">🔵 Apagar lista</span>
                 <span>← Voltar</span>

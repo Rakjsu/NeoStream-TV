@@ -86,6 +86,7 @@ const SECTIONS: GuideSection[] = [
         title: 'Minha Lista',
         rows: [
             { keys: '🔴 Vermelho', what: 'Remover o item em foco (numa lista sua, tira só dela)' },
+            { keys: '🟢 Verde', what: 'Assistir o item em foco: filme toca na hora; série abre a ficha para escolher o episódio' },
             { keys: '🟡 Amarelo', what: 'Pôr ou tirar o item em foco de uma das suas listas' },
             { keys: '🔵 Azul', what: 'Na aba de uma lista sua: apagar a lista (aperte duas vezes)' },
         ],
