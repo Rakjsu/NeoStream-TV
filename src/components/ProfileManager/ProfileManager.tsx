@@ -485,13 +485,6 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     // Handle delete profile
     return (
         <div className="pm-overlay ns-surface">
-            {/* Animated Background */}
-            <div className="pm-backdrop ns-surface-decor">
-                <div className="pm-orb pm-orb-1" />
-                <div className="pm-orb pm-orb-2" />
-                <div className="pm-orb pm-orb-3" />
-            </div>
-
             {/* Header */}
             <div className="pm-header">
                 <h1 className="pm-title">

@@ -194,8 +194,10 @@ afterEach(() => {
 });
 
 describe('tema padrão (controle: o teste enxerga os orbs e o gradiente)', () => {
-    // O assistente não tem orbs: só o gradiente do fundo.
-    it.each(TELAS.filter(t => t.nome !== 'assistente de configuração').map(t => [t.nome, t] as const))(
+    // O assistente e o Perfis não têm orbs: só o gradiente do fundo (os do
+    // Perfis saíram no T051 — blur de 80 px animado em laço atrás da lista).
+    const SEM_ORBS = ['assistente de configuração', 'Perfis'];
+    it.each(TELAS.filter(t => !SEM_ORBS.includes(t.nome)).map(t => [t.nome, t] as const))(
         '%s desenha os orbs com blur',
         (_nome, tela) => {
             const raiz = montarTela(tela);
