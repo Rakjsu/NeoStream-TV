@@ -34,6 +34,22 @@ function formatClock(ms: number): string {
     return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
 }
 
+type MotivoGradeVazia =
+    | 'provedor' | 'semOcultos' | 'tudoOculto' | 'categoriasOcultas'
+    | 'soEpg' | 'semFavoritos' | 'categoriaVazia' | 'busca';
+
+/** [título, dica] da grade vazia por motivo — a dica aponta o que desfaz (T128). */
+const TEXTO_GRADE_VAZIA: Record<MotivoGradeVazia, [string, string]> = {
+    provedor: ['Nenhum canal ao vivo', 'O provedor não enviou canais para este perfil'],
+    semOcultos: ['Nenhum canal oculto aqui', 'O 🙈 no topo volta à lista normal'],
+    tudoOculto: ['Todos os canais estão ocultos', 'O 🙈 no topo mostra os ocultos'],
+    categoriasOcultas: ['Os canais estão em categorias ocultas', 'No menu de categorias, 🔵 mostra de novo'],
+    soEpg: ['Nenhum canal com guia (EPG) aqui', 'O filtro 📅 só-EPG está ligado — 🔴 desliga'],
+    semFavoritos: ['Nenhum canal favorito', 'Em outra categoria, 🟡 favorita o canal focado'],
+    categoriaVazia: ['Esta categoria está sem canais', 'Escolha outra no menu de categorias'],
+    busca: ['Nenhum canal encontrado', 'Tente buscar por outro termo'],
+};
+
 export function LiveTV() {
     const { focusZone, setFocusZone } = useFocusZone();
     const [loading, setLoading] = useState(true);
@@ -255,38 +271,62 @@ export function LiveTV() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [favTick]);
 
-    // Cadeia de filtros (memoizada — lista pode ter milhares de canais)
-    const processedStreams = useMemo(() => {
-        let list = streams;
-
-        if (showOnlyHidden) {
-            list = list.filter(s => hiddenIds.has(s.stream_id));
-        } else if (hiddenIds.size > 0) {
-            list = list.filter(s => !hiddenIds.has(s.stream_id));
-        }
-
-        // Categorias ocultas somem da visão geral; selecionar a própria
-        // categoria no menu ainda mostra (caminho pra rever/desocultar)
-        if (hiddenCatIds.size > 0 && selectedCategory !== 'FAVORITES' && !hiddenCatIds.has(selectedCategory)) {
-            list = list.filter(s => !hiddenCatIds.has(s.category_id));
-        }
-
-        if (onlyWithEpg) {
-            list = list.filter(s => !!s.epg_channel_id);
-        }
-
-        if (selectedCategory === 'FAVORITES') {
-            list = list.filter(s => favoriteChannelIds.has(s.stream_id));
-        } else if (selectedCategory !== 'all') {
-            list = list.filter(s => s.category_id === selectedCategory);
-        }
-
+    // Cadeia de filtros (memoizada — lista pode ter milhares de canais) e,
+    // quando ela zera, o motivo que a grade vazia mostra (T128)
+    const { processedStreams, motivoVazio } = useMemo(() => {
         const query = searchQuery.toLowerCase();
-        if (query) {
-            list = list.filter(s => (s.name || '').toLowerCase().includes(query));
-        }
+        // Roda a cadeia anotando a etapa que zerou a lista (só uma pode: dali
+        // em diante a lista já chega vazia)
+        const filtrar = (modoOcultos: boolean, soEpg: boolean) => {
+            let list = streams;
+            let zerou = null as MotivoGradeVazia | null;
+            const etapa = (motivo: MotivoGradeVazia, filtrada: LiveStream[]) => {
+                if (list.length > 0 && filtrada.length === 0) zerou = motivo;
+                list = filtrada;
+            };
 
-        return list;
+            if (modoOcultos) {
+                etapa('semOcultos', list.filter(s => hiddenIds.has(s.stream_id)));
+            } else if (hiddenIds.size > 0) {
+                etapa('tudoOculto', list.filter(s => !hiddenIds.has(s.stream_id)));
+            }
+
+            // Categorias ocultas somem da visão geral; selecionar a própria
+            // categoria no menu ainda mostra (caminho pra rever/desocultar)
+            if (hiddenCatIds.size > 0 && selectedCategory !== 'FAVORITES' && !hiddenCatIds.has(selectedCategory)) {
+                etapa('categoriasOcultas', list.filter(s => !hiddenCatIds.has(s.category_id)));
+            }
+
+            // O 📅 não anota: se a culpa é dele quem decide é a regra dos modos
+            if (soEpg) {
+                list = list.filter(s => !!s.epg_channel_id);
+            }
+
+            if (selectedCategory === 'FAVORITES') {
+                etapa('semFavoritos', list.filter(s => favoriteChannelIds.has(s.stream_id)));
+            } else if (selectedCategory !== 'all') {
+                etapa('categoriaVazia', list.filter(s => s.category_id === selectedCategory));
+            }
+
+            if (query) {
+                etapa('busca', list.filter(s => (s.name || '').toLowerCase().includes(query)));
+            }
+
+            return { list, zerou };
+        };
+
+        const { list } = filtrar(showOnlyHidden, onlyWithEpg);
+        // O 📅 e o 🙈 são MODOS que ficam ligados (o 📅 sobrevive ao desligar
+        // a TV): se desligar um deles traz canal de volta, a culpa é dele — não
+        // dos favoritos, da categoria ou da busca que a pessoa vê na tela.
+        // Senão vale a etapa que zerou sem o 📅; nenhuma zerou = catálogo vazio
+        let motivoVazio: MotivoGradeVazia | null = null;
+        if (list.length === 0) {
+            motivoVazio = onlyWithEpg && filtrar(showOnlyHidden, false).list.length > 0 ? 'soEpg'
+                : showOnlyHidden && filtrar(false, onlyWithEpg).list.length > 0 ? 'semOcultos'
+                : filtrar(showOnlyHidden, false).zerou ?? 'provedor';
+        }
+        return { processedStreams: list, motivoVazio };
     }, [streams, hiddenIds, hiddenCatIds, showOnlyHidden, onlyWithEpg, selectedCategory, favoriteChannelIds, searchQuery]);
 
     // Agrupamento de variantes FHD/HD/SD (port do desktop)
@@ -1116,8 +1156,11 @@ export function LiveTV() {
                 {filteredStreams.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">📺</div>
-                        <p>Nenhum canal encontrado</p>
-                        <span>Tente buscar por outro termo</span>
+                        {/* O texto vem do filtro que esvaziou a grade: "tente
+                            buscar" pra quem não digitou nada fazia o 📅 ligado
+                            parecer o provedor perdendo os canais (T128) */}
+                        <p>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0]}</p>
+                        <span>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1]}</span>
                     </div>
                 ) : (
                     <div className="channels-grid">
