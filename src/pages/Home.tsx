@@ -7,7 +7,7 @@ import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
 import { progressService, type MovieProgress, type SeriesProgress } from '../services/progressService';
 import { storage } from '../services/storage';
-import { categoryAffinity, scoreRecommendations, spinRoulette, newEpisodes, normalizeSearch } from '../services/catalogExtras';
+import { categoryAffinity, scoreRecommendations, spinRoulette, newEpisodes, normalizeSearch, searchNameOf } from '../services/catalogExtras';
 import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
@@ -214,17 +214,36 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 // Pede folga: entradas 'live' e sem match no catálogo comem vagas
                 const usage = usageStats.summary(40);
                 if (usage.topItems.length > 0) {
-                    const byName = new Map<string, VODStream | Series>();
-                    for (const movie of movies) byName.set(normalizeSearch(movie.name || ''), movie);
-                    for (const s of series) byName.set(normalizeSearch(s.name || ''), s);
-                    const top: Array<VODStream | Series> = [];
+                    // Casamento INVERTIDO (T034): as ≤ 40 entradas do uso é que
+                    // viram chaves, e o catálogo só é conferido contra elas. O
+                    // nome de cada título vem do searchNameOf (memo por objeto):
+                    // a api devolve os MESMOS objetos a cada volta pra Home, e
+                    // o NFD do catálogo inteiro era refeito a cada remontagem.
+                    const entradas: Array<[string, string | undefined]> = [];
+                    const alvos = new Set<string>();
                     for (const entry of usage.topItems) {
                         if (entry.kind === 'live') continue;
                         // Nome COMPLETO primeiro (é o que foi gravado); só cai
                         // no prefixo pra episódio ("Série - T1 E2")
                         const full = normalizeSearch(entry.name || '');
+                        const prefixo = full.includes(' - ') ? full.split(' - ')[0] : undefined;
+                        entradas.push([full, prefixo]);
+                        alvos.add(full);
+                        if (prefixo !== undefined) alvos.add(prefixo);
+                    }
+                    // Nome repetido no catálogo: o ÚLTIMO vence, e série vence
+                    // filme de mesmo nome — a mesma regra do Map de antes
+                    const byName = new Map<string, VODStream | Series>();
+                    for (const lista of [movies, series]) {
+                        for (const item of lista) {
+                            const nome = searchNameOf(item);
+                            if (alvos.has(nome)) byName.set(nome, item);
+                        }
+                    }
+                    const top: Array<VODStream | Series> = [];
+                    for (const [full, prefixo] of entradas) {
                         const found = byName.get(full)
-                            || (full.includes(' - ') ? byName.get(full.split(' - ')[0]) : undefined);
+                            || (prefixo !== undefined ? byName.get(prefixo) : undefined);
                         if (found && !top.includes(found)) top.push(found);
                         if (top.length >= 10) break;
                     }
