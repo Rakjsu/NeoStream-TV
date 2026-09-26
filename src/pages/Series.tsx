@@ -589,6 +589,11 @@ export function Series() {
         onPage: paginar,
         onAction: (action) => {
             if (action === 'yellow' && focusArea === 'series') openContextMenu();
+            // 🔵 = o ✕ da busca no controle (T043), igual a Filmes
+            else if (action === 'blue' && searchQuery) {
+                searchRef.current?.clear();
+                setFocusedSeriesIndex(0);
+            }
         },
         enabled: focusZone === 'content' && !error && !showModal && !seriesQueue && !categoryMenuOpen && !contextItem,
     });
@@ -867,6 +872,7 @@ export function Series() {
                 <span>← Voltar</span>
                 <span>🟡 Ações</span>
                 <span>CH± Página</span>
+                {searchQuery && <span>🔵 Limpar busca</span>}
             </div>
         </div>
     );

@@ -547,6 +547,12 @@ export function Movies() {
         onBack: handleBack,
         onAction: (action) => {
             if (action === 'yellow' && focusArea === 'movies') openContextMenu();
+            // 🔵 = o ✕ da busca no controle (T043). Só a busca: VOLTAR na grade
+            // já limpa ela junto com letra/gênero/tags/categoria.
+            else if (action === 'blue' && searchQuery) {
+                searchRef.current?.clear();
+                setFocusedMovieIndex(0);
+            }
         },
         enabled: navEnabled,
     });
@@ -897,6 +903,7 @@ export function Movies() {
                 <span>OK Selecionar</span>
                 <span>← Voltar</span>
                 <span>🟡 Ações</span>
+                {searchQuery && <span>🔵 Limpar busca</span>}
                 <span>CH± Página</span>
             </div>
         </div>
