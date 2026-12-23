@@ -125,13 +125,14 @@ describe('ProfileManager — OK dentro de um campo de texto', () => {
         expect(document.activeElement).toBe(nome);
     });
 
-    it('dá pra criar um perfil só com o controle: nome, OK, ↓↓↓, →, OK', async () => {
+    it('dá pra criar um perfil só com o controle: nome, OK, ↓↓↓↓, →, OK', async () => {
         const nome = await abrirNovoPerfil();
         fireEvent.change(nome, { target: { value: 'Joana' } });
         apertar(ENTER);
 
         apertar(BAIXO);   // nome → PIN
-        apertar(BAIXO);   // PIN → avatares
+        apertar(BAIXO);   // PIN → perfil infantil
+        apertar(BAIXO);   // perfil infantil → avatares
         apertar(BAIXO);   // avatares (1 linha) → botões, em Cancelar
         apertar(DIREITA); // Cancelar → Salvar
         apertar(ENTER);

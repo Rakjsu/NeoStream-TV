@@ -5,7 +5,7 @@ import type { Profile } from '../../types/profile';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
 import './ProfileManager.css';
 import { parentalService } from '../../services/parentalService';
-import { PinPrompt } from '../PinPrompt';
+import { PinPrompt, PinRecovery } from '../PinPrompt';
 
 interface ProfileManagerProps {
     onClose: () => void;
@@ -13,7 +13,7 @@ interface ProfileManagerProps {
     onProfileSwitched?: () => void;
 }
 
-const DEFAULT_AVATAR = 'P';
+const DEFAULT_AVATAR = '👤';
 // Gravação que não coube nem depois de podar os caches (T107): sem isto a
 // tela voltava pra lista como se o perfil existisse, e ele sumia no boot.
 const SEM_ESPACO = 'Não foi possível salvar: a memória da TV está cheia. Libere espaço em Configurações → Sistema → Apagar dados e tente de novo.';
@@ -21,8 +21,20 @@ const SEM_ESPACO = 'Não foi possível salvar: a memória da TV está cheia. Lib
 // um `return` mudo, e o limite de perfis caía no aviso de memória cheia.
 const SEM_NOME = 'Dê um nome ao perfil.';
 const PIN_INCOMPLETO = 'O PIN precisa ter 4 dígitos.';
+const PIN_DIFERENTE = 'Os dois PINs precisam ser iguais.';
 const LIMITE_PERFIS = `Limite de ${MAX_PROFILES} perfis atingido. Exclua um perfil para criar outro.`;
-const avatarOptions = [DEFAULT_AVATAR, 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const AVATARES = [DEFAULT_AVATAR, '😀', '😎', '🐱', '🐶', '🦊', '🚀', '🎮'];
+
+/**
+ * Quem já escolheu uma letra (versões antigas) ou ganhou o 👶 de fábrica não
+ * está na lista: o avatar atual entra no fim, senão o foco caía no 1º e o
+ * primeiro OK trocava o avatar sem a pessoa pedir (T050).
+ */
+function opcoesDeAvatar(atual?: string): string[] {
+    return atual && !AVATARES.includes(atual) ? [...AVATARES, atual] : AVATARES;
+}
+
+type ZonaForm = 'name' | 'pin' | 'pin2' | 'kids' | 'avatars' | 'buttons';
 
 type ModalMode = 'list' | 'create' | 'edit' | 'pin-verify' | 'delete-confirm';
 
@@ -53,10 +65,14 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     const [saveError, setSaveError] = useState('');
     const [avatarFocusIndex, setAvatarFocusIndex] = useState(0);
     // Zonas do formulário: nome → PIN → avatares → botões (tudo por D-pad)
-    const [editFocusZone, setEditFocusZone] = useState<'name' | 'pin' | 'avatars' | 'buttons'>('name');
+    const [editFocusZone, setEditFocusZone] = useState<ZonaForm>('name');
+    // PIN novo digitado duas vezes (T059): só grava se os dois baterem
+    const [formPin2, setFormPin2] = useState('');
+    const [formKids, setFormKids] = useState(false);
     const [buttonFocusIndex, setButtonFocusIndex] = useState(0); // 0 = cancel, 1 = save, 2 = remover PIN (edit)
     const nameInputRef = useRef<HTMLInputElement>(null);
     const pinInputRef = useRef<HTMLInputElement>(null);
+    const pin2InputRef = useRef<HTMLInputElement>(null);
 
     // PIN states
     const [pendingProfile, setPendingProfile] = useState<Profile | null>(null);
@@ -64,6 +80,8 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     const [parentalTarget, setParentalTarget] = useState<Profile | null>(null);
     // O que acontece quando o PIN (parental e/ou do perfil) for aceito
     const [pendingAction, setPendingAction] = useState<AcaoPerfil>('switch');
+    // "Esqueci o PIN" do perfil: a senha da conta no lugar do teclado (T054)
+    const [recuperando, setRecuperando] = useState(false);
     // Sub-foco DENTRO do card: os botões Editar/Excluir existiam no desenho e
     // nenhuma seta chegava neles — não havia como excluir um perfil pela TV.
     const [cardZone, setCardZone] = useState<'card' | 'edit' | 'delete'>('card');
@@ -94,8 +112,9 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         setFormName(profile.name);
         setFormAvatar(profile.avatar);
         setFormPin('');
+        setFormPin2('');
         setRemovePin(false);
-        setAvatarFocusIndex(Math.max(0, avatarOptions.indexOf(profile.avatar)));
+        setAvatarFocusIndex(Math.max(0, opcoesDeAvatar(profile.avatar).indexOf(profile.avatar)));
         setEditFocusZone('name');
         setButtonFocusIndex(0);
         setSaveError('');
@@ -129,7 +148,10 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             return;
         }
         const leavingKids = !!activeProfile?.isKids && !profile.isKids;
-        if (leavingKids && parentalService.requires('leaveKids')) {
+        // Do Kids, excluir até outro Kids pede o PIN parental: senão a criança
+        // apagava o perfil do irmão (e o progresso dele)
+        const mexeFora = leavingKids || (acao === 'delete' && !!activeProfile?.isKids);
+        if (mexeFora && parentalService.requires('leaveKids')) {
             setPendingAction(acao);
             setParentalTarget(profile);
             return;
@@ -162,6 +184,8 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
 
     // Calculate total focusable items (profiles + add button if < 5)
     const totalItems = profiles.length + (profiles.length < 5 ? 1 : 0);
+    const kidsCount = profiles.filter(p => p.isKids).length;
+    const opcoesAvatar = opcoesDeAvatar(mode === 'edit' ? editingProfile?.avatar : undefined);
 
     // Start editing a profile (perfil alheio com PIN passa pela porta antes)
     const startEdit = useCallback((profile: Profile) => {
@@ -183,8 +207,13 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             setEditFocusZone('pin');
             return false;
         }
+        if (formPin && formPin !== formPin2) {
+            setSaveError(PIN_DIFERENTE);
+            setEditFocusZone('pin2');
+            return false;
+        }
         return true;
-    }, [formName, formPin]);
+    }, [formName, formPin, formPin2]);
 
     // Handle create profile
     const handleCreateProfile = useCallback(async () => {
@@ -202,7 +231,8 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         const criado = await profileService.createProfile({
             name: formName.trim(),
             avatar: formAvatar,
-            pin: formPin || undefined
+            pin: formPin || undefined,
+            isKids: formKids
         });
         if (!criado) {
             setSaveError(SEM_ESPACO);
@@ -210,7 +240,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         }
         refreshProfiles();
         setMode('list');
-    }, [formAvatar, formName, formPin, refreshProfiles, formularioValido]);
+    }, [formAvatar, formName, formPin, formKids, refreshProfiles, formularioValido]);
 
     // Handle edit profile
     const handleEditProfile = useCallback(async () => {
@@ -241,20 +271,22 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         }
         if (mode === 'list') {
             // Com o foco num card, ←→ percorrem card → Editar → Excluir.
-            // Os perfis Kids e o card "+ Adicionar" não têm essas ações.
+            // O Kids só tem Excluir (e só se sobrar outro Kids); o card
+            // "+ Adicionar" não tem ação nenhuma.
             const perfilFocado = focusedIndex < profiles.length ? profiles[focusedIndex] : null;
             // O perfil ATIVO não pode ser excluído (nem o Kids, nem o último):
             // deixar o sub-foco chegar num botão desabilitado dá uma tecla que
             // não responde — pior que não ter o botão.
             const podeExcluir = !!perfilFocado
                 && perfilFocado.id !== activeProfile?.id
-                && profiles.length > 1;
-            const temAcoes = !!perfilFocado && !perfilFocado.isKids;
+                && profiles.length > 1
+                && (!perfilFocado.isKids || kidsCount > 1);
+            const podeEditar = !!perfilFocado && !perfilFocado.isKids;
 
-            if (temAcoes && (direction === 'left' || direction === 'right')) {
-                const ordem: Array<'card' | 'edit' | 'delete'> = podeExcluir
-                    ? ['card', 'edit', 'delete']
-                    : ['card', 'edit'];
+            if (direction === 'left' || direction === 'right') {
+                const ordem: Array<'card' | 'edit' | 'delete'> = ['card'];
+                if (podeEditar) ordem.push('edit');
+                if (podeExcluir) ordem.push('delete');
                 const atual = ordem.indexOf(cardZone);
                 if (direction === 'right' && atual < ordem.length - 1) {
                     setCardZone(ordem[atual + 1]);
@@ -286,29 +318,30 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                 setCloseButtonFocused(true);
             }
         } else if (mode === 'create' || mode === 'edit') {
-            if (editFocusZone === 'name') {
-                if (direction === 'down') setEditFocusZone('pin');
-            } else if (editFocusZone === 'pin') {
-                if (direction === 'up') setEditFocusZone('name');
-                else if (direction === 'down') setEditFocusZone('avatars');
-            } else if (editFocusZone === 'avatars') {
+            // A 2ª digitação do PIN só existe com PIN digitado; "Perfil
+            // infantil" só na criação (T059, T060)
+            const zonas: ZonaForm[] = ['name', 'pin'];
+            if (formPin) zonas.push('pin2');
+            if (mode === 'create') zonas.push('kids');
+            zonas.push('avatars');
+            if (editFocusZone === 'avatars') {
                 // Avatar grid navigation (8 columns)
                 const cols = 8;
                 if (direction === 'left') {
                     setAvatarFocusIndex(prev => Math.max(0, prev - 1));
                 } else if (direction === 'right') {
-                    setAvatarFocusIndex(prev => Math.min(avatarOptions.length - 1, prev + 1));
+                    setAvatarFocusIndex(prev => Math.min(opcoesAvatar.length - 1, prev + 1));
                 } else if (direction === 'up') {
-                    // Primeira linha de avatares volta pro campo de PIN
+                    // Primeira linha de avatares volta pro campo de cima
                     if (avatarFocusIndex < cols) {
-                        setEditFocusZone('pin');
+                        setEditFocusZone(zonas[zonas.length - 2]);
                     } else {
                         setAvatarFocusIndex(prev => Math.max(0, prev - cols));
                     }
                 } else if (direction === 'down') {
                     // Check if at last row of avatars
                     const nextIndex = avatarFocusIndex + cols;
-                    if (nextIndex >= avatarOptions.length) {
+                    if (nextIndex >= opcoesAvatar.length) {
                         // Move to buttons
                         setEditFocusZone('buttons');
                         setButtonFocusIndex(0);
@@ -327,10 +360,18 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                     // Move back to avatars
                     setEditFocusZone('avatars');
                 }
+            } else {
+                // name, pin, pin2 e kids: uma pilha de linhas
+                const i = zonas.indexOf(editFocusZone);
+                if (direction === 'up' && i > 0) setEditFocusZone(zonas[i - 1]);
+                else if (direction === 'down') setEditFocusZone(zonas[i + 1]);
+                else if (editFocusZone === 'kids' && (direction === 'left' || direction === 'right')) {
+                    setFormKids(direction === 'right');
+                }
             }
         }
     }, [mode, totalItems, editFocusZone, avatarFocusIndex, closeButtonFocused, focusedIndex,
-        editingProfile, profiles, cardZone, activeProfile]);
+        editingProfile, profiles, cardZone, activeProfile, formPin, kidsCount, opcoesAvatar]);
 
     const handleDeleteProfile = useCallback(() => {
         if (!deleteTarget) return;
@@ -355,9 +396,10 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
      */
     const startDelete = useCallback((profile: Profile) => {
         if (profile.id === activeProfile?.id) return;
-        if (profile.isKids) return;
+        // Sempre sobra um Kids (o serviço também recusa)
+        if (profile.isKids && kidsCount <= 1) return;
         pedirPinDoPerfil(profile, 'delete');
-    }, [activeProfile, pedirPinDoPerfil]);
+    }, [activeProfile, pedirPinDoPerfil, kidsCount]);
 
     const handleEnter = useCallback((fromInput?: boolean) => {
         // OK vindo de dentro do campo Nome/PIN já fechou o teclado; seguir
@@ -383,7 +425,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                     startEdit(profile);
                     return;
                 }
-                if (cardZone === 'delete' && !profile.isKids) {
+                if (cardZone === 'delete') {
                     startDelete(profile);
                     return;
                 }
@@ -401,6 +443,8 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                 setFormName('');
                 setFormAvatar(DEFAULT_AVATAR);
                 setFormPin('');
+                setFormPin2('');
+                setFormKids(false);
                 setRemovePin(false);
                 setAvatarFocusIndex(0);
                 setEditFocusZone('name');
@@ -414,9 +458,13 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                 nameInputRef.current?.focus();
             } else if (editFocusZone === 'pin') {
                 pinInputRef.current?.focus();
+            } else if (editFocusZone === 'pin2') {
+                pin2InputRef.current?.focus();
+            } else if (editFocusZone === 'kids') {
+                setFormKids(prev => !prev);
             } else if (editFocusZone === 'avatars') {
                 // Select avatar
-                setFormAvatar(avatarOptions[avatarFocusIndex]);
+                setFormAvatar(opcoesAvatar[avatarFocusIndex]);
             } else if (editFocusZone === 'buttons') {
                 if (buttonFocusIndex === 0) {
                     // Cancel
@@ -433,13 +481,14 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                     // Remover PIN (toggle)
                     setRemovePin(prev => !prev);
                     setFormPin('');
+                    setFormPin2('');
                     setSaveError('');
                 }
             }
         }
     }, [mode, closeButtonFocused, focusedIndex, profiles, activeProfile, onClose, editFocusZone,
         buttonFocusIndex, avatarFocusIndex, startEdit, handleCreateProfile, handleEditProfile,
-        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete]);
+        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete, opcoesAvatar]);
 
     const handleBack = useCallback(() => {
         if (mode === 'list') {
@@ -448,6 +497,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             setMode('list');
             setEditingProfile(null);
             setPendingProfile(null);
+            setRecuperando(false);
             setDeleteTarget(null);
         }
     }, [mode, onClose]);
@@ -475,15 +525,25 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         return true;
     };
 
-    // Handle delete profile
+    /**
+     * PIN do perfil esquecido (T054). A senha da conta IPTV tira o PIN deste
+     * perfil; o PIN parental também, quando há. Os dois contam erro na trava
+     * do perfil, e o PIN parental na dele: não vira atalho sem limite.
+     */
+    const resgatarPin = async (valor: string): Promise<boolean> => {
+        if (!pendingProfile) return false;
+        const id = pendingProfile.id;
+        if (/^\d{4}$/.test(valor) && parentalService.isSet() && await parentalService.verify(valor)) {
+            return profileService.updateProfile(id, { pin: null });
+        }
+        return profileService.resgatarPinComSenhaDaConta(id, valor);
+    };
+
     return (
         <div className="pm-overlay ns-surface">
             {/* Header */}
             <div className="pm-header">
-                <h1 className="pm-title">
-                    <span className="pm-title-icon">Perfis</span>
-                    Gerenciar Perfis
-                </h1>
+                <h1 className="pm-title">Gerenciar Perfis</h1>
                 <button
                     className={`pm-close-btn ${closeButtonFocused ? 'focused' : ''}`}
                     onClick={onClose}
@@ -538,15 +598,17 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                                     </div>
                                 )}
 
-                                {/* Action buttons (only for non-kids profiles) */}
-                                {!profile.isKids && (
+                                {/* Kids: só Excluir, e só quando sobra outro Kids */}
+                                {(!profile.isKids || kidsCount > 1) && (
                                     <div className="pm-actions">
-                                        <button
-                                            className={`pm-btn pm-btn-edit ${isFocused && cardZone === 'edit' ? 'tv-focused' : ''}`}
-                                            onClick={(e) => { e.stopPropagation(); startEdit(profile); }}
-                                        >
-                                            Editar
-                                        </button>
+                                        {!profile.isKids && (
+                                            <button
+                                                className={`pm-btn pm-btn-edit ${isFocused && cardZone === 'edit' ? 'tv-focused' : ''}`}
+                                                onClick={(e) => { e.stopPropagation(); startEdit(profile); }}
+                                            >
+                                                Editar
+                                            </button>
+                                        )}
                                         <button
                                             className={`pm-btn pm-btn-delete ${isFocused && cardZone === 'delete' ? 'tv-focused' : ''}`}
                                             onClick={(e) => { e.stopPropagation(); startDelete(profile); }}
@@ -569,6 +631,9 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                                 setFormName('');
                                 setFormAvatar(DEFAULT_AVATAR);
                                 setFormPin('');
+                                setFormPin2('');
+                                setFormKids(false);
+                                setAvatarFocusIndex(0);
                                 setRemovePin(false);
                                 setEditFocusZone('name');
                                 setButtonFocusIndex(0);
@@ -587,7 +652,6 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             {(mode === 'create' || mode === 'edit') && (
                 <div className="pm-modal">
                     <div className="pm-modal-header">
-                        <span className="pm-modal-icon">{mode === 'create' ? '+' : 'Editar'}</span>
                         <h2>{mode === 'create' ? 'Novo Perfil' : 'Editar Perfil'}</h2>
                     </div>
 
@@ -614,10 +678,12 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                         <input
                             ref={pinInputRef}
                             type="text"
-                            className={`pm-input ${editFocusZone === 'pin' ? 'tv-focused' : ''}`}
+                            className={`pm-input pm-input-secreto ${editFocusZone === 'pin' ? 'tv-focused' : ''}`}
                             value={formPin}
                             onChange={(e) => {
-                                setFormPin(e.target.value.replace(/\D/g, '').slice(0, 4));
+                                const novo = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                setFormPin(novo);
+                                if (!novo) setFormPin2('');
                                 setRemovePin(false);
                                 setSaveError('');
                             }}
@@ -625,17 +691,47 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                             maxLength={4}
                             inputMode="numeric"
                         />
+                        {formPin && (
+                            <>
+                                <label className="pm-label">Repita o PIN</label>
+                                <input
+                                    ref={pin2InputRef}
+                                    type="text"
+                                    className={`pm-input pm-input-secreto ${editFocusZone === 'pin2' ? 'tv-focused' : ''}`}
+                                    value={formPin2}
+                                    onChange={(e) => {
+                                        setFormPin2(e.target.value.replace(/\D/g, '').slice(0, 4));
+                                        setSaveError('');
+                                    }}
+                                    maxLength={4}
+                                    inputMode="numeric"
+                                />
+                            </>
+                        )}
                         {removePin && (
                             <p className="pm-pin-remove-note">O PIN será removido ao salvar.</p>
                         )}
                         {saveError && <p className="pm-pin-remove-note" role="alert">{saveError}</p>}
 
+                        {mode === 'create' && (
+                            <>
+                                <label className="pm-label">Perfil infantil</label>
+                                <button
+                                    type="button"
+                                    className={`pm-kids-toggle ${formKids ? 'on' : ''} ${editFocusZone === 'kids' ? 'tv-focused' : ''}`}
+                                    onClick={() => setFormKids(prev => !prev)}
+                                >
+                                    {formKids ? 'Sim: só conteúdo infantil' : 'Não'}
+                                </button>
+                            </>
+                        )}
+
                         <label className="pm-label">Avatar</label>
                         <div className="pm-avatar-grid">
-                            {avatarOptions.map((avatar, index) => (
+                            {opcoesAvatar.map((avatar, index) => (
                                 <button
                                     key={avatar}
-                                    className={`pm-avatar-option ${formAvatar === avatar ? 'selected' : ''} ${avatarFocusIndex === index ? 'focused' : ''}`}
+                                    className={`pm-avatar-option ${formAvatar === avatar ? 'selected' : ''} ${editFocusZone === 'avatars' && avatarFocusIndex === index ? 'focused' : ''}`}
                                     onClick={() => setFormAvatar(avatar)}
                                 >
                                     {avatar}
@@ -663,6 +759,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                                 onClick={() => {
                                     setRemovePin(prev => !prev);
                                     setFormPin('');
+                                    setFormPin2('');
                                     setSaveError('');
                                 }}
                             >
@@ -678,17 +775,37 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                 Antes era um <input> escondido com autoFocus — o IME nativo da
                 TV nem sempre abre, e sem ele NADA digitava: o perfil protegido
                 ficava inacessível no controle. */}
-            {mode === 'pin-verify' && pendingProfile && (
+            {mode === 'pin-verify' && pendingProfile && !recuperando && (
                 <PinPrompt
                     title="Digite o PIN"
                     hint={`Perfil: ${pendingProfile.name}`}
                     confirmLabel={ROTULO_ACAO[pendingAction]}
                     trava={profileService.travaDoPin(pendingProfile.id)}
                     onSubmit={handlePinSubmit}
+                    onForgot={profileService.podeResgatarPin(pendingProfile.id) || parentalService.isSet()
+                        ? () => setRecuperando(true)
+                        : undefined}
                     onCancel={() => {
                         setMode('list');
                         setPendingProfile(null);
                     }}
+                />
+            )}
+            {mode === 'pin-verify' && pendingProfile && recuperando && (
+                <PinRecovery
+                    trava={profileService.travaDoPin(pendingProfile.id)}
+                    descricao={`Digite a senha da sua conta IPTV (a mesma do login)${parentalService.isSet() ? ' ou o PIN parental' : ''}. Se conferir, o PIN de "${pendingProfile.name}" é removido; favoritos e progresso ficam.`}
+                    conferirSenha={resgatarPin}
+                    onRecovered={() => {
+                        const alvo = pendingProfile;
+                        setRecuperando(false);
+                        setPendingProfile(null);
+                        setMode('list');
+                        refreshProfiles();
+                        // O objeto antigo ainda tem o PIN: a edição precisa do novo
+                        executarAcao(profileService.getAllProfiles().find(p => p.id === alvo.id) ?? alvo, pendingAction);
+                    }}
+                    onCancel={() => setRecuperando(false)}
                 />
             )}
 
@@ -696,7 +813,6 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             {mode === 'delete-confirm' && deleteTarget && (
                 <div className="pm-modal pm-modal-delete">
                     <div className="pm-modal-header">
-                        <span className="pm-modal-icon danger">Excluir</span>
                         <h2>Excluir Perfil?</h2>
                     </div>
 

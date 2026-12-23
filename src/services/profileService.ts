@@ -2,6 +2,7 @@
 import type { Profile, ProfilesData, CreateProfileData, UpdateProfileData } from '../types/profile';
 import { purgeProfileData } from './profileScope';
 import { writeJson, writeRaw, removeKey } from './safeStorage';
+import { storage } from './storage';
 import { criarTravaDePin, estaVazia, normalizarEstado, SEM_TRAVA, type EstadoTrava, type TravaDePin, type TravaVisivel } from './pinLock';
 
 const STORAGE_KEY = 'neostream_tv_profiles';
@@ -222,9 +223,9 @@ export const profileService = {
         const index = data.profiles.findIndex(p => p.id === profileId);
         if (index === -1) return false;
 
-        // Cannot delete kids profile
-        if (data.profiles[index].isKids) {
-            console.error('Cannot delete Kids profile');
+        // Sempre sobra um Kids: é ele que o modo infantil precisa encontrar
+        if (data.profiles[index].isKids && data.profiles.filter(p => p.isKids).length <= 1) {
+            console.error('Cannot delete the last Kids profile');
             return false;
         }
 
@@ -254,6 +255,34 @@ export const profileService = {
         // 5 erros e vem a espera (T048); durante ela nem o PIN certo passa
         const stored = profile.pin;
         return travaDoPerfil(profileId).conferir(async () => (await hashPin(pin)) === stored);
+    },
+
+    /**
+     * Resgate do PIN de perfil esquecido (T054): a senha da conta IPTV salva no
+     * aparelho tira SÓ o PIN deste perfil (favoritos e progresso ficam). É o
+     * segredo do dono, que a criança não tem, e cada senha errada conta no
+     * MESMO limite do PIN do perfil: não vira um jeito de tentar sem fim.
+     */
+    resgatarPinComSenhaDaConta(profileId: string, senha: string): boolean {
+        const data = getStorageData();
+        const profile = data.profiles.find(p => p.id === profileId);
+        if (!profile?.pin) return false;
+        const trava = travaDoPerfil(profileId);
+        if (trava.restanteMs() > 0) return false;
+        const esperada = storage.getCredentials()?.password || '';
+        if (!esperada || senha !== esperada) {
+            trava.registrarErro();
+            return false;
+        }
+        delete profile.pin;
+        if (!saveStorageData(data)) return false;
+        trava.limpar();
+        return true;
+    },
+
+    /** Há PIN neste perfil e senha de conta pra conferir? Sem ela, não há resgate. */
+    podeResgatarPin(profileId: string): boolean {
+        return this.hasPin(profileId) && !!storage.getCredentials()?.password;
     },
 
     /**
