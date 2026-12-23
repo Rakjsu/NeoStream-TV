@@ -101,12 +101,4 @@ export const usageStats = {
             .slice(0, topLimit);
         return { totalSeconds, byKind, topItems, last7Seconds };
     },
-
-    clear(): void {
-        try {
-            localStorage.removeItem(KEY());
-        } catch {
-            // sem drama
-        }
-    },
 };

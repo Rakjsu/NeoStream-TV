@@ -73,7 +73,7 @@ function key(kind: CatalogKind): string {
  * daqui.
  *
  * Ele começa com o mesmo prefixo da entrada, então a poda por quota
- * (`pruneCaches`) e o `clearCatalogCache` levam os dois juntos.
+ * (`pruneCaches`) levam os dois juntos.
  */
 function keyAt(kind: CatalogKind): string {
     return `${key(kind)}_at`;
@@ -225,20 +225,6 @@ export function dropCatalog(kind: CatalogKind): void {
     // O carimbo tem que ir junto: sozinho, ele faria a próxima gravação ser
     // pulada por "ainda é recente" — e aí não haveria catálogo nenhum.
     removeKey(keyAt(kind));
-}
-
-/** Apaga o catálogo guardado de todas as playlists (usado no reset). */
-export function clearCatalogCache(): void {
-    try {
-        const doomed: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-            const name = localStorage.key(i);
-            if (name && name.startsWith(BASE_KEY)) doomed.push(name);
-        }
-        doomed.forEach(removeKey);
-    } catch {
-        // sem drama
-    }
 }
 
 // ---- Podas por tipo ----

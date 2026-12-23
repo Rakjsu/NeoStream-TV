@@ -19,6 +19,8 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 const filme = (id: string) => ({ id, type: 'movie' as const, title: `Filme ${id}` });
+const estaNa = (id: string, itemId: string, tipo: 'movie' | 'series') =>
+    !!listsService.get(id)?.itens.some(item => item.id === itemId && item.type === tipo);
 
 describe('convivência com a lista padrão', () => {
     // A decisão de desenho que evita a migração — e neste repo migração de
@@ -108,10 +110,10 @@ describe('itens', () => {
     it('liga e desliga', () => {
         const lista = listsService.create('A')!;
         expect(listsService.toggleItem(lista.id, filme('1'))).toBe(true);
-        expect(listsService.has(lista.id, '1', 'movie')).toBe(true);
+        expect(estaNa(lista.id, '1', 'movie')).toBe(true);
 
         expect(listsService.toggleItem(lista.id, filme('1'))).toBe(false);
-        expect(listsService.has(lista.id, '1', 'movie')).toBe(false);
+        expect(estaNa(lista.id, '1', 'movie')).toBe(false);
     });
 
     // Id colide entre filme e série no Xtream: tudo tem que ser chaveado por
@@ -121,8 +123,8 @@ describe('itens', () => {
         listsService.toggleItem(lista.id, { id: '7', type: 'movie', title: 'Filme' });
         listsService.toggleItem(lista.id, { id: '7', type: 'series', title: 'Série' });
         expect(listsService.get(lista.id)?.itens).toHaveLength(2);
-        expect(listsService.has(lista.id, '7', 'movie')).toBe(true);
-        expect(listsService.has(lista.id, '7', 'series')).toBe(true);
+        expect(estaNa(lista.id, '7', 'movie')).toBe(true);
+        expect(estaNa(lista.id, '7', 'series')).toBe(true);
     });
 
     it('o mais antigo sai quando bate o teto', () => {
@@ -134,15 +136,6 @@ describe('itens', () => {
         expect(itens).toHaveLength(MAX_ITENS_POR_LISTA);
         expect(itens[0].id).toBe('3');           // 0, 1 e 2 saíram
         expect(itens.at(-1)?.id).toBe(String(MAX_ITENS_POR_LISTA + 2));
-    });
-
-    it('conta em quantas listas o item está', () => {
-        const a = listsService.create('A')!;
-        const b = listsService.create('B')!;
-        listsService.toggleItem(a.id, filme('1'));
-        listsService.toggleItem(b.id, filme('1'));
-        expect(listsService.countListsWith('1', 'movie')).toBe(2);
-        expect(listsService.countListsWith('9', 'movie')).toBe(0);
     });
 });
 

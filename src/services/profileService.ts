@@ -151,13 +151,6 @@ export const profileService = {
         return saveStorageData(data);
     },
 
-    // Clear active profile
-    clearActiveProfile(): void {
-        const data = getStorageData();
-        data.activeProfileId = null;
-        saveStorageData(data);
-    },
-
     // Create new profile
     async createProfile(profileData: CreateProfileData): Promise<Profile | null> {
         const data = getStorageData();
@@ -275,8 +268,8 @@ export const profileService = {
         const profile = data.profiles.find(p => p.id === profileId);
         if (!profile) return false;
 
-        // Perfil sem PIN nao "aceita qualquer PIN": quem chama pergunta antes
-        // com hasPin(). O fail-open aqui fazia o modo Kids ser contornavel.
+        // Perfil sem PIN nao "aceita qualquer PIN": quem chama confere antes
+        // que o perfil tem PIN. O fail-open aqui fazia o modo Kids ser contornavel.
         if (!profile.pin) return false;
 
         // 5 erros e vem a espera (T048); durante ela nem o PIN certo passa

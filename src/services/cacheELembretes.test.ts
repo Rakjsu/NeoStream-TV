@@ -8,7 +8,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { installFakeStorage } from '../testing/fakeStorage';
 import {
-    readCatalog, writeCatalog, dropCatalog, clearCatalogCache, trimLive, trimCategory,
+    readCatalog, writeCatalog, dropCatalog, trimLive, trimCategory,
 } from './catalogCache';
 import { reminderService } from './reminderService';
 import { buildBackup, backupSize, restoreBackup, MAX_PAYLOAD_BYTES, BACKUP_FORMAT } from './backupService';
@@ -87,15 +87,12 @@ describe('catalogCache', () => {
         expect(readCatalog('live')).toBeNull();
     });
 
-    it('dropCatalog e clearCatalogCache limpam de verdade', () => {
+    it('dropCatalog limpa de verdade', () => {
         writeCatalog('live', [canal(1)], trimLive);
         writeCatalog('series', [canal(2)], trimLive);
         dropCatalog('live');
         expect(readCatalog('live')).toBeNull();
         expect(readCatalog('series')).not.toBeNull();
-
-        clearCatalogCache();
-        expect(readCatalog('series')).toBeNull();
     });
 
     it('a poda mantém o que a grade usa e joga fora o resto', () => {
