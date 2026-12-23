@@ -138,6 +138,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         | null
         | { kind: 'removepin' }
         | { kind: 'resetconta' }
+        | { kind: 'addplaylist' }
         | { kind: 'gate'; gate: 'settings' | 'leaveKids'; value: boolean }
     >(null);
     // Mexer nas travas exige ter provado o PIN nesta visita. Sem PIN definido,
@@ -398,7 +399,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             else if (focusZone === 'accent') applyAccent(ACCENT_IDS[accentIndex]);
             else if (focusZone === 'lang') applyLanguage(LANGUAGES[langIndex].id);
             else if (focusZone === 'playlists') {
-                if (safePlaylistIndex === playlists.length) onAddPlaylist?.();
+                if (safePlaylistIndex === playlists.length) pedirAdicionar();
                 else {
                     const entry = playlists[safePlaylistIndex];
                     if (entry) switchPlaylist(entry);
@@ -593,6 +594,18 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     // PIN esquecido (T073): sem isto a trava de entrada não tinha saída — o
     // único apagador do PIN morava DENTRO da página trancada. Só é oferecido
     // quando há senha de conta pra conferir.
+    // Entrar com OUTRA conta troca quem resgata o PIN (a senha da conta ativa):
+    // com PIN definido e a página destravada sem ele (trava de entrada
+    // desligada), o ➕ pede o PIN, como Sair e "Usar outro login" já pedem.
+    const pedirAdicionar = () => {
+        if (parentalService.isSet() && !parentalUnlocked) {
+            setAfterUnlock({ kind: 'addplaylist' });
+            setPinMode('unlock');
+            return;
+        }
+        onAddPlaylist?.();
+    };
+
     const esqueciOPin = (de: 'entry' | 'unlock') => (
         parentalService.podeResgatar()
             ? () => {
@@ -653,11 +666,14 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             <PinPrompt
                 title="Confirmar com o PIN"
                 parental
+                enabled={appFocusZone === 'content'}
                 onForgot={esqueciOPin('unlock')}
                 hint={afterUnlock?.kind === 'removepin'
                     ? 'Digite o PIN atual para removê-lo.'
                     : afterUnlock?.kind === 'resetconta'
                         ? 'Apagar "Conta e perfis" remove o PIN junto. Digite-o para continuar.'
+                    : afterUnlock?.kind === 'addplaylist'
+                        ? 'Digite o PIN parental para entrar com outra conta.'
                     : 'Digite o PIN para mudar as travas do controle parental.'}
                 onSubmit={async (pin) => {
                     const ok = await parentalService.verify(pin);
@@ -674,6 +690,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     } else if (action?.kind === 'resetconta') {
                         // PIN provado: o usuário ainda precisa confirmar
                         setResetArmed(true);
+                    } else if (action?.kind === 'addplaylist') {
+                        onAddPlaylist?.();
                     } else if (action?.kind === 'gate') {
                         if (parentalService.setGates({ [action.gate]: action.value })) {
                             setGates(prev => ({ ...prev, [action.gate]: action.value }));
@@ -697,6 +715,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         return (
             <PinPrompt
                 title="Criar PIN parental"
+                enabled={appFocusZone === 'content'}
                 hint="4 dígitos. Vale pra abrir as Configurações e pra sair do modo Kids."
                 onSubmit={async (pin) => {
                     const ok = await parentalService.set(pin);
@@ -804,7 +823,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         ))}
                         <button
                             className={`settings-option ${focusZone === 'playlists' && safePlaylistIndex === playlists.length ? 'focused' : ''}`}
-                            onClick={() => onAddPlaylist?.()}
+                            onClick={() => pedirAdicionar()}
                         >
                             ➕ Adicionar
                         </button>

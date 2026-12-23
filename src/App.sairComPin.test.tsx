@@ -171,6 +171,9 @@ describe('Sair da conta com PIN parental', () => {
         await sairDaConta();
 
         await irParaEsqueci();
+        // O Sair apaga a conta depois da senha: o texto não pode prometer o contrário
+        expect(screen.queryByText(/nada mais é apagado/)).toBeNull();
+        expect(screen.getByText(/a conta e as playlists desta TV são apagadas/)).toBeTruthy();
         await digitarSenhaDaConta('pa');
         await screen.findByTestId('pagina-boas-vindas');
         expect(localStorage.getItem('neostream_credentials')).toBeNull();

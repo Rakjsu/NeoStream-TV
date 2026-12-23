@@ -739,6 +739,8 @@ function App() {
         {pedindoPinSair && resgatandoSair && (
           <PinRecovery
             enabled={!activeReminder}
+            // Aqui a saída segue e apaga a conta: o texto padrão ("nada mais é apagado") mentiria
+            descricao="Digite a senha da sua conta IPTV. Se ela conferir, o PIN parental é removido e o Sair continua: a conta e as playlists desta TV são apagadas."
             onRecovered={() => {
               // A senha da conta conferiu e o PIN saiu: o Sair já foi confirmado
               setPedindoPinSair(false);
