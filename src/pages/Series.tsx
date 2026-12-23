@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { api } from '../services/api';
 import type { Series as SeriesType, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useJanelaDaGrade } from '../hooks/useJanelaDaGrade';
 import { useFocusZone } from '../contexts/FocusContext';
 import { mapaDeGeneros, generosDisponiveis, rotuloDoGenero } from '../services/catalogGenres';
 import { CategoryMenu, type CategoryMenuHandle } from '../components/CategoryMenu';
@@ -46,7 +47,6 @@ export function Series() {
     const [showModal, setShowModal] = useState(false);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
     const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
-    const [visibleCount, setVisibleCount] = useState(24); // Start with reasonable default
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     // Ordenação / esconder assistidos / selo NOVO / novos episódios (Fase 3)
@@ -72,33 +72,6 @@ export function Series() {
     const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
-
-    // Calculate initial visible count based on screen size
-    useEffect(() => {
-        const calculateVisibleItems = () => {
-            const container = scrollContainerRef.current;
-            if (!container) return;
-
-            // Card dimensions (160px min width + 20px gap)
-            const cardWidth = 180;
-            const cardHeight = 290; // 2:3 aspect ratio (~240px) + title (~50px)
-
-            const containerWidth = container.clientWidth - 32; // minus padding
-            const containerHeight = window.innerHeight;
-
-            // Calculate columns and rows that fit on screen + 1 extra row
-            const cols = Math.floor(containerWidth / cardWidth);
-            const rows = Math.ceil(containerHeight / cardHeight) + 1; // +1 extra row
-
-            const initialCount = cols * rows;
-            setVisibleCount(Math.max(initialCount, 12)); // Minimum 12 items
-        };
-
-        calculateVisibleItems();
-        window.addEventListener('resize', calculateVisibleItems);
-
-        return () => window.removeEventListener('resize', calculateVisibleItems);
-    }, [loading]); // Recalculate when loading finishes
 
     // Fetch data
     useEffect(() => {
@@ -293,36 +266,19 @@ export function Series() {
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeSeriesIndex = Math.min(focusedSeriesIndex, Math.max(0, filteredSeries.length - 1));
 
-    // Lazy loading scroll - load one more row when scrolling near bottom
+    // Cards MONTADOS: a mesma janela de fileiras de Filmes (T020), que anda
+    // com o foco e com a rolagem e tem teto (T080). O `visibleCount` daqui
+    // ganhava 24 cards a cada ↓ perto do fim (e 12 na rolagem do mouse) e
+    // nunca encolhia: segurar ↓ numa categoria grande montava a lista inteira.
+    const janela = useJanelaDaGrade({
+        total: filteredSeries.length,
+        foco: safeSeriesIndex,
+        colunas: 6, // .series-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
+        rolagemRef: scrollContainerRef,
+    });
+
+    // Reset on filter change
     useEffect(() => {
-        const container = scrollContainerRef.current;
-        if (!container) return;
-
-        const handleScroll = () => {
-            const { scrollTop, scrollHeight, clientHeight } = container;
-            // Load more when user scrolls to 80% of the content
-            if (scrollTop + clientHeight >= scrollHeight * 0.8 && visibleCount < filteredSeries.length) {
-                setVisibleCount(prev => Math.min(prev + 12, filteredSeries.length));
-            }
-        };
-
-        container.addEventListener('scroll', handleScroll);
-        return () => container.removeEventListener('scroll', handleScroll);
-    }, [filteredSeries.length, visibleCount]);
-
-    // Reset on filter change - recalculate visible count
-    useEffect(() => {
-        const container = scrollContainerRef.current;
-        if (!container) return;
-
-        const cardWidth = 180;
-        const cardHeight = 290;
-        const containerWidth = container.clientWidth - 32;
-        const containerHeight = window.innerHeight;
-        const cols = Math.floor(containerWidth / cardWidth);
-        const rows = Math.ceil(containerHeight / cardHeight) + 1;
-
-        setVisibleCount(Math.max(cols * rows, 12));
         setSelectedSeries(null);
     }, [searchQuery, selectedCategory]);
 
@@ -355,14 +311,8 @@ export function Series() {
                     setFocusedSeriesIndex(prev => Math.max(0, prev - cols));
                 }
             } else if (direction === 'down') {
-                setFocusedSeriesIndex(prev => {
-                    const next = Math.min(totalSeries - 1, prev + cols);
-                    // If we're getting close to the visible limit, load more
-                    if (next >= visibleCount - 10) {
-                        setVisibleCount(current => Math.min(current + cols * 4, totalSeries));
-                    }
-                    return next;
-                });
+                // A janela da grade segue o foco sozinha (useJanelaDaGrade)
+                setFocusedSeriesIndex(prev => Math.min(totalSeries - 1, prev + cols));
             } else if (direction === 'left') {
                 if (currentCol === 0) {
                     // At first column - go to sidebar
@@ -377,13 +327,7 @@ export function Series() {
                     setAlphabetIndexFocus(0);
                     return;
                 }
-                setFocusedSeriesIndex(prev => {
-                    const next = Math.min(totalSeries - 1, prev + 1);
-                    if (next >= visibleCount - 5) {
-                        setVisibleCount(current => Math.min(current + cols * 4, totalSeries));
-                    }
-                    return next;
-                });
+                setFocusedSeriesIndex(prev => Math.min(totalSeries - 1, prev + 1));
             }
         } else if (focusArea === 'alphabet') {
             const ultima = (letrasDaBarra?.length ?? 1) - 1;
@@ -405,11 +349,9 @@ export function Series() {
         const next = direction === 'up'
             ? Math.max(0, safeSeriesIndex - pageSize)
             : Math.min(total - 1, safeSeriesIndex + pageSize);
+        // A janela da grade (T080) segue o foco sozinha: o card de destino
+        // monta sem ninguém esticar fatia nenhuma
         setFocusedSeriesIndex(next);
-        // O card de destino tem de estar MONTADO, senão o foco some da tela
-        if (next >= visibleCount - cols) {
-            setVisibleCount(Math.min(next + 1 + pageSize, total));
-        }
     };
 
     // Scroll selected item into view when navigating with TV remote
@@ -785,8 +727,11 @@ export function Series() {
                         </span>
                     </div>
                 ) : (
-                    <div className="series-grid">
-                        {filteredSeries.slice(0, visibleCount).map((item, index) => (
+                    <div className="series-grid" ref={janela.gradeRef}>
+                        {filteredSeries.slice(janela.inicio, janela.fim).map((item, posicao) => {
+                            // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
+                            const index = janela.inicio + posicao;
+                            return (
                             <div
                                 key={item.series_id}
                                 className={`series-card ${focusArea === 'series' && safeSeriesIndex === index ? 'tv-focused' : ''} ${selectedSeries?.series_id === item.series_id ? 'selected' : ''}`}
@@ -817,7 +762,8 @@ export function Series() {
                                 </PosterPreguicoso>
                                 <div className="series-title">{item?.name || 'Série Sem Nome'}</div>
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>
