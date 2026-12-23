@@ -5,7 +5,7 @@
 // documentação que ele vai ler.
 //
 // ATENÇÃO ao editar: as color keys mudam de significado por tela (LiveTV usa
-// as quatro; Filmes e Séries usam só a 🟡). Guia errado é pior que guia nenhum.
+// as quatro; Filmes e Séries usam a 🟡 e a 🔵). Guia errado é pior que guia nenhum.
 // Tela nova que atende tecla colorida ganha seção aqui: o RemoteGuide.test.tsx
 // varre src/ e falha apontando o arquivo e a cor que ficaram de fora.
 
@@ -46,6 +46,7 @@ const SECTIONS: GuideSection[] = [
             { keys: '🟢 Verde', what: 'Sortear um canal aleatório' },
             { keys: '🟡 Amarelo', what: 'Favoritar o canal em foco' },
             { keys: '🔵 Azul', what: 'Ocultar o canal em foco da lista' },
+            { keys: 'VOLTAR na grade', what: 'Com uma busca ativa: limpar a busca (de novo: menu lateral)' },
         ],
     },
     {
@@ -74,6 +75,7 @@ const SECTIONS: GuideSection[] = [
         title: 'Filmes e Séries',
         rows: [
             { keys: '🟡 Amarelo', what: 'Menu rápido do card, sem abrir a ficha' },
+            { keys: '🔵 Azul', what: 'Limpar a busca (VOLTAR na grade limpa a busca e os outros filtros)' },
         ],
     },
     {
@@ -86,6 +88,7 @@ const SECTIONS: GuideSection[] = [
         title: 'Minha Lista',
         rows: [
             { keys: '🔴 Vermelho', what: 'Remover o item em foco (numa lista sua, tira só dela)' },
+            { keys: '🟢 Verde', what: 'Assistir o item em foco: filme toca na hora; série abre a ficha para escolher o episódio' },
             { keys: '🟡 Amarelo', what: 'Pôr ou tirar o item em foco de uma das suas listas' },
             { keys: '🔵 Azul', what: 'Na aba de uma lista sua: apagar a lista (aperte duas vezes)' },
         ],

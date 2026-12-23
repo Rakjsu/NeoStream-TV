@@ -7,7 +7,7 @@ import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
 import { progressService, type MovieProgress, type SeriesProgress } from '../services/progressService';
 import { storage } from '../services/storage';
-import { categoryAffinity, scoreRecommendations, spinRoulette, newEpisodes, normalizeSearch } from '../services/catalogExtras';
+import { categoryAffinity, scoreRecommendations, spinRoulette, newEpisodes, normalizeSearch, searchNameOf } from '../services/catalogExtras';
 import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
@@ -66,7 +66,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         kidsFilter.isKidsActive() ? [] : progressService.getContinueWatching()
     );
     // OK num pôster abria a página Filmes inteira, no topo, sem o item
-    // selecionado — o usuário perdia o que tinha achado
+    // selecionado — o usuário perdia o que tinha achado. O clique no card
+    // (ponteiro do controle, mouse) continuou fazendo isso até o T038: os
+    // dois caminhos abrem a ficha, e o cliqueIgualAoOk.test cobra a paridade
     const [detailItem, setDetailItem] = useState<VODStream | Series | null>(null);
     // A Home engolia qualquer falha e mostrava "0 canais / 0 filmes / 0
     // séries" sem uma palavra: o usuário concluía que a lista tinha sido
@@ -228,17 +230,36 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 // Pede folga: entradas 'live' e sem match no catálogo comem vagas
                 const usage = usageStats.summary(40);
                 if (usage.topItems.length > 0) {
-                    const byName = new Map<string, VODStream | Series>();
-                    for (const movie of movies) byName.set(normalizeSearch(movie.name || ''), movie);
-                    for (const s of series) byName.set(normalizeSearch(s.name || ''), s);
-                    const top: Array<VODStream | Series> = [];
+                    // Casamento INVERTIDO (T034): as ≤ 40 entradas do uso é que
+                    // viram chaves, e o catálogo só é conferido contra elas. O
+                    // nome de cada título vem do searchNameOf (memo por objeto):
+                    // a api devolve os MESMOS objetos a cada volta pra Home, e
+                    // o NFD do catálogo inteiro era refeito a cada remontagem.
+                    const entradas: Array<[string, string | undefined]> = [];
+                    const alvos = new Set<string>();
                     for (const entry of usage.topItems) {
                         if (entry.kind === 'live') continue;
                         // Nome COMPLETO primeiro (é o que foi gravado); só cai
                         // no prefixo pra episódio ("Série - T1 E2")
                         const full = normalizeSearch(entry.name || '');
+                        const prefixo = full.includes(' - ') ? full.split(' - ')[0] : undefined;
+                        entradas.push([full, prefixo]);
+                        alvos.add(full);
+                        if (prefixo !== undefined) alvos.add(prefixo);
+                    }
+                    // Nome repetido no catálogo: o ÚLTIMO vence, e série vence
+                    // filme de mesmo nome — a mesma regra do Map de antes
+                    const byName = new Map<string, VODStream | Series>();
+                    for (const lista of [movies, series]) {
+                        for (const item of lista) {
+                            const nome = searchNameOf(item);
+                            if (alvos.has(nome)) byName.set(nome, item);
+                        }
+                    }
+                    const top: Array<VODStream | Series> = [];
+                    for (const [full, prefixo] of entradas) {
                         const found = byName.get(full)
-                            || (full.includes(' - ') ? byName.get(full.split(' - ')[0]) : undefined);
+                            || (prefixo !== undefined ? byName.get(prefixo) : undefined);
                         if (found && !top.includes(found)) top.push(found);
                         if (top.length >= 10) break;
                     }
@@ -686,7 +707,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 <button
                                     key={getId(item)}
                                     className={`content-card top10-card ${focusedSection === sectionIndex('top10') && focusedItem === index ? 'tv-focused' : ''}`}
-                                    onClick={() => onNavigate?.('stream_id' in item ? 'movies' : 'series')}
+                                    onClick={() => openDetail(item)}
                                 >
                                     <span className="top10-rank">{index + 1}</span>
                                     <div className="card-image card-image-poster">
@@ -714,7 +735,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                     className={`content-card ${focusedSection === sectionIndex('newepisodes') && focusedItem === index ? 'tv-focused' : ''}`}
                                     onClick={() => {
                                         newEpisodes.markSeen(String(s.series_id), s.last_modified || '0');
-                                        onNavigate?.('series');
+                                        openDetail(s);
                                     }}
                                 >
                                     <div className="card-image card-image-poster">
@@ -743,7 +764,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             <button
                                 key={getId(item)}
                                 className={`content-card ${focusedSection === sectionIndex('recommendations') && focusedItem === index ? 'tv-focused' : ''}`}
-                                onClick={() => onNavigate?.('stream_id' in item ? 'movies' : 'series')}
+                                onClick={() => openDetail(item)}
                             >
                                 <div className="card-image card-image-poster">
                                     <img decoding="async"
@@ -768,7 +789,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             <button
                                 key={series.series_id}
                                 className={`content-card ${focusedSection === sectionIndex('series') && focusedItem === index ? 'tv-focused' : ''}`}
-                                onClick={() => onNavigate?.('series')}
+                                onClick={() => openDetail(series)}
                             >
                                 <div className="card-image card-image-poster">
                                     <img decoding="async"
@@ -794,7 +815,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             <button
                                 key={movie.stream_id}
                                 className={`content-card ${focusedSection === sectionIndex('movies') && focusedItem === index ? 'tv-focused' : ''}`}
-                                onClick={() => onNavigate?.('movies')}
+                                onClick={() => openDetail(movie)}
                             >
                                 <div className="card-image card-image-poster">
                                     <img decoding="async"

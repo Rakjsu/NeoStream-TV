@@ -14,6 +14,7 @@ import { useWatchSession } from '../hooks/useWatchSession';
 import { groupChannelVariants, qualityLabel, variantFailoverIndex, nextFailoverVariant } from '../services/channelVariants';
 import type { LiveStream, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useJanelaDaGrade, type Fileiras } from '../hooks/useJanelaDaGrade';
 import { useFocusZone } from '../contexts/FocusContext';
 import { CategoryMenu, type CategoryMenuHandle } from '../components/CategoryMenu';
 import { ChannelAgendaOverlay } from '../components/ChannelAgendaOverlay';
@@ -21,6 +22,7 @@ import { EpgGrid } from '../components/EpgGrid';
 import { FavoritesNowPanel, SportsPanel } from '../components/LivePanels';
 import { RemindersPanel } from '../components/RemindersPanel';
 import { reminderService } from '../services/reminderService';
+import { dentroDoArquivo } from '../services/janelaDeArquivo';
 import { favoriteOrder, isRadioChannel, isSportsCategory, type SportsEvent } from '../services/liveDiscovery';
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
 import { VideoPlayer, type PlayerChannel } from '../components/VideoPlayer';
@@ -28,6 +30,15 @@ import './LiveTV.css';
 import { readCatalog, writeCatalog, dropCatalog, trimLive, trimCategory, type CachedLiveStream } from '../services/catalogCache';
 import { ErrorScreen } from '../components/ErrorScreen';
 import { PosterPreguicoso } from '../components/PosterPreguicoso';
+
+/**
+ * Fileiras da janela da grade de canais (T080). O card de canal é baixo
+ * (logo de 48 px + respiro, ~86 px com o gap): a tela mostra ~12 fileiras,
+ * não as ~4 da grade de pôsteres. Acima do foco fica mais que uma tela
+ * inteira (descendo, o foco está no pé dela); de saída, idem; e o teto, 40
+ * fileiras (240 cards), deixa uma tela inteira abaixo do foco quando se sobe.
+ */
+const FILEIRAS_DE_CANAL: Fileiras = { acima: 14, abaixo: 14, max: 40 };
 
 function formatClock(ms: number): string {
     const d = new Date(ms);
@@ -45,7 +56,6 @@ export function LiveTV() {
     const [selectedChannel, setSelectedChannel] = useState<LiveStream | null>(null);
     const [playingChannel, setPlayingChannel] = useState<LiveStream | null>(null);
     const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
-    const [visibleCount, setVisibleCount] = useState(24);
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     // Filtros/toggles persistidos
@@ -104,45 +114,8 @@ export function LiveTV() {
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
 
-    // Calculate initial visible count based on screen size
-    useEffect(() => {
-        const calculateVisibleItems = () => {
-            const container = scrollContainerRef.current;
-            if (!container) return;
-
-            // Card dimensions
-            const cardWidth = 220; // larger for live tv
-            const cardHeight = 80;
-
-            const containerWidth = container.clientWidth - 32;
-            const containerHeight = window.innerHeight;
-
-            const cols = Math.floor(containerWidth / cardWidth);
-            const rows = Math.ceil(containerHeight / cardHeight) + 1;
-
-            const initialCount = cols * rows;
-            setVisibleCount(Math.max(initialCount, 15));
-        };
-
-        calculateVisibleItems();
-        window.addEventListener('resize', calculateVisibleItems);
-
-        return () => window.removeEventListener('resize', calculateVisibleItems);
-    }, [loading]);
-
     // Reset on filter change
     useEffect(() => {
-        const container = scrollContainerRef.current;
-        if (!container) return;
-
-        const cardWidth = 220;
-        const cardHeight = 80;
-        const containerWidth = container.clientWidth - 32;
-        const containerHeight = window.innerHeight;
-        const cols = Math.floor(containerWidth / cardWidth);
-        const rows = Math.ceil(containerHeight / cardHeight) + 1;
-
-        setVisibleCount(Math.max(cols * rows, 15));
         setSelectedChannel(null);
         setFocusedChannelIndex(0);
         setFocusArea(prev => (prev === 'preview' ? 'channels' : prev));
@@ -357,6 +330,19 @@ export function LiveTV() {
     // desfavoritar/agrupar sem passar pelo effect de reset)
     const safeChannelIndex = Math.min(focusedChannelIndex, Math.max(0, filteredStreams.length - 1));
 
+    // Cards MONTADOS: a janela de fileiras de Filmes (T020), com as medidas da
+    // grade de canais (T080). O `visibleCount` daqui ganhava 24 cards a cada
+    // ↓ perto do fim (e 12 na rolagem do mouse) e nunca encolhia: segurar ↓
+    // numa lista de milhares de canais montava todos. A janela também leva o
+    // foco do "último canal" (canalPraFocar), que caía além da fatia inicial.
+    const janela = useJanelaDaGrade({
+        total: filteredStreams.length,
+        foco: safeChannelIndex,
+        colunas: 6, // .channels-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
+        rolagemRef: scrollContainerRef,
+        fileiras: FILEIRAS_DE_CANAL,
+    });
+
     // O foco no último canal só pode ser posicionado sobre a lista RENDERIZADA:
     // `filteredStreams` já passou pelos filtros e pelo agrupamento de
     // variantes, então o índice na lista crua do fetch apontaria pra outro
@@ -417,22 +403,6 @@ export function LiveTV() {
 
     // Sessão de uso do canal ao vivo (estatísticas)
     useWatchSession('live', playingChannel?.name || '');
-
-    // Lazy loading scroll
-    useEffect(() => {
-        const container = scrollContainerRef.current;
-        if (!container) return;
-
-        const handleScroll = () => {
-            const { scrollTop, scrollHeight, clientHeight } = container;
-            if (scrollTop + clientHeight >= scrollHeight * 0.8 && visibleCount < filteredStreams.length) {
-                setVisibleCount(prev => Math.min(prev + 12, filteredStreams.length));
-            }
-        };
-
-        container.addEventListener('scroll', handleScroll);
-        return () => container.removeEventListener('scroll', handleScroll);
-    }, [filteredStreams.length, visibleCount]);
 
     // EPG da ficha do canal selecionado
     useEffect(() => {
@@ -548,9 +518,11 @@ export function LiveTV() {
     };
 
     // Programa reproduzível na fila: passado e com arquivo (campo ausente
-    // conta como reproduzível — o canal já passou pelo gate de tv_archive)
-    const isArchivable = (program: EpgProgram, nowMs: number) =>
-        program.end <= nowMs && program.hasArchive !== false;
+    // conta como reproduzível — o canal já passou pelo gate de tv_archive) e
+    // ainda dentro da janela que o provedor guarda (T056: o ⏮ anterior não
+    // pode cair num programa já apagado)
+    const isArchivable = (channel: LiveStream, program: EpgProgram, nowMs: number) =>
+        program.end <= nowMs && program.hasArchive !== false && dentroDoArquivo(program, channel, nowMs);
 
     const advanceArchive = () => {
         if (!archivePlayback) return;
@@ -580,7 +552,7 @@ export function LiveTV() {
         if (!archivePlayback) return -1;
         const nowMs = Date.now();
         for (let i = archivePlayback.index - 1; i >= 0; i--) {
-            if (isArchivable(archivePlayback.programs[i], nowMs)) return i;
+            if (isArchivable(archivePlayback.channel, archivePlayback.programs[i], nowMs)) return i;
         }
         return -1;
     };
@@ -691,13 +663,8 @@ export function LiveTV() {
                     setFocusedChannelIndex(safeChannelIndex - cols);
                 }
             } else if (direction === 'down') {
-                setFocusedChannelIndex(prev => {
-                    const next = Math.min(totalChannels - 1, prev + cols);
-                    if (next >= visibleCount - 6) {
-                        setVisibleCount(current => Math.min(current + cols * 4, totalChannels));
-                    }
-                    return next;
-                });
+                // A janela da grade segue o foco sozinha (useJanelaDaGrade)
+                setFocusedChannelIndex(prev => Math.min(totalChannels - 1, prev + cols));
             } else if (direction === 'left') {
                 if (currentCol === 0) {
                     setFocusZone('sidebar');
@@ -705,13 +672,7 @@ export function LiveTV() {
                     setFocusedChannelIndex(safeChannelIndex - 1);
                 }
             } else if (direction === 'right') {
-                setFocusedChannelIndex(prev => {
-                    const next = Math.min(totalChannels - 1, prev + 1);
-                    if (next >= visibleCount - 3) {
-                        setVisibleCount(current => Math.min(current + cols * 4, totalChannels));
-                    }
-                    return next;
-                });
+                setFocusedChannelIndex(prev => Math.min(totalChannels - 1, prev + 1));
             }
         }
     };
@@ -781,10 +742,21 @@ export function LiveTV() {
         }
     };
 
+    // Busca com texto: VOLTAR na grade limpa a busca antes de sair pra
+    // sidebar (T043; o 🔵, que limpa em Filmes e Séries, aqui oculta o canal).
+    // Só na grade: VOLTAR de dentro do campo fecha o teclado e chega aqui com
+    // o foco no botão da lupa (pelo D-pad, ou pelo onInputFocus quando o campo
+    // foi aberto pelo ponteiro) — o texto recém-digitado tem de ficar.
+    const voltarLimpaBusca = focusArea === 'channels' && !selectedChannel && searchQuery !== '';
+
     const handleBack = () => {
         if (focusArea === 'preview' || selectedChannel) {
             setSelectedChannel(null);
             setFocusArea('channels');
+            return;
+        }
+        if (voltarLimpaBusca) {
+            searchRef.current?.clear();
             return;
         }
         // Na raiz da página, Voltar devolve o foco pra sidebar — sem isto a
@@ -901,13 +873,19 @@ export function LiveTV() {
             <div className="livetv-bg-gradient" />
             <div className="livetv-bg-glow" />
 
-            {/* Animated Search Bar */}
+            {/* Animated Search Bar. onInputFocus: campo aberto pelo ponteiro/mouse,
+                sem passar pelo D-pad — o foco da página vai pra lupa, senão o VOLTAR
+                que fecha o teclado chegaria "na grade" e apagaria o texto (T043) */}
             <AnimatedSearchBar
                 ref={searchRef}
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Buscar canais..."
                 tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                onInputFocus={() => {
+                    setFocusArea('categories');
+                    setFocusedCategoryIndex(0);
+                }}
             />
 
             {/* Category Menu (Hamburger Button) */}
@@ -1120,8 +1098,11 @@ export function LiveTV() {
                         <span>Tente buscar por outro termo</span>
                     </div>
                 ) : (
-                    <div className="channels-grid">
-                        {filteredStreams.slice(0, visibleCount).map((stream, index) => (
+                    <div className="channels-grid" ref={janela.gradeRef}>
+                        {filteredStreams.slice(janela.inicio, janela.fim).map((stream, posicao) => {
+                            // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
+                            const index = janela.inicio + posicao;
+                            return (
                             <div
                                 key={stream.stream_id}
                                 className={`channel-card ${focusArea === 'channels' && safeChannelIndex === index ? 'tv-focused' : ''} ${selectedChannel?.stream_id === stream.stream_id ? 'selected' : ''}`}
@@ -1150,7 +1131,8 @@ export function LiveTV() {
                                 </div>
                                 <div className="channel-live-indicator" />
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 )}
             </div>
@@ -1159,7 +1141,7 @@ export function LiveTV() {
             <div className="livetv-hints">
                 <span>↑↓←→ Navegar</span>
                 <span>OK Ficha / Assistir</span>
-                <span>← Voltar</span>
+                <span>{voltarLimpaBusca ? '← Limpar busca' : '← Voltar'}</span>
                 <span className="hint-red">🔴 Só EPG</span>
                 <span className="hint-green">🟢 Aleatório</span>
                 <span className="hint-yellow">🟡 Favorito</span>

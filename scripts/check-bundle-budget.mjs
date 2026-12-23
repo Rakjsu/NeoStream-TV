@@ -11,15 +11,26 @@
 // falha, e não daqui a três meses como "a TV ficou lenta".
 //
 //   node scripts/check-bundle-budget.mjs [dist-tizen/assets]
+//   node scripts/check-bundle-budget.mjs --gravar-baseline   (grava os bytes de hoje)
+//
+// Além do teto, o script compara cada arquivo com scripts/bundle-baseline.json
+// (bytes exatos, versionado) e imprime a diferença: é como se vê QUEM cresceu
+// sem depender de anotação à mão aqui embaixo. A diferença nunca reprova; só o
+// teto reprova. Regrave o baseline quando o crescimento for aceito.
 
 import { readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { diferencaDeBaseline } from './tizen-guardas.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const alvo = join(root, process.argv[2] || join('dist-tizen', 'assets'));
+const args = process.argv.slice(2);
+const gravarBaseline = args.includes('--gravar-baseline');
+const pastaArg = args.find(a => !a.startsWith('--'));
+const alvo = join(root, pastaArg || join('dist-tizen', 'assets'));
+const caminhoBaseline = join(root, 'scripts', 'bundle-baseline.json');
 
 /**
  * Tetos em KB (tamanho real do arquivo, que é o que a TV lê do disco;
@@ -29,7 +40,7 @@ const alvo = join(root, process.argv[2] || join('dist-tizen', 'assets'));
 // Os tetos são esses valores com ~5% de folga — apertado de propósito.
 const ORCAMENTO = {
     /** Soma de todo JS. */
-    jsTotal: 1159,
+    jsTotal: 1145,
     /**
      * O maior arquivo isolado — é ele que trava a thread principal no parse.
      *
@@ -46,11 +57,15 @@ const ORCAMENTO = {
      * inteira da ficha (T115, ~0,9 KB). Medido com os dois juntos: index.js
      * 1062195 bytes (1037,3 KB). Os dois PRs levam este mesmo trecho.
      *
-     * 1038 → 1040 (e jsTotal 1157 → 1159) na frente de rede: conferência das
-     * listagens do provedor, prazo do TMDB e senha no endereço de vídeo
-     * (~1,4 KB). Medido: index.js 1063610 bytes (1038,7 KB).
+     * 1038 → 1075 (e jsTotal 1157 → 1145) ao acertar o alvo do build (item 82):
+     * o plugin-legacy ignorava o Chromium 69 e mandava ~64 KB de remendo para
+     * Chrome 64/Safari 12 (o JS total caiu de 1156 para ~1092 KB). O teto NAO
+     * volta aos ~5% de folga da regra original de proposito: vem em seguida uma
+     * leva de cerca de 90 correcoes, que somam por volta de 25 KB ao index.js,
+     * e subir o teto a cada PR esconde quem cresceu. Quem cresce agora ve a
+     * diferenca contra o baseline impressa abaixo.
      */
-    maiorJs: 1040,
+    maiorJs: 1075,
     /** Todo o CSS. */
     cssTotal: 160,
 };
@@ -87,6 +102,19 @@ const medidas = [
     { rotulo: 'maior JS', valor: kb(maiorJs), teto: ORCAMENTO.maiorJs },
     { rotulo: 'CSS total', valor: kb(somaCss), teto: ORCAMENTO.cssTotal },
 ];
+
+if (gravarBaseline) {
+    const bytes = Object.fromEntries(arquivos.map(f => [f.nome, f.size]).sort((a, b) => a[0].localeCompare(b[0])));
+    writeFileSync(caminhoBaseline, JSON.stringify(bytes, null, 4) + '\n', 'utf8');
+    console.log(`\nBaseline gravado em scripts/bundle-baseline.json (${arquivos.length} arquivos).`);
+} else if (existsSync(caminhoBaseline)) {
+    const baseline = JSON.parse(readFileSync(caminhoBaseline, 'utf8'));
+    const atual = Object.fromEntries(arquivos.map(f => [f.nome, f.size]));
+    const diferenca = diferencaDeBaseline(atual, baseline);
+    console.log('\nContra o baseline (scripts/bundle-baseline.json):');
+    if (diferenca.length === 0) console.log('  igual ao baseline.');
+    for (const linha of diferenca) console.log(`  ${linha}`);
+}
 
 console.log('');
 let estourou = false;

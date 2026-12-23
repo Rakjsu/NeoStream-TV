@@ -1,12 +1,16 @@
 // AnimatedSearchBar Component - Matching Original App Animations
 // Features: Pulse glow, icon bounce, slide expand, border flow
-// TV: tvFocused destaca o botão; ref.open() expande e foca o input (abre o IME)
+// TV: tvFocused destaca o botão; ref.open() expande e foca o input (abre o IME);
+// ref.clear() é o ✕ do botão para quem usa o controle (o OK no botão abre o
+// teclado com o texto, para corrigir; só o clique do mouse limpava)
 
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
 import './AnimatedSearchBar.css';
 
 export interface AnimatedSearchBarHandle {
     open: () => void;
+    /** Apaga o texto e recolhe a barra (o que o ✕ promete) */
+    clear: () => void;
 }
 
 interface AnimatedSearchBarProps {
@@ -15,10 +19,12 @@ interface AnimatedSearchBarProps {
     placeholder?: string;
     /** Destaque visual quando o foco do D-pad está no botão de busca */
     tvFocused?: boolean;
+    /** O campo ganhou foco por qualquer caminho (D-pad, ponteiro ou mouse) */
+    onInputFocus?: () => void;
 }
 
 export const AnimatedSearchBar = forwardRef<AnimatedSearchBarHandle, AnimatedSearchBarProps>(
-    function AnimatedSearchBar({ value, onChange, placeholder = 'Buscar...', tvFocused = false }, ref) {
+    function AnimatedSearchBar({ value, onChange, placeholder = 'Buscar...', tvFocused = false, onInputFocus }, ref) {
         const [isExpanded, setIsExpanded] = useState(false);
         const [isFocused, setIsFocused] = useState(false);
         const inputRef = useRef<HTMLInputElement>(null);
@@ -30,7 +36,13 @@ export const AnimatedSearchBar = forwardRef<AnimatedSearchBarHandle, AnimatedSea
                 // effect [isExpanded] não re-roda e o IME não abriria de novo
                 inputRef.current?.focus();
             },
-        }), []);
+            clear: () => {
+                onChange('');
+                // Recolhe já: o foco está fora do campo, então o blur que
+                // recolheria a barra vazia não vem
+                setIsExpanded(false);
+            },
+        }), [onChange]);
 
         useEffect(() => {
             if (isExpanded && inputRef.current) {
@@ -63,7 +75,7 @@ export const AnimatedSearchBar = forwardRef<AnimatedSearchBarHandle, AnimatedSea
                         type="text"
                         value={value}
                         onChange={(e) => onChange(e.target.value)}
-                        onFocus={() => setIsFocused(true)}
+                        onFocus={() => { setIsFocused(true); onInputFocus?.(); }}
                         onBlur={handleBlur}
                         placeholder={placeholder}
                         className={`search-input ${isExpanded ? 'expanded' : ''}`}

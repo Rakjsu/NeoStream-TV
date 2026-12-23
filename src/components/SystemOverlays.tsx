@@ -116,6 +116,7 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
 
                 <div className="sysov-grid">
                     <div className="sysov-row"><span>Versão</span><b>{device.version} ({device.target})</b></div>
+                    {device.buildId && <div className="sysov-row"><span>Build</span><b>{device.buildId}</b></div>}
                     <div className="sysov-row"><span>Tela</span><b>{device.screen}</b></div>
                     <div className="sysov-row">
                         <span>Memória do aparelho</span>

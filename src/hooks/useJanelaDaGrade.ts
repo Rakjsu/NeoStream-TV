@@ -40,8 +40,22 @@ export const LINHAS_ABAIXO = 4;
 export const LINHAS_MAX = 16;
 
 /**
+ * Quantas fileiras a janela guarda: acima do alvo, abaixo dele (e de saída) e
+ * no total. As constantes acima são as da grade de PÔSTERES (Filmes, Séries),
+ * em que ~4 fileiras enchem a tela. Uma grade de fileiras baixas (os cards de
+ * canal da TV ao vivo, ~12 por tela) precisa de números à altura dela: com 4
+ * acima, o corte do topo abriria faixa em branco no alto da tela (T080).
+ */
+export interface Fileiras {
+    readonly acima: number;
+    readonly abaixo: number;
+    readonly max: number;
+}
+export const FILEIRAS_DE_POSTER: Fileiras = { acima: LINHAS_ACIMA, abaixo: LINHAS_ABAIXO, max: LINHAS_MAX };
+
+/**
  * A janela que contém os índices [primeiro, ultimo] com folga, sem passar de
- * LINHAS_MAX fileiras. Devolve a MESMA janela quando nada muda (o chamador
+ * `fileiras.max` fileiras. Devolve a MESMA janela quando nada muda (o chamador
  * compara por identidade para não re-renderizar à toa).
  *
  * Histerese de propósito: descendo, o fim estende de LINHAS_ABAIXO em
@@ -50,29 +64,30 @@ export const LINHAS_MAX = 16;
  */
 export function acompanharJanela(
     janela: Janela, primeiro: number, ultimo: number, total: number, colunas: number,
+    fileiras: Fileiras = FILEIRAS_DE_POSTER,
 ): Janela {
     const cols = Math.max(1, Math.floor(colunas));
     if (total <= 0) return janela;
     const linha = (indice: number) => Math.floor(indice / cols);
     const lo = Math.min(Math.max(0, primeiro), total - 1);
     const hi = Math.min(Math.max(lo, ultimo), total - 1);
-    const teto = LINHAS_MAX * cols;
+    const teto = fileiras.max * cols;
 
     let { inicio, fim } = janela;
-    // Topo: o alvo precisa de LINHAS_ACIMA fileiras montadas acima (ou do começo)
-    const inicioMinimo = Math.max(0, linha(lo) - LINHAS_ACIMA) * cols;
+    // Topo: o alvo precisa de `acima` fileiras montadas acima (ou do começo)
+    const inicioMinimo = Math.max(0, linha(lo) - fileiras.acima) * cols;
     if (inicio > inicioMinimo) inicio = inicioMinimo;
     // Fundo: com menos de LINHAS_DE_FOLGA fileiras abaixo, estende de uma vez
     if (fim < Math.min(total, (linha(hi) + 1 + LINHAS_DE_FOLGA) * cols)) {
-        fim = Math.min(total, (linha(hi) + 1 + LINHAS_ABAIXO) * cols);
+        fim = Math.min(total, (linha(hi) + 1 + fileiras.abaixo) * cols);
     }
-    // Teto: corta primeiro o que ficou acima além de LINHAS_ACIMA, depois o fundo
+    // Teto: corta primeiro o que ficou acima além de `acima`, depois o fundo
     if (fim - inicio > teto) {
         inicio = Math.max(inicio, inicioMinimo);
         if (fim - inicio > teto) fim = inicio + teto;
     }
     // O alvo inteiro sempre montado, mesmo passando do teto: numa tela mais
-    // alta que LINHAS_MAX fileiras (janela do navegador esticada) o teto não
+    // alta que `fileiras.max` fileiras (janela do navegador esticada) o teto não
     // pode abrir buraco no meio do que se vê
     fim = Math.max(fim, Math.min(total, (linha(hi) + 1) * cols));
 
@@ -89,13 +104,18 @@ interface Opcoes {
     colunas: number;
     /** O contêiner que ROLA (overflow), para seguir a rolagem do mouse. */
     rolagemRef: RefObject<HTMLElement | null>;
+    /** Fileiras guardadas; sem isto, as da grade de pôsteres (T080). */
+    fileiras?: Fileiras;
 }
 
-export function useJanelaDaGrade({ total, foco, colunas, rolagemRef }: Opcoes) {
+export function useJanelaDaGrade({ total, foco, colunas, rolagemRef, fileiras = FILEIRAS_DE_POSTER }: Opcoes) {
     const cols = Math.max(1, Math.floor(colunas));
-    // De saída, LINHAS_ABAIXO fileiras: com 6 colunas a fileira tem ~1/4 da
-    // largura da tela de altura, então 4 fileiras cobrem qualquer tela deitada
-    const [janela, setJanela] = useState<Janela>(() => ({ inicio: 0, fim: LINHAS_ABAIXO * cols }));
+    // Números soltos: um objeto novo a cada render re-armaria o ouvinte de rolagem
+    const { acima, abaixo, max } = fileiras;
+    // De saída, `abaixo` fileiras: na grade de pôsteres, com 6 colunas a
+    // fileira tem ~1/4 da largura da tela de altura, então 4 fileiras cobrem
+    // qualquer tela deitada
+    const [janela, setJanela] = useState<Janela>(() => ({ inicio: 0, fim: abaixo * cols }));
     const gradeRef = useRef<HTMLDivElement>(null);
     /** Distância do topo de uma fileira ao da seguinte (altura + gap), em px. */
     const passoRef = useRef(0);
@@ -104,11 +124,13 @@ export function useJanelaDaGrade({ total, foco, colunas, rolagemRef }: Opcoes) {
     // o padrão do repo; efeito com setState é proibido pelo lint). Também
     // quando a lista muda de tamanho: uma janela que ficou além do fim da
     // lista nova montaria uma grade vazia.
+    // (`fileiras` é fixa por grade — uma constante da página —, então não
+    // entra na chave)
     const chave = `${foco}|${total}|${cols}`;
     const [chaveSeguida, setChaveSeguida] = useState(chave);
     if (chaveSeguida !== chave) {
         setChaveSeguida(chave);
-        const seguida = acompanharJanela(janela, foco, foco, total, cols);
+        const seguida = acompanharJanela(janela, foco, foco, total, cols, fileiras);
         if (seguida !== janela) setJanela(seguida);
     }
 
@@ -148,11 +170,13 @@ export function useJanelaDaGrade({ total, foco, colunas, rolagemRef }: Opcoes) {
             const topo = rolagem.scrollTop - grade.offsetTop;
             const linhaTopo = Math.max(0, Math.floor(topo / passo));
             const linhaFundo = Math.max(linhaTopo, Math.floor((topo + rolagem.clientHeight) / passo));
-            setJanela(atual => acompanharJanela(atual, linhaTopo * cols, linhaFundo * cols + cols - 1, total, cols));
+            setJanela(atual => acompanharJanela(
+                atual, linhaTopo * cols, linhaFundo * cols + cols - 1, total, cols, { acima, abaixo, max },
+            ));
         };
         rolagem.addEventListener('scroll', aoRolar);
         return () => rolagem.removeEventListener('scroll', aoRolar);
-    }, [rolagemRef, total, cols]);
+    }, [rolagemRef, total, cols, acima, abaixo, max]);
 
     return { inicio: janela.inicio, fim: janela.fim, gradeRef };
 }
