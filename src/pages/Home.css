@@ -292,15 +292,15 @@
     text-align: left;
 }
 
-/* Favorites.css também declara um `.card-title` GLOBAL (14px, uma linha só)
-   e entra DEPOIS desta folha no bundle: era ele, e não a regra acima, que
-   pintava o nome do filme embaixo do pôster da Home. Com o escopo a Home
-   manda no próprio título, seja qual for a ordem das folhas.
+/* O Favorites.css já teve um `.card-title` GLOBAL (14px, negrito) que pintava
+   o nome do filme na Home; agora ele é escopado e a Home declara o próprio
+   estilo, inclusive o peso, seja qual for a ordem das folhas.
    Duas linhas em altura fixa (10 + 2 x 22,5 + 10 = 65px): o nome aparece
    inteiro na maioria dos casos e os cards da fileira continuam alinhados,
    tenha o título uma linha ou duas. */
 .home-page .card-title {
     font-size: 18px;
+    font-weight: 600;
     line-height: 1.25;
     height: 65px;
     margin: 0;

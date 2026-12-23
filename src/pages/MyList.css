@@ -281,8 +281,8 @@
     opacity: 1;
 }
 
-.mylist-page .remove-btn,
-.mylist-page .play-btn {
+.mylist-page .card-overlay .remove-btn,
+.mylist-page .card-overlay .play-btn {
     position: relative;
     width: 44px;
     height: 44px;
@@ -298,7 +298,7 @@
     backdrop-filter: blur(8px);
 }
 
-.mylist-page .play-btn {
+.mylist-page .card-overlay .play-btn {
     /* ContentDetailModal.css tem um `.play-btn` solto (flex: 1, min-width: 200px,
        brilho animado) que esticava o círculo num oval do tamanho do card */
     flex: none;
@@ -311,13 +311,13 @@
     box-shadow: 0 4px 20px rgba(20, 184, 166, 0.4);
 }
 
-.mylist-page .remove-btn:hover {
+.mylist-page .card-overlay .remove-btn:hover {
     background: rgba(239, 68, 68, 0.6);
     border-color: #ef4444;
     transform: scale(1.1);
 }
 
-.mylist-page .play-btn:hover {
+.mylist-page .card-overlay .play-btn:hover {
     transform: scale(1.15);
     box-shadow: 0 8px 30px rgba(20, 184, 166, 0.5);
 }
@@ -340,6 +340,7 @@
     font-weight: 600;
     color: white;
     margin: 0 0 6px;
+    padding: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -491,14 +492,24 @@
 /* ---- Listas nomeadas (item 30) ----
    Espaçamento por `margin`: sem `gap` em flexbox, sem depender do fallback do
    Chromium 69. */
-.mylist-aviso {
-    margin: 0 48px 12px;
+.mylist-page .mylist-aviso {
+    /* Fora do fluxo: a página rola com o foco, e no topo o aviso ficava fora
+       da tela da 2ª fileira em diante (e ainda empurrava a grade). Fixo logo
+       acima da barra de dicas; sem backdrop-filter no Chromium 69, o fundo é
+       quase sólido. */
+    position: fixed;
+    bottom: 96px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100 * var(--ns-vw) - 96px);
+    z-index: 25;
     padding: 10px 16px;
-    background: rgba(var(--ns-accent-rgb), 0.14);
-    border: 1px solid rgba(var(--ns-accent-rgb), 0.35);
+    background: rgba(8, 40, 38, 0.96);
+    border: 1px solid rgba(var(--ns-accent-rgb), 0.5);
     border-radius: 10px;
     color: #fff;
-    font-size: 16px;
+    font-size: 18px;
 }
 
 .mylist-overlay {

@@ -311,6 +311,7 @@
     font-weight: 600;
     color: white;
     margin: 0 0 8px 0;
+    padding: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

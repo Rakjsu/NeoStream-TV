@@ -338,7 +338,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         >
                             {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
-                                    {item.type === 'movie' ? 'Filme' : item.type === 'series' ? 'Série' : 'Canal'}
+                                    {item.type === 'movie' ? '🎬' : item.type === 'series' ? '📺' : '📡'}
                                 </div>
                             )}
                             <div className="card-type">

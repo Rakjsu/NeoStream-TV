@@ -37,4 +37,14 @@ describe('Favoritos — sem palavra repetida', () => {
         const botoes = Array.from(document.querySelectorAll('.suggestion-btn')).map(b => b.textContent);
         expect(botoes).toEqual(['🎬Explorar Filmes', '📺Explorar Séries']);
     });
+
+    it.each([['movie', 'Filme'], ['series', 'Série'], ['channel', 'Canal']] as const)(
+        'a capa vazia de %s não repete a palavra do selo do canto', (type, palavra) => {
+            storage.addFavorite({ id: '1', type, title: 'Sem capa' });
+            montar();
+            expect(document.querySelector('.card-type')?.textContent).toBe(palavra);
+            const placeholder = document.querySelector('.poster-placeholder')?.textContent ?? '';
+            expect(placeholder).not.toBe('');
+            expect(placeholder).not.toContain(palavra);
+        });
 });

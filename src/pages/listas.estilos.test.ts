@@ -53,6 +53,7 @@ describe('nenhuma classe solta nas folhas de Favoritos e da Minha Lista', () => 
 
 const FAVORITOS = `
 <div class="favorites-page">
+  <div class="card-title">Título</div>
   <header class="favorites-header">
     <div class="header-title"><div class="title-icon">♥</div><div><h1>Meus Favoritos</h1></div></div>
   </header>
@@ -66,6 +67,9 @@ const MINHA_LISTA = `
   <div class="cards-grid"><div class="card"></div></div>
   <div class="mylist-hints"><span>OK</span></div>
   <div class="card-overlay"><button class="play-btn">▶️</button></div>
+  <div class="mylist-aviso">Crie uma lista primeiro.</div>
+  <div class="modal-actions"><button class="action-btn play-btn">Assistir Filme</button></div>
+  <div class="card-title">Título</div>
 </div>`;
 
 let estilos: HTMLStyleElement[] = [];
@@ -123,4 +127,28 @@ describe.each([
         expect(botao.minWidth).toBe('0px');
         expect(botao.width).toBe('56px');
     });
+
+    // A ficha (ContentDetailModal) é montada DENTRO da página: o botão principal
+    // dela também é `.play-btn` e virava um círculo de 56px com o texto vazando
+    it('Minha Lista: o botão "Assistir" da ficha segue grande, não vira o círculo do card', () => {
+        document.body.innerHTML = MINHA_LISTA;
+        const botao = el('.mylist-page .modal-actions .play-btn');
+        expect(botao.minWidth).toBe('200px');
+        expect(botao.width).not.toBe('56px');
+    });
+
+    // A página rola com o foco: um aviso no topo ficava fora da tela da 2ª fileira em diante
+    it('Minha Lista: o aviso da tecla amarela fica fixo na tela, fora do fluxo', () => {
+        document.body.innerHTML = MINHA_LISTA;
+        const aviso = el('.mylist-page .mylist-aviso');
+        expect(aviso.position).toBe('fixed');
+        expect(Number(aviso.zIndex)).toBeGreaterThan(20);
+    });
+
+    // O `.card-title { padding: 10px }` solto da Home entrava nos cards das duas telas
+    it.each([['Minha Lista', MINHA_LISTA, '.mylist-page .card-title'], ['Favoritos', FAVORITOS, '.favorites-page .card-title']])(
+        '%s: o nome do card não ganha o padding da Home', (_t, html, seletor) => {
+            document.body.innerHTML = html;
+            expect(el(seletor).paddingLeft).toBe('0px');
+        });
 });

@@ -58,13 +58,17 @@ const TELAS = [
     {
         nome: 'Minha Lista',
         guardar: (i: number) => storage.addWatchLater({ id: String(i), type: 'movie', title: `Titulo ${i}` }),
-        montar: () => render(<MyList />),
+        montar: (setFocusZone: () => void = () => { /* não interessa */ }) => render(
+            <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
+                <MyList />
+            </FocusContext.Provider>
+        ),
     },
     {
         nome: 'Favoritos',
         guardar: (i: number) => storage.addFavorite({ id: String(i), type: 'movie', title: `Titulo ${i}` }),
-        montar: () => render(
-            <FocusContext.Provider value={{ focusZone: 'content', setFocusZone: () => { /* não interessa */ } }}>
+        montar: (setFocusZone: () => void = () => { /* não interessa */ }) => render(
+            <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
                 <Favorites />
             </FocusContext.Provider>
         ),
@@ -158,13 +162,41 @@ describe.each(TELAS)('$nome — setas na grade (bordas)', ({ guardar, montar }) 
     beforeEach(() => { for (let i = 1; i <= 8; i++) guardar(i); });
 
     it('← na borda esquerda de uma fileira sai da grade; no meio anda um card', () => {
-        montar();
+        const setFocusZone = vi.fn();
+        montar(setFocusZone);
         tecla(DIREITA);
         expect(titulo(focado())).toBe('Titulo 2');
         tecla(ESQUERDA);
         expect(titulo(focado())).toBe('Titulo 1');
-        tecla(ESQUERDA); // borda: o foco vai para o menu lateral e a grade segue onde estava
-        expect(titulo(focado())).toBe('Titulo 1');
+        expect(setFocusZone).not.toHaveBeenCalled(); // no meio da fileira o foco fica na grade
+        tecla(ESQUERDA); // borda: o foco vai para o menu lateral
+        expect(setFocusZone).toHaveBeenCalledTimes(1);
+        expect(setFocusZone).toHaveBeenCalledWith('sidebar');
+    });
+
+    it('← na borda da 2ª fileira também sai da grade', () => {
+        const setFocusZone = vi.fn();
+        montar(setFocusZone);
+        tecla(BAIXO); // card 7, 1º da 2ª fileira
+        expect(titulo(focado())).toBe('Titulo 7');
+        tecla(DIREITA);
+        tecla(ESQUERDA);
+        expect(setFocusZone).not.toHaveBeenCalled();
+        tecla(ESQUERDA);
+        expect(setFocusZone).toHaveBeenCalledWith('sidebar');
+    });
+
+    it('← depois de remover o último card parte do card que o anel mostra', async () => {
+        const setFocusZone = vi.fn();
+        montar(setFocusZone);
+        apertar(DIREITA, 7); // Titulo 8, último
+        tecla(VERMELHO);
+        await waitFor(() => expect(cards()).toHaveLength(7));
+        // o anel foi reancorado no Titulo 7, 1º da 2ª fileira: ← sai para o menu.
+        // Pelo índice cru (7) a tecla "andava" um card que não existe e não fazia nada.
+        expect(titulo(focado())).toBe('Titulo 7');
+        tecla(ESQUERDA);
+        expect(setFocusZone).toHaveBeenCalledWith('sidebar');
     });
 
     it('↑ na primeira fileira vai para as abas, e ↓ volta ao primeiro card', () => {

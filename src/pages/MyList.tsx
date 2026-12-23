@@ -241,18 +241,18 @@ export function MyList({ onNavigate }: MyListProps) {
             const total = displayItems.length;
 
             if (direction === 'up') {
-                if (focusedItemIndex < cols) {
+                if (safeItemIndex < cols) {
                     setFocusArea('tabs');
                 } else {
-                    setFocusedItemIndex(prev => Math.max(0, prev - cols));
+                    setFocusedItemIndex(safeItemIndex - cols);
                 }
             } else if (direction === 'down') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + cols));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + cols));
             } else if (direction === 'left') {
-                if (focusedItemIndex % cols === 0) setFocusZone('sidebar');
-                else setFocusedItemIndex(prev => Math.max(0, prev - 1));
+                if (safeItemIndex % cols === 0) setFocusZone('sidebar');
+                else setFocusedItemIndex(safeItemIndex - 1);
             } else if (direction === 'right') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + 1));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + 1));
             }
         }
     };
