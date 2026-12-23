@@ -24,6 +24,8 @@ import { Movies } from './Movies';
 
 /** TV Tizen em 1080p: a largura em que a barra e a grade dividem a tela. */
 const LARGURA_DA_TELA = 1920;
+/** O menu lateral: a margem vem do .app-content (App.css), não da página (item 72). */
+const LARGURA_DO_MENU = 80;
 
 const VARIAS_LETRAS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
 
@@ -102,7 +104,6 @@ function faixaDaBarra(): number {
  * só empurraria o card mais pra esquerda — o limite pessimista.
  */
 function folgaDoCardFocado(): number {
-    const pagina = document.querySelector('.movies-page')!;
     const conteudo = rolagem();
     const grade = document.querySelector('.movies-grid')!;
     const focado = document.querySelector('.movie-card.tv-focused');
@@ -118,7 +119,7 @@ function folgaDoCardFocado(): number {
     // atalho que a folha declarou — o 1º valor vale pras colunas quando é um só
     const gap = px(grade, 'gap');
     const reservaDireita = px(conteudo, 'padding-right');
-    const larguraUtil = LARGURA_DA_TELA - px(pagina, 'margin-left')
+    const larguraUtil = LARGURA_DA_TELA - LARGURA_DO_MENU
         - px(conteudo, 'padding-left') - reservaDireita;
     const larguraDoCard = (larguraUtil - gap * (n - 1)) / n;
     const crescimento = larguraDoCard * (Number(escala[1]) - 1) / 2;

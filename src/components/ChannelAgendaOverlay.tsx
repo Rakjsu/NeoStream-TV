@@ -2,9 +2,11 @@
 // get_simple_data_table, navegável por D-pad. Programas passados com arquivo
 // (catch-up) tocam via timeshift; o atual mostra NO AR.
 
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useRef } from 'react';
 import { epgService, type EpgProgram } from '../services/epgService';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
+import { rotuloDoDia, chaveDoDia } from '../services/diaDoPrograma';
 import { dentroDoArquivo, diasDeArquivo, avisoArquivoExpirado } from '../services/janelaDeArquivo';
 import type { LiveStream } from '../types';
 import './ChannelAgendaOverlay.css';
@@ -12,6 +14,8 @@ import './ChannelAgendaOverlay.css';
 interface ChannelAgendaOverlayProps {
     channel: LiveStream;
     onClose: () => void;
+    /** Assistir ao canal ao vivo (OK no programa NO AR sem arquivo) */
+    onPlay?: () => void;
     /** Tocar um programa do arquivo (a página monta a URL de timeshift) */
     onPlayArchive: (programs: EpgProgram[], index: number) => void;
     /** Liga/desliga lembrete de programa futuro (item 3); devolve se ficou ativo */
@@ -27,7 +31,8 @@ function formatClock(ms: number): string {
     return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
 }
 
-export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggleReminder, isReminded }: ChannelAgendaOverlayProps) {
+export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, onToggleReminder, isReminded }: ChannelAgendaOverlayProps) {
+    const { focusZone } = useFocusZone();
     const [programs, setPrograms] = useState<EpgProgram[] | null>(null);
     // Falha de rede ≠ canal sem agenda: o OK na mensagem pede de novo
     const [falhou, setFalhou] = useState(false);
@@ -43,6 +48,9 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
     const [reminderTick, setReminderTick] = useState(0);
     // Aviso de arquivo expirado (T056): some ao andar, sem timer
     const [aviso, setAviso] = useState('');
+    // A lista já foi posicionada no programa de agora? Só a PRIMEIRA vez centraliza;
+    // as setas seguintes rolam o mínimo. Zera quando a lista vai ser buscada de novo.
+    const posicionadoRef = useRef(false);
     void reminderTick; // força re-render depois de ligar/desligar lembrete
     useEffect(() => {
         const interval = setInterval(() => setNowMs(Date.now()), 30000);
@@ -53,16 +61,20 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
 
     useEffect(() => {
         let cancelled = false;
+        posicionadoRef.current = false;
         const terminou = () => { if (tentativa > 0) fimTentativaRef.current = Date.now(); };
         epgService.getDayEpg(channel.stream_id).then(list => {
             if (cancelled) return;
             terminou();
             setFalhou(false);
             setPrograms(list);
-            // Foco inicial no programa NO AR (ou no último passado)
+            // Foco inicial no programa NO AR; sem ele, no próximo a começar
+            // (ou no último, se tudo já passou)
             const now = Date.now();
             const currentIndex = list.findIndex(p => p.start <= now && p.end > now);
+            const proximoIndex = list.findIndex(p => p.start > now);
             if (currentIndex >= 0) setFocusedIndex(currentIndex);
+            else if (proximoIndex >= 0) setFocusedIndex(proximoIndex);
             else if (list.length > 0) setFocusedIndex(list.length - 1);
         }).catch(() => {
             // O getDayEpg rejeita na falha de rede: sem isto a agenda ficava
@@ -76,11 +88,20 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
         return () => { cancelled = true; };
     }, [channel.stream_id, tentativa]);
 
-    // Mantém o item focado visível
+    // Mantém o item focado visível. Ao abrir, 'nearest' deixava o programa no ar
+    // colado no rodapé e escondia tudo o que vem depois: a primeira vez centraliza.
     useEffect(() => {
-        const focused = listRef.current?.querySelector('.agenda-item.tv-focused');
-        focused?.scrollIntoView({ block: 'nearest' });
-    }, [focusedIndex]);
+        if (!programs || programs.length === 0) return;
+        const focused = listRef.current?.querySelector<HTMLElement>('.agenda-item.tv-focused');
+        if (focusedIndex === 0 && listRef.current && posicionadoRef.current) {
+            // 'nearest' encostava a linha no topo e deixava o título do primeiro
+            // dia escondido acima dela
+            listRef.current.scrollTop = 0;
+        } else if (focused && typeof focused.scrollIntoView === 'function') {
+            focused.scrollIntoView({ block: posicionadoRef.current ? 'nearest' : 'center' });
+        }
+        posicionadoRef.current = true;
+    }, [focusedIndex, programs]);
 
     const isPlayable = (program: EpgProgram): boolean => {
         const isPastOrCurrent = program.start < nowMs;
@@ -122,6 +143,11 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
             } else if (isExpired(program)) {
                 // Explica em vez de abrir o player numa URL que o provedor já apagou
                 setAviso(avisoArquivoExpirado(diasDeArquivo(channel)));
+            } else if (program.start <= nowMs && program.end > nowMs) {
+                // NO AR sem arquivo: o que a pessoa quer é assistir (como no guia)
+                onPlay?.();
+            } else if (program.end <= nowMs) {
+                setAviso('Este canal não guarda programas passados.');
             } else if (program.start > nowMs && onToggleReminder) {
                 // Programa futuro: OK vira 🔔 lembrete (item 3)
                 onToggleReminder(program);
@@ -129,6 +155,9 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
             }
         },
         onBack: onClose,
+        // O aviso de lembrete assume a zona 'overlay': o OK dele não pode
+        // agir, por baixo, na agenda
+        enabled: focusZone === 'content',
     });
 
     const now = nowMs;
@@ -138,7 +167,12 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
             <div className="agenda-panel">
                 <div className="agenda-header">
                     <h2 className="agenda-title">📋 {channel.name}</h2>
-                    <button className="agenda-close" onClick={onClose}>✕</button>
+                    {/* O separador rola junto com a lista e quase nunca está na
+                        tela (cabem ~15 linhas, um dia tem 30 a 48 programas):
+                        o dia do programa focado fica sempre aqui no cabeçalho */}
+                    {programs && programs[focusedIndex] && (
+                        <span className="agenda-header-dia">{rotuloDoDia(programs[focusedIndex].start, now)}</span>
+                    )}
                 </div>
 
                 <div ref={listRef} className="agenda-list">
@@ -152,12 +186,15 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
                         <div className="agenda-empty">Sem programação disponível para este canal.</div>
                     )}
                     {programs?.map((program, index) => {
+                        const novoDia = index === 0
+                            || chaveDoDia(program.start) !== chaveDoDia(programs[index - 1].start);
                         const isCurrent = program.start <= now && program.end > now;
                         const isPast = program.end <= now;
                         const playable = isPlayable(program);
                         return (
+                            <Fragment key={`${program.start}-${index}`}>
+                            {novoDia && <div className="agenda-day">{rotuloDoDia(program.start, now)}</div>}
                             <div
-                                key={`${program.start}-${index}`}
                                 className={`agenda-item ${focusedIndex === index ? 'tv-focused' : ''} ${isCurrent ? 'current' : ''} ${isPast && !playable ? 'past-locked' : ''}`}
                                 onClick={() => playable && onPlayArchive(programs, index)}
                             >
@@ -174,6 +211,7 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
                                     </span>
                                 )}
                             </div>
+                            </Fragment>
                         );
                     })}
                 </div>
@@ -183,7 +221,7 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
                 <div className="agenda-hints">
                     <span>↑↓ Navegar</span>
                     <span>CH± Página</span>
-                    <span>OK Replay / 🔔 Lembrete</span>
+                    <span>OK Assistir / Replay / 🔔 Lembrete</span>
                     <span>← Fechar</span>
                 </div>
             </div>

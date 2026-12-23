@@ -195,14 +195,15 @@ describe('Séries — barra A-Z', () => {
         // A barra continua com TODAS as letras: senão não haveria como voltar
         expect(document.querySelectorAll('.alphabet-letter').length).toBe(LETRAS.length + 1);
 
-        // Voltar na grade desfaz o filtro de letra
+        // Voltar na grade desfaz o filtro de letra, e o foco fica na mesma série
         voltar();
         expect(letraAtiva()).toBeNull();
         expect(titulos()[0]).toBe('1 Numero Primeiro');
+        expect(tituloFocado()).toBe('Mserie 1');
 
-        // Entrar de novo na barra começa do '#', não da última letra usada
-        for (let i = 0; i < 5; i++) direita();
-        expect(tituloFocado()).toBe(nomeNaPosicao(5));
+        // Sem letra ativa, entrar de novo na barra começa do '#' (Mserie 1 é a
+        // 2ª coluna da fileira: mais 4 chegam à última coluna, mais 1 entra na barra)
+        for (let i = 0; i < 4; i++) direita();
         direita();
         expect(letraFocada()).toBe('#');
     });

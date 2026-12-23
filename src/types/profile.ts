@@ -5,6 +5,7 @@ export interface Profile {
     name: string;
     avatar: string; // Emoji
     pin?: string; // SHA-256 hash (optional)
+    pinConta?: string; // impressão da conta IPTV de quando o PIN foi criado/acertado (resgate do PIN)
     isKids?: boolean;
     createdAt: string;
     lastUsed: string;

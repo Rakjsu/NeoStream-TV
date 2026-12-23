@@ -13,27 +13,13 @@ import { useState, useEffect, useRef } from 'react';
 import { reminderService, type Reminder } from '../services/reminderService';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { quando } from '../services/diaDoPrograma';
 import type { LiveStream } from '../types';
 import './LivePanels.css';
 import './RemindersPanel.css';
 
 /** Linhas puladas por CH+/CH− (o mesmo passo dos outros painéis). */
 const PAGINA = 10;
-
-function doisDigitos(n: number): string {
-    return n.toString().padStart(2, '0');
-}
-
-/** "21:00" hoje; "27/09 21:00" em outro dia — só a hora faria sábado parecer hoje. */
-function quando(startMs: number, agora: number): string {
-    const d = new Date(startMs);
-    const hoje = new Date(agora);
-    const hora = `${doisDigitos(d.getHours())}:${doisDigitos(d.getMinutes())}`;
-    const mesmoDia = d.getFullYear() === hoje.getFullYear()
-        && d.getMonth() === hoje.getMonth()
-        && d.getDate() === hoje.getDate();
-    return mesmoDia ? hora : `${doisDigitos(d.getDate())}/${doisDigitos(d.getMonth() + 1)} ${hora}`;
-}
 
 interface RemindersPanelProps {
     /** Canal do lembrete no catálogo atual (pode ter sumido do provedor). */
@@ -106,7 +92,6 @@ export function RemindersPanel({ resolveChannel, onClose, onPlay }: RemindersPan
             <div className="live-panel">
                 <div className="live-panel-header">
                     <h2 className="live-panel-title">⏰ Meus lembretes</h2>
-                    <button className="live-panel-close" onClick={onClose}>✕</button>
                 </div>
 
                 <div ref={listRef} className="live-panel-list">

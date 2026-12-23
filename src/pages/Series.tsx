@@ -72,6 +72,10 @@ export function Series() {
     const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
+    // Id da série em foco, para o fetch (efeito de deps vazias, que não enxerga o
+    // foco atual) saber quem acompanhar quando a lista de hoje trocar a de ontem
+    const focoIdRef = useRef<number | null>(null);
+    const [ancoraId, setAncoraId] = useState<number | null>(null);
 
     // Fetch data
     useEffect(() => {
@@ -120,6 +124,10 @@ export function Series() {
                 setSeries(gated.items);
                 setCategories(gated.categories);
                 setDoCache(false);
+                // O foco é um número: com título novo no topo da lista de hoje, o
+                // mesmo número passaria a apontar para OUTRA série. Anota quem
+                // estava em foco; a posição dela na lista nova sai no render.
+                if (servedFromCache) setAncoraId(focoIdRef.current);
                 // Ficha aberta sobre um item do cache: troca pelo completo, senão
                 // ela ficaria sem sinopse, elenco e trailer
                 if (servedFromCache) {
@@ -130,7 +138,7 @@ export function Series() {
                 // Com o cache na tela, cair a rede não apaga o que o usuário já
                 // está navegando
                 if (servedFromCache) return;
-                setError(err instanceof Error ? err.message : 'Erro ao carregar s�ries');
+                setError(err instanceof Error ? err.message : 'Erro ao carregar séries');
             } finally {
                 setLoading(false);
             }
@@ -266,6 +274,25 @@ export function Series() {
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeSeriesIndex = Math.min(focusedSeriesIndex, Math.max(0, filteredSeries.length - 1));
 
+    // A lista de hoje chegou por baixo do foco: procura a série que estava em
+    // foco NA LISTA JÁ FILTRADA. Sumiu: a posição antiga fica, limitada ao fim
+    // pelo safeSeriesIndex. Ajuste durante o render (como o lastFilterKey acima):
+    // setState em effect é proibido pelo lint.
+    // Só reancora quem já andou na grade: com o foco nos filtros ou no 1º card
+    // a grade fica onde está (senão os títulos novos do topo somem para cima).
+    if (ancoraId !== null) {
+        setAncoraId(null);
+        const naGrade = focusArea === 'series' && focusZone === 'content' && focusedSeriesIndex > 0;
+        const pos = filteredSeries.findIndex(item => item.series_id === ancoraId);
+        if (naGrade) {
+            if (pos >= 0) {
+                if (pos !== focusedSeriesIndex) setFocusedSeriesIndex(pos);
+            } else if (safeSeriesIndex !== focusedSeriesIndex) {
+                setFocusedSeriesIndex(safeSeriesIndex);
+            }
+        }
+    }
+
     // Cards MONTADOS: a mesma janela de fileiras de Filmes (T020), que anda
     // com o foco e com a rolagem e tem teto (T080). O `visibleCount` daqui
     // ganhava 24 cards a cada ↓ perto do fim (e 12 na rolagem do mouse) e
@@ -275,6 +302,10 @@ export function Series() {
         foco: safeSeriesIndex,
         colunas: 6, // .series-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
         rolagemRef: scrollContainerRef,
+    });
+
+    useEffect(() => {
+        focoIdRef.current = filteredSeries[safeSeriesIndex]?.series_id ?? null;
     });
 
     // Reset on filter change
@@ -321,10 +352,16 @@ export function Series() {
                     setFocusedSeriesIndex(prev => Math.max(0, prev - 1));
                 }
             } else if (direction === 'right') {
-                // Última coluna + barra A-Z visível → entra na barra
-                if (currentCol === cols - 1 && letrasDaBarra) {
+                // Último card da fileira + barra A-Z visível → entra na barra. Fileira
+                // incompleta (letra com 1 a 5 títulos, ou a última da lista) não tem
+                // 6ª coluna: o último item da lista também vale, senão a barra ficava
+                // na tela sem caminho até ela.
+                const fimDaFileira = currentCol === cols - 1 || safeSeriesIndex === totalSeries - 1;
+                if (fimDaFileira && letrasDaBarra) {
                     setFocusArea('alphabet');
-                    setAlphabetIndexFocus(0);
+                    // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
+                    const ativa = letterFilter ? letrasDaBarra.indexOf(letterFilter) : -1;
+                    setAlphabetIndexFocus(Math.max(0, ativa));
                     return;
                 }
                 setFocusedSeriesIndex(prev => Math.min(totalSeries - 1, prev + 1));
@@ -361,20 +398,29 @@ export function Series() {
             const focusedItem = container?.querySelector('.series-card.tv-focused') as HTMLElement;
             
             if (container && focusedItem) {
+                // 1ª fileira: volta a rolagem ao zero, onde sobram os 30px de
+                // respiro do topo. Pelo cálculo abaixo o card parava uns px
+                // abaixo disso e o anel de foco perdia 1px no alto.
+                if (safeSeriesIndex < 6) {
+                    container.scrollTop = 0;
+                    return;
+                }
                 const containerRect = container.getBoundingClientRect();
                 const itemRect = focusedItem.getBoundingClientRect();
+                // getBoundingClientRect já vem com o zoom do texto; scrollTop não
+                const escala = containerRect.height / container.offsetHeight || 1;
                 
                 // If item is below the view
                 if (itemRect.bottom > containerRect.bottom) {
-                    container.scrollTop += (itemRect.bottom - containerRect.bottom) + 20;
+                    container.scrollTop += (itemRect.bottom - containerRect.bottom) / escala + 28;
                 }
                 // If item is above the view
                 else if (itemRect.top < containerRect.top) {
-                    container.scrollTop -= (containerRect.top - itemRect.top) + 20;
+                    container.scrollTop -= (containerRect.top - itemRect.top) / escala + 28;
                 }
             }
         }
-    }, [focusedSeriesIndex, focusArea, focusZone]);
+    }, [focusedSeriesIndex, safeSeriesIndex, focusArea, focusZone]);
 
     const cycleSort = () => {
         setSortMode(prev => {
@@ -513,9 +559,17 @@ export function Series() {
         }
         // Decada/nota minima ficam: sao preferencia gravada, nao filtro do
         // momento.
-        if (searchQuery || letterFilter || genero || selectedCategory !== 'all') {
-            setSearchQuery('');
+        // A letra sai SOZINHA no primeiro Voltar (era a única coisa que a pessoa
+        // tinha acabado de escolher na barra); o foco fica na mesma série.
+        if (letterFilter) {
+            const atual = filteredSeries[safeSeriesIndex];
+            const pos = atual ? seriesSemLetra.indexOf(atual) : -1;
             setLetterFilter(null);
+            setFocusedSeriesIndex(Math.max(0, pos));
+            return;
+        }
+        if (searchQuery || genero || selectedCategory !== 'all') {
+            setSearchQuery('');
             setGenero(null);
             setSelectedCategory('all');
             setFocusedSeriesIndex(0);
@@ -571,6 +625,15 @@ export function Series() {
             <div className="series-page">
                 <div className="series-bg-gradient" />
                 <div className="series-loading">
+                    {/* Esqueleto mudo numa TV não se distingue de tela quebrada */}
+                    <div className="catalog-loading-text" role="status">
+                        <span>Carregando séries</span>
+                        <div className="loading-dots">
+                            {[0, 1, 2].map(i => (
+                                <span key={i} className="loading-dot" style={{ animationDelay: `${i * 0.2}s` }} />
+                            ))}
+                        </div>
+                    </div>
                     <div className="loading-grid">
                         {Array.from({ length: 15 }).map((_, i) => (
                             <div key={i} className="skeleton-card" style={{ animationDelay: `${i * 0.05}s` }}>
@@ -588,7 +651,7 @@ export function Series() {
     if (error) {
         return (
             <ErrorScreen
-                icon="📺"
+                icon="🍿"
                 title="Erro ao carregar séries"
                 message={error}
                 className="series-error-container"
@@ -641,7 +704,8 @@ export function Series() {
                     onClick={toggleHideWatched}
                     title="Esconder assistidos"
                 >
-                    🙈
+                    {/* O title nunca aparece na TV: o nome e o estado vão no texto */}
+                    🙈 Vistos{hideWatchedOn ? ': ocultos' : ''}
                 </button>
                 <button
                     className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
@@ -726,7 +790,7 @@ export function Series() {
             <div ref={scrollContainerRef} className={`series-content ${letrasDaBarra ? 'com-az' : ''}`}>
                 {filteredSeries.length === 0 ? (
                     <div className="no-results">
-                        <div className="no-results-icon">📺</div>
+                        <div className="no-results-icon">🍿</div>
                         <p>Nenhuma série encontrada</p>
                         <span>
                             {filtrosLigados.length > 0
@@ -756,7 +820,7 @@ export function Series() {
                                     onError={() => handleImageError(item.series_id)}
                                 >
                                     {brokenImages.has(item.series_id) && (
-                                        <div className="poster-placeholder">📺</div>
+                                        <div className="poster-placeholder">🍿</div>
                                     )}
                                     {followedSeriesIds.has(String(item.series_id)) &&
                                         newEpisodes.has(String(item.series_id), item.last_modified || '0') ? (

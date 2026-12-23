@@ -104,6 +104,18 @@ html[data-contrast="alto"] .seek-focused .progress-bar {
     box-shadow: none !important;
 }
 
+/* Linhas de largura total ficam coladas na borda do painel (que corta o que
+   passa dela): o anel de fora perderia os dois lados. Dentro cabe inteiro.
+   Seletor mais específico + !important por causa do 3px !important acima. */
+html[data-contrast="alto"] .fav-now-row.tv-focused,
+html[data-contrast="alto"] .sports-row.tv-focused,
+html[data-contrast="alto"] .reminders-row.tv-focused,
+html[data-contrast="alto"] .agenda-item.tv-focused,
+html[data-contrast="alto"] .epgrid-prog.tv-focused,
+html[data-contrast="alto"] .gs-result.tv-focused {
+    outline-offset: -5px !important;
+}
+
 /* A bolinha da barra focada acompanha o anel: amarela, com aro preto para
    não sumir no preenchimento nem no contorno amarelo da barra (T006). */
 html[data-contrast="alto"] .seek-focused .progress-handle {

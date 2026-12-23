@@ -135,6 +135,19 @@ body {
   z-index: 10;
 }
 
+/* Linhas de largura total dentro de painéis que cortam o que passa da borda
+   (listas da TV, agenda, guia, busca): o scale(1.05) acima as inchava além do
+   painel, o nome encostava na borda e a faixa de destaque (inset 3px) nascia
+   fora da área visível. Elas destacam por fundo e faixa, não por tamanho. */
+.fav-now-row.tv-focused,
+.sports-row.tv-focused,
+.reminders-row.tv-focused,
+.agenda-item.tv-focused,
+.epgrid-prog.tv-focused,
+.gs-result.tv-focused {
+  transform: none;
+}
+
 /* Cards - TV optimized */
 .tv-card {
   background: var(--bg-card);
