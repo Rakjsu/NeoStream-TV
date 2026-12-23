@@ -42,16 +42,6 @@
     white-space: nowrap;
 }
 
-.agenda-close {
-    background: rgba(255, 255, 255, 0.1);
-    border: none;
-    color: #fff;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    cursor: pointer;
-}
-
 .agenda-list {
     flex: 1;
     overflow-y: auto;
@@ -64,6 +54,15 @@
     text-align: center;
     color: rgba(255, 255, 255, 0.45);
     font-size: 17px;
+}
+
+.agenda-day {
+    padding: 10px 24px 4px;
+    color: var(--ns-accent);
+    font-size: 15px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .agenda-item {

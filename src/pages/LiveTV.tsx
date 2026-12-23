@@ -21,6 +21,7 @@ import { ChannelAgendaOverlay } from '../components/ChannelAgendaOverlay';
 import { EpgGrid } from '../components/EpgGrid';
 import { FavoritesNowPanel, SportsPanel } from '../components/LivePanels';
 import { RemindersPanel } from '../components/RemindersPanel';
+import { quandoPorExtenso } from '../services/diaDoPrograma';
 import { reminderService } from '../services/reminderService';
 import { dentroDoArquivo } from '../services/janelaDeArquivo';
 import { favoriteOrder, isRadioChannel, isSportsCategory, type SportsEvent } from '../services/liveDiscovery';
@@ -326,11 +327,16 @@ export function LiveTV() {
     // Canais de esporte pro painel "Jogos de hoje" (item 12)
     const sportsChannels = useMemo(() => {
         const sportsCategoryIds = new Set(
-            categories.filter(c => isSportsCategory(c.category_name)).map(c => c.category_id)
+            categories
+                .filter(c => isSportsCategory(c.category_name) && !hiddenCatIds.has(c.category_id))
+                .map(c => c.category_id)
         );
         if (sportsCategoryIds.size === 0) return [];
-        return streams.filter(s => sportsCategoryIds.has(s.category_id));
-    }, [streams, categories]);
+        // Sem os ocultos e uma vez por canal: FHD/HD/SD do mesmo canal gastavam
+        // o teto de consultas do painel e o mesmo jogo saía repetido
+        const visiveis = streams.filter(s => sportsCategoryIds.has(s.category_id) && !hiddenIds.has(s.stream_id));
+        return groupChannelVariants(visiveis).groups;
+    }, [streams, categories, hiddenIds, hiddenCatIds]);
 
     // Nome da categoria por id (detecção de rádio — item 13)
     const categoryNameById = useMemo(() => {
@@ -619,9 +625,11 @@ export function LiveTV() {
             programTitle: program.title,
             startMs: program.start,
         });
+        // O dia vai na mensagem: a agenda tem vários dias e só o título não diz qual
+        const quando = quandoPorExtenso(program.start, Date.now());
         setToast(active
-            ? `🔔 Lembrete criado: ${program.title}`
-            : `🔕 Lembrete removido: ${program.title}`);
+            ? `🔔 Lembrete criado: ${program.title} · ${quando}`
+            : `🔕 Lembrete removido: ${program.title} · ${quando}`);
         return active;
     }, []);
 
@@ -1196,6 +1204,10 @@ export function LiveTV() {
                 <ChannelAgendaOverlay
                     channel={selectedChannel}
                     onClose={() => setShowAgenda(false)}
+                    onPlay={() => {
+                        setShowAgenda(false);
+                        playChannel(selectedChannel);
+                    }}
                     onPlayArchive={(programs, index) => {
                         if (selectedChannel) playArchive(selectedChannel, programs, index);
                     }}

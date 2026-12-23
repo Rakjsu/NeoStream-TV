@@ -34,21 +34,32 @@ export function looksLikeMatch(title: string): boolean {
     return MATCH_PATTERNS.some(pattern => pattern.test(title));
 }
 
-/** Eventos de HOJE (do início do dia local até o fim), ordenados por horário. */
+/** Madrugada que ainda conta como "hoje" na TV: o jogo da 0h30 é da rodada de hoje. */
+const FIM_DO_DIA_HORA = 5;
+
+/**
+ * Eventos de HOJE ordenados por horário: o que ainda não acabou e começa até as
+ * 5h do dia seguinte. O que começou ontem à noite e segue no ar entra (às 0h10
+ * o jogo das 23h30 ainda está passando). O mesmo jogo em canais de qualidade
+ * diferente (mesmo título e horário) aparece uma vez só.
+ */
 export function collectTodaysEvents(
     entries: Array<{ channel: LiveStream; programs: EpgProgram[] }>,
     nowMs: number
 ): SportsEvent[] {
-    const dayStart = new Date(nowMs);
-    dayStart.setHours(0, 0, 0, 0);
-    const dayEnd = dayStart.getTime() + 24 * 60 * 60 * 1000;
+    const hoje = new Date(nowMs);
+    const dayEnd = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1, FIM_DO_DIA_HORA).getTime();
 
     const events: SportsEvent[] = [];
+    const vistos = new Set<string>();
     for (const entry of entries) {
         for (const program of entry.programs) {
-            if (program.start < dayStart.getTime() || program.start >= dayEnd) continue;
             if (program.end <= nowMs) continue; // já acabou
+            if (program.start >= dayEnd) continue;
             if (!looksLikeMatch(program.title)) continue;
+            const chave = `${program.title.trim().toLowerCase()}|${program.start}`;
+            if (vistos.has(chave)) continue;
+            vistos.add(chave);
             events.push({ channel: entry.channel, program });
         }
     }
