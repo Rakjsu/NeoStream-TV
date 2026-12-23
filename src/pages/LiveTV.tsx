@@ -256,7 +256,7 @@ export function LiveTV() {
 
         const query = searchQuery.toLowerCase();
         if (query) {
-            list = list.filter(s => (s.name || '').toLowerCase().includes(query));
+            list = list.filter(s => String(s.name ?? '').toLowerCase().includes(query));
         }
 
         return list;
