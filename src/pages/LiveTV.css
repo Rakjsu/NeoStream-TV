@@ -4,7 +4,7 @@
     position: relative;
     height: calc(100 * var(--ns-vh));
     overflow: hidden;
-    margin-left: 80px;
+    /* Sem margin-left: os 80 px do menu lateral já são do .app-content (item 72) */
     /* Coluna: ficha (quando aberta) + grade, que fica com o que SOBRA.
        O padding-top e a faixa do cabecalho flutuante (hamburguer top 16+48,
        busca top 24+52, barra de filtros top 88 + ~44 = ~132px). Os filhos
@@ -279,11 +279,15 @@
 /* Channels Grid - Horizontal Cards */
 .channels-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    /* minmax(0, ...): com 1fr cru a coluna cresce até caber o nome inteiro (o
+       nome é nowrap) e empurra a 6ª coluna para fora da tela. As 6 colunas
+       também estão em COLUNAS_DA_GRADE (liveTvGrade.ts), que o D-pad usa. */
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 12px;
 }
 
 .channel-card {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -426,7 +430,6 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    margin-left: 80px;
 }
 
 .loading-icon-wrapper {
@@ -591,7 +594,6 @@
     align-items: center;
     justify-content: center;
     text-align: center;
-    margin-left: 80px;
     background: linear-gradient(135deg, #0a0a0f 0%, #0d0d15 100%);
 }
 /* ===== Live TV pro (paridade com o desktop) ===== */
@@ -783,4 +785,33 @@
 .livetv-toolbar .toolbar-btn.tv-focused {
     box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.85);
     transform: scale(1.06);
+}
+
+/* Título da categoria aberta, na altura do botão do menu (topo 16-64 px), entre
+   ele e a busca (que ocupa os ~420 px da direita quando aberta). */
+.livetv-categoria-titulo {
+    position: absolute;
+    top: 16px;
+    left: 80px;
+    right: 420px;
+    z-index: 20;
+    line-height: 48px;
+    font-size: 24px;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Nome do botão focado da barra, na faixa vazia à esquerda dela (altura 88 px) */
+.livetv-toolbar-etiqueta {
+    position: absolute;
+    top: 88px;
+    left: 16px;
+    z-index: 20;
+    line-height: 44px;
+    font-size: 20px;
+    color: rgba(255, 255, 255, 0.9);
+    white-space: nowrap;
 }
