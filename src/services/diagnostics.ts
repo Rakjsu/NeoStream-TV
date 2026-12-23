@@ -61,6 +61,8 @@ export function clearErrorLog(): void {
 
 export interface DeviceReport {
     version: string;
+    /** SHA curto do git + data do build; null fora do build do Tizen. */
+    buildId: string | null;
     target: string;
     userAgent: string;
     screen: string;
@@ -104,6 +106,7 @@ export function deviceReport(): DeviceReport {
     const perf = performance as ChromiumPerformance;
     return {
         version: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '?',
+        buildId: typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : null,
         target: typeof __BUILD_TARGET__ === 'string' ? __BUILD_TARGET__ : '?',
         userAgent: navigator.userAgent,
         screen: `${window.screen.width}×${window.screen.height}`,
