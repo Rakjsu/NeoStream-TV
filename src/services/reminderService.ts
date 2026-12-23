@@ -10,6 +10,9 @@ import { scopedKey } from './profileScope';
 const KEY = () => scopedKey('neostream_reminders');
 const LEAD_MS = 60 * 1000; // avisa 1 min antes
 const KEEP_AFTER_MS = 10 * 60 * 1000; // guarda 10 min após o início (limpeza)
+// Quanto o disparo pode vir fora da hora sem reagendar: o setTimeout atrasa um
+// pouco, mas o relógio adiantado ou a TV acordando da espera passam disso
+const TOLERANCIA_MS = 60 * 1000;
 
 export interface Reminder {
     id: string; // `${streamId}|${startMs}`
@@ -25,6 +28,11 @@ type Listener = (reminder: Reminder) => void;
 let listeners: Listener[] = [];
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
+// Ids em memória: o guia pergunta `has()` por bloco desenhado, a cada render e
+// a cada tecla. O localStorage segue sendo a verdade; a chave do perfil vai
+// junto pra troca de perfil não servir o Set do anterior.
+let idsEm: { chave: string; ids: Set<string> } | null = null;
+
 function read(): Reminder[] {
     try {
         const raw = localStorage.getItem(KEY());
@@ -36,6 +44,7 @@ function read(): Reminder[] {
 }
 
 function write(list: Reminder[]): void {
+    idsEm = { chave: KEY(), ids: new Set(list.map(r => r.id)) };
     try {
         localStorage.setItem(KEY(), JSON.stringify(list));
     } catch {
@@ -60,12 +69,30 @@ function schedule(reminder: Reminder): void {
     // lembrete tão distante nem precisa de timer agora.
     if (delay > 2 ** 31 - 1) return;
     if (delay <= 0) {
-        // Já passou da hora do aviso mas o programa ainda não começou
-        if (reminder.startMs > Date.now()) fire(reminder);
+        // Já passou da hora do aviso mas o programa ainda não começou. Sai da
+        // lista ao avisar, como o disparo do timer: o reset() ao voltar da
+        // espera reagendaria tudo e avisaria de novo a cada volta
+        if (reminder.startMs > Date.now()) {
+            reminderService.remove(reminder.id);
+            fire(reminder);
+        }
         return;
     }
     timers.set(reminder.id, setTimeout(() => {
         timers.delete(reminder.id);
+        // Não confia que o relógio andou como o timer prometeu: com a TV em
+        // espera o JavaScript pausa e o disparo vem horas depois (ou o relógio
+        // pula). Confere a hora de verdade antes de avisar.
+        const falta = reminder.startMs - Date.now();
+        if (falta > LEAD_MS + TOLERANCIA_MS) {
+            schedule(reminder);
+            return;
+        }
+        if (falta < -KEEP_AFTER_MS) {
+            // Começou há tempo demais: avisar agora seria ruído
+            reminderService.remove(reminder.id);
+            return;
+        }
         // Sai da lista ANTES de avisar: quem ouve o disparo (o painel ⏰ Meus
         // lembretes relê a lista nessa hora) tem de ver o estado já final
         reminderService.remove(reminder.id);
@@ -109,8 +136,9 @@ export const reminderService = {
     },
 
     has(streamId: number, startMs: number): boolean {
-        const id = this.reminderId(streamId, startMs);
-        return read().some(r => r.id === id);
+        const chave = KEY();
+        if (!idsEm || idsEm.chave !== chave) idsEm = { chave, ids: new Set(read().map(r => r.id)) };
+        return idsEm.ids.has(this.reminderId(streamId, startMs));
     },
 
     /** Liga/desliga o lembrete; devolve true se ficou ATIVO. */
