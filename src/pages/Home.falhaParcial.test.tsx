@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+//
+// #46 — uma das três listas falhando (ou travando) zerava a Home inteira, e
+// quem desligou "Filmes e Séries" continuava baixando os dois catálogos e
+// vendo cartões, atalhos e fileiras da seção escondida.
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, cleanup, waitFor, act } from '@testing-library/react';
+import type { LiveStream, Series, VODStream } from '../types';
+import { installFakeStorage } from '../testing/fakeStorage';
+import { api } from '../services/api';
+import { sectionVisibility } from '../services/sectionVisibility';
+import { profileService } from '../services/profileService';
+import { Home } from './Home';
+
+const canais = Array.from({ length: 4 }, (_, i) => ({ stream_id: i + 1, name: `Canal ${i}`, category_id: '1' })) as unknown as LiveStream[];
+const filmes = [{ stream_id: 1, name: 'Filme Um', stream_icon: 'f.jpg', category_id: '1', added: '10' }] as unknown as VODStream[];
+const series = [{ series_id: 1, name: 'Série Um', cover: 's.jpg', category_id: '2', last_modified: '10' }] as unknown as Series[];
+
+let navegou: string[];
+function montar() {
+    navegou = [];
+    render(<Home onNavigate={p => navegou.push(p)} onRequestExit={() => {}} onCancelExit={() => {}} />);
+}
+function tecla(keyCode: number) {
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '', keyCode, bubbles: true, cancelable: true })); });
+}
+const valores = () => Array.from(document.querySelectorAll('.stat-card .stat-value')).map(v => v.textContent);
+
+beforeEach(() => {
+    installFakeStorage();
+    Element.prototype.scrollIntoView = function () { /* jsdom */ };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'getLiveStreams').mockResolvedValue(canais);
+    vi.spyOn(api, 'getVODStreams').mockResolvedValue(filmes);
+    vi.spyOn(api, 'getSeries').mockResolvedValue(series);
+});
+afterEach(async () => {
+    cleanup();
+    await new Promise(r => setTimeout(r, 0));
+    vi.restoreAllMocks();
+});
+
+describe('Home — falha parcial', () => {
+    it('a lista de séries falha: canais, filmes e fileiras que chegaram aparecem, e o aviso diz o que faltou', async () => {
+        vi.spyOn(api, 'getSeries').mockRejectedValue(new Error('timeout'));
+        montar();
+        await waitFor(() => expect(valores()).toEqual(['4', '1', '0']));
+        expect(document.querySelector('#home-movies .card-title')?.textContent).toBe('Filme Um');
+        expect(document.querySelector('.home-load-error-text')?.textContent).toContain('Séries');
+    });
+});
+
+describe('Home — seção desligada', () => {
+    it('Filmes e Séries desligado: não baixa os catálogos e não mostra cartão, atalho nem fileira', async () => {
+        sectionVisibility.set({ vod: false });
+        montar();
+        await waitFor(() => expect(valores()).toEqual(['4']));
+        expect(api.getVODStreams).not.toHaveBeenCalled();
+        expect(api.getSeries).not.toHaveBeenCalled();
+        expect(document.querySelector('#home-movies')).toBeNull();
+        const atalhos = Array.from(document.querySelectorAll('.quick-label')).map(l => l.textContent);
+        expect(atalhos).toEqual(['TV ao Vivo', 'Favoritos', 'Configurações']);
+    });
+
+    it('TV ao vivo desligada: o OK no primeiro cartão abre Filmes, não a TV', async () => {
+        sectionVisibility.set({ tv: false });
+        montar();
+        await waitFor(() => expect(valores()).toEqual(['1', '1']));
+        expect(api.getLiveStreams).not.toHaveBeenCalled();
+        tecla(13);
+        expect(navegou).toEqual(['movies']);
+    });
+
+    it('perfil Kids com as categorias falhando: a lista sai inteira, o filtro não fica aberto', async () => {
+        vi.spyOn(profileService, 'getActiveProfile').mockReturnValue({ id: 'k', name: 'K', isKids: true } as never);
+        vi.spyOn(api, 'getVodCategories').mockRejectedValue(new Error('x'));
+        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([]);
+        vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([]);
+        montar();
+        await waitFor(() => expect(valores()).toEqual(['4', '0', '1']));
+        expect(document.querySelector('#home-movies')).toBeNull();
+    });
+});

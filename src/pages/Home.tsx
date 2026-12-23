@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../services/api';
-import type { VODStream, Series } from '../types';
+import type { VODStream, Series, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
 import { progressService, type MovieProgress, type SeriesProgress } from '../services/progressService';
@@ -11,6 +11,7 @@ import { addedEpoch, categoryAffinity, scoreRecommendations, spinRoulette, newEp
 import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
+import { sectionVisibility } from '../services/sectionVisibility';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
@@ -85,6 +86,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // séries" sem uma palavra: o usuário concluía que a lista tinha sido
     // cancelada, não que a rede tinha caído
     const [loadError, setLoadError] = useState('');
+    // Seções desligadas nas Configurações: a Home também as esconde (cartão,
+    // atalho, fileiras) e não baixa o catálogo delas
+    const [secoes] = useState(() => sectionVisibility.get());
     const [playingMovie, setPlayingMovie] = useState<PlayableMovie | null>(null);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
     // T135: OK num card de série do Continuar Assistindo que não achou o que
@@ -115,22 +119,40 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         async function fetchData() {
             try {
                 setLoading(true);
-                let [streams, movies, series] = await Promise.all([
-                    api.getLiveStreams(),
-                    api.getVODStreams(),
-                    api.getSeries()
+                // Cada lista cai sozinha (Promise.allSettled não existe no
+                // Chromium 69): uma que trava não leva as outras duas junto.
+                // Seção desligada nas Configurações nem é baixada.
+                const falhas: Array<{ nome: string; erro: unknown }> = [];
+                const baixar = <T extends { category_id: string }>(
+                    nome: string,
+                    ativa: boolean,
+                    lista: () => Promise<T[]>,
+                    categorias: () => Promise<Category[]>,
+                ): Promise<T[] | null> => {
+                    if (!ativa) return Promise.resolve(null);
+                    const comKids = kidsFilter.isKidsActive();
+                    return Promise.all([lista(), comKids ? categorias() : Promise.resolve([] as Category[])])
+                        // Gate do perfil Kids: precisa dos nomes das categorias.
+                        // Sem elas a lista INTEIRA sai: filtro aberto é pior
+                        // que fileira ausente
+                        .then(([itens, cats]) => (comKids ? kidsFilter.apply(itens, cats).items : itens))
+                        .catch(erro => { falhas.push({ nome, erro }); return null; });
+                };
+                const [liveOuNull, moviesOuNull, seriesOuNull] = await Promise.all([
+                    baixar('Canais', secoes.tv, () => api.getLiveStreams(), () => api.getLiveCategories()),
+                    baixar('Filmes', secoes.vod, () => api.getVODStreams(), () => api.getVodCategories()),
+                    baixar('Séries', secoes.vod, () => api.getSeries(), () => api.getSeriesCategories()),
                 ]);
-
-                // Gate do perfil Kids: precisa dos nomes das categorias
-                if (kidsFilter.isKidsActive()) {
-                    const [liveCats, vodCats, seriesCats] = await Promise.all([
-                        api.getLiveCategories(),
-                        api.getVodCategories(),
-                        api.getSeriesCategories()
-                    ]);
-                    streams = kidsFilter.apply(streams, liveCats).items;
-                    movies = kidsFilter.apply(movies, vodCats).items;
-                    series = kidsFilter.apply(series, seriesCats).items;
+                const streams = liveOuNull || [];
+                const movies = (moviesOuNull || []) as VODStream[];
+                const series = (seriesOuNull || []) as Series[];
+                if (falhas.length > 0) {
+                    console.error('Failed to fetch data:', falhas.map(f => f.erro));
+                    const primeiro = falhas[0].erro;
+                    // Só uma parte caiu: diz qual. Tudo caiu: o motivo
+                    setLoadError(falhas.length === (secoes.tv ? 1 : 0) + (secoes.vod ? 2 : 0)
+                        ? (primeiro instanceof Error ? primeiro.message : 'Não foi possível falar com o provedor.')
+                        : `Não carregou: ${falhas.map(f => f.nome).join(', ')}.`);
                 }
 
                 setCounts({
@@ -296,8 +318,27 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // A ORDEM aqui tem que ser a MESMA do DOM, senão ↓ move o foco pra cima na
     // tela. E seção sem item nenhum não pode entrar: o foco sumia por três
     // apertos de ↓ numa playlist só de canais.
+    // Cartões do topo e atalhos por ID, não por posição: com uma seção
+    // desligada o array encolhe, e o OK segue abrindo a tela do cartão focado
+    const statCards = [
+        ...(secoes.tv ? [{ id: 'live', classe: 'stat-card-live', icone: '📺', rotulo: 'Canais', total: counts.live }] : []),
+        ...(secoes.vod ? [
+            { id: 'movies', classe: 'stat-card-vod', icone: '🎬', rotulo: 'Filmes', total: counts.vod },
+            { id: 'series', classe: 'stat-card-series', icone: '📺', rotulo: 'Séries', total: counts.series },
+        ] : []),
+    ];
+    const quickItems = [
+        ...(secoes.tv ? [{ id: 'live', icone: '🔴', rotulo: 'TV ao Vivo' }] : []),
+        ...(secoes.vod ? [
+            { id: 'movies', icone: '🎥', rotulo: 'Filmes' },
+            { id: 'series', icone: '📺', rotulo: 'Séries' },
+        ] : []),
+        { id: 'favorites', icone: '❤️', rotulo: 'Favoritos' },
+        { id: 'settings', icone: '⚙️', rotulo: 'Configurações' },
+        ...(secoes.vod ? [{ id: 'roulette', icone: '🎲', rotulo: 'Surpreenda-me' }] : []),
+    ];
     const sections = [
-        { id: 'stats', items: 3 },
+        ...(statCards.length > 0 ? [{ id: 'stats', items: statCards.length }] : []),
         ...(continueItems.length > 0 ? [{ id: 'continue', items: continueItems.length }] : []),
         ...(seedRow ? [{ id: 'seed', items: seedRow.itens.length }] : []),
         ...(topItems.length > 0 ? [{ id: 'top10', items: topItems.length }] : []),
@@ -305,7 +346,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         ...(recommendations.length > 0 ? [{ id: 'recommendations', items: recommendations.length }] : []),
         ...(recentSeries.length > 0 ? [{ id: 'series', items: recentSeries.length }] : []),
         ...(recentMovies.length > 0 ? [{ id: 'movies', items: recentMovies.length }] : []),
-        { id: 'quick', items: 6 }
+        { id: 'quick', items: quickItems.length }
     ];
 
     const sectionIndex = (id: string) => sections.findIndex(s => s.id === id);
@@ -450,8 +491,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const handleEnter = () => {
         const section = sections.find(s => s.id === focusedSectionId) || sections[0];
         if (section?.id === 'stats') {
-            const pages = ['live', 'movies', 'series'];
-            onNavigate?.(pages[focusedItem] || 'live');
+            const card = statCards[focusedItem];
+            if (card) onNavigate?.(card.id);
         } else if (section?.id === 'continue') {
             const item = continueItems[focusedItem];
             if (item) void playContinueItem(item);
@@ -466,12 +507,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 openDetail(s);
             }
         } else if (section?.id === 'quick') {
-            if (focusedItem === 5) {
-                surpriseMe();
-                return;
-            }
-            const pages = ['live', 'movies', 'series', 'favorites', 'settings'];
-            onNavigate?.(pages[focusedItem] || 'live');
+            const atalho = quickItems[focusedItem];
+            if (atalho?.id === 'roulette') surpriseMe();
+            else if (atalho) onNavigate?.(atalho.id);
         } else if (section?.id === 'movies') {
             const item = recentMovies[focusedItem];
             if (item) openDetail(item);
@@ -590,34 +628,21 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             )}
 
             {/* Stats Cards */}
+            {statCards.length > 0 && (
             <section id="home-stats" className="home-stats">
-                <button
-                    className={`stat-card stat-card-live ${focusedSection === 0 && focusedItem === 0 ? 'tv-focused' : ''}`}
-                    onClick={() => onNavigate?.('live')}
-                >
-                    <div className="stat-icon">📺</div>
-                    <div className="stat-value">{loading ? '...' : counts.live.toLocaleString()}</div>
-                    <div className="stat-label">Canais</div>
-                </button>
-
-                <button
-                    className={`stat-card stat-card-vod ${focusedSection === 0 && focusedItem === 1 ? 'tv-focused' : ''}`}
-                    onClick={() => onNavigate?.('movies')}
-                >
-                    <div className="stat-icon">🎬</div>
-                    <div className="stat-value">{loading ? '...' : counts.vod.toLocaleString()}</div>
-                    <div className="stat-label">Filmes</div>
-                </button>
-
-                <button
-                    className={`stat-card stat-card-series ${focusedSection === 0 && focusedItem === 2 ? 'tv-focused' : ''}`}
-                    onClick={() => onNavigate?.('series')}
-                >
-                    <div className="stat-icon">📺</div>
-                    <div className="stat-value">{loading ? '...' : counts.series.toLocaleString()}</div>
-                    <div className="stat-label">Séries</div>
-                </button>
+                {statCards.map((card, index) => (
+                    <button
+                        key={card.id}
+                        className={`stat-card ${card.classe} ${focusedSection === sectionIndex('stats') && focusedItem === index ? 'tv-focused' : ''}`}
+                        onClick={() => onNavigate?.(card.id)}
+                    >
+                        <div className="stat-icon">{card.icone}</div>
+                        <div className="stat-value">{loading ? '...' : card.total.toLocaleString()}</div>
+                        <div className="stat-label">{card.rotulo}</div>
+                    </button>
+                ))}
             </section>
+            )}
 
             {/* Content Rows - Matching Original App */}
             <section className="home-content">
@@ -805,48 +830,16 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             <section id="home-quick" className="home-quick-access">
                 <h2 className="section-title">⚡ Acesso Rápido</h2>
                 <div className="quick-grid">
-                    <button
-                        className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === 0 ? 'tv-focused' : ''}`}
-                        onClick={() => onNavigate?.('live')}
-                    >
-                        <span className="quick-icon">🔴</span>
-                        <span className="quick-label">TV ao Vivo</span>
-                    </button>
-                    <button
-                        className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === 1 ? 'tv-focused' : ''}`}
-                        onClick={() => onNavigate?.('movies')}
-                    >
-                        <span className="quick-icon">🎥</span>
-                        <span className="quick-label">Filmes</span>
-                    </button>
-                    <button
-                        className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === 2 ? 'tv-focused' : ''}`}
-                        onClick={() => onNavigate?.('series')}
-                    >
-                        <span className="quick-icon">📺</span>
-                        <span className="quick-label">Séries</span>
-                    </button>
-                    <button
-                        className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === 3 ? 'tv-focused' : ''}`}
-                        onClick={() => onNavigate?.('favorites')}
-                    >
-                        <span className="quick-icon">❤️</span>
-                        <span className="quick-label">Favoritos</span>
-                    </button>
-                    <button
-                        className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === 4 ? 'tv-focused' : ''}`}
-                        onClick={() => onNavigate?.('settings')}
-                    >
-                        <span className="quick-icon">⚙️</span>
-                        <span className="quick-label">Configurações</span>
-                    </button>
-                    <button
-                        className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === 5 ? 'tv-focused' : ''}`}
-                        onClick={surpriseMe}
-                    >
-                        <span className="quick-icon">🎲</span>
-                        <span className="quick-label">Surpreenda-me</span>
-                    </button>
+                    {quickItems.map((atalho, index) => (
+                        <button
+                            key={atalho.id}
+                            className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === index ? 'tv-focused' : ''}`}
+                            onClick={() => atalho.id === 'roulette' ? surpriseMe() : onNavigate?.(atalho.id)}
+                        >
+                            <span className="quick-icon">{atalho.icone}</span>
+                            <span className="quick-label">{atalho.rotulo}</span>
+                        </button>
+                    ))}
                 </div>
             </section>
 
