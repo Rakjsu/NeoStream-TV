@@ -64,13 +64,13 @@ function abrirNovoPerfilPeloControle(): void {
 
 /**
  * Do campo Nome (teclado aberto) até o "Salvar" só com o controle:
- * OK fecha o teclado, ↓↓↓ desce Nome → PIN → avatares → botões, → vai pro Salvar.
+ * OK fecha o teclado, ↓ desce pela pilha de campos (o número de linhas muda:
+ * "Repita o PIN" só com PIN, "Perfil infantil" só na criação) até os botões,
+ * → vai pro Salvar.
  */
 function irAteSalvarEApertarOk(): void {
     if (document.activeElement === campoNome()) apertar(ENTER);
-    apertar(BAIXO);
-    apertar(BAIXO);
-    apertar(BAIXO);
+    for (let i = 0; i < 8 && !screen.getByText('Cancelar').classList.contains('focused'); i++) apertar(BAIXO);
     apertar(DIREITA);
     expect(botaoSalvar().classList.contains('focused')).toBe(true);
     apertar(ENTER);
@@ -171,6 +171,8 @@ describe('ProfileManager — o Salvar sempre responde', () => {
 
         fireEvent.change(campoPin(), { target: { value: '1234' } });
         expect(screen.queryByRole('alert')).toBeNull();
+        // O PIN novo é digitado duas vezes (item 59)
+        fireEvent.change(document.querySelectorAll<HTMLInputElement>('.pm-input')[2], { target: { value: '1234' } });
 
         fireEvent.click(botaoSalvar());
         await waitFor(() => {
@@ -230,7 +232,9 @@ describe('ProfileManager — o Salvar sempre responde', () => {
         irAteSalvarEApertarOk();
         await screen.findByRole('alert');
 
-        // O anel está no PIN: ↓↓ volta pros botões (Cancelar), →→ "Remover PIN"
+        // O anel está no PIN: ↓↓↓ (Repita o PIN, avatares) volta pros botões
+        // (Cancelar), →→ "Remover PIN"
+        apertar(BAIXO);
         apertar(BAIXO);
         apertar(BAIXO);
         apertar(DIREITA);
