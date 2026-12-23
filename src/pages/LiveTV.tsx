@@ -181,7 +181,9 @@ export function LiveTV() {
                 if (wantsAutoplay) {
                     setPlayingChannel(found);
                     storage.setLastChannel(found.stream_id);
-                    zapHistory.push(found.stream_id, idsDoGrupo(variantFailoverIndex(items).get(String(found.stream_id))));
+                    // Sem agrupar, FHD e HD são cards separados: o 🔴 tem de poder voltar a um deles
+                    zapHistory.push(found.stream_id, liveToggles.getGroupVariants()
+                        ? idsDoGrupo(variantFailoverIndex(items).get(String(found.stream_id))) : []);
                 }
             };
 
@@ -528,15 +530,17 @@ export function LiveTV() {
     const failoverTriedRef = useRef<Set<string>>(new Set());
 
     // Troca o canal tocando (registra último canal + histórico de zapping)
-    const startChannel = useCallback((stream: LiveStream) => {
+    const startChannel = useCallback((stream: LiveStream, quedaAutomatica = false) => {
         setSelectedChannel(stream);
         setPlayingChannel(stream);
         storage.setLastChannel(stream.stream_id);
         // O 🔴 (canal anterior) não pode cair numa variante do canal que toca:
         // o histórico guarda a variante tocada e tira as demais do grupo
-        // (inclusive a que acabou de cair, no failover)
-        zapHistory.push(stream.stream_id, idsDoGrupo(failoverVariantsOf.get(String(stream.stream_id))));
-    }, [failoverVariantsOf]);
+        // (inclusive a que acabou de cair, no failover). Sem agrupar, as qualidades
+        // são cards separados e a troca é escolha da pessoa: o 🔴 pode voltar a elas.
+        zapHistory.push(stream.stream_id, quedaAutomatica || groupVariantsOn
+            ? idsDoGrupo(failoverVariantsOf.get(String(stream.stream_id))) : []);
+    }, [failoverVariantsOf, groupVariantsOn]);
 
     // Reproduzir canal por escolha do usuário
     const playChannel = useCallback((stream: LiveStream) => {
@@ -561,7 +565,7 @@ export function LiveTV() {
             v => !tocandoOculto && oculto(v));
         if (next) {
             setToast(`⚠ Falha no stream — trocando para ${qualityLabel(next.name)}`);
-            startChannel(next);
+            startChannel(next, true);
         } else {
             setToast('⚠ Todas as variantes deste canal falharam');
         }
@@ -585,6 +589,9 @@ export function LiveTV() {
         setToast(added ? `⭐ ${stream.name} favoritado` : `☆ ${stream.name} removido dos favoritos`);
     }, []);
 
+    // Ids que a última ação de ocultar realmente escondeu (o Mostrar desfaz só isso)
+    const ultimaOcultacaoRef = useRef<number[]>([]);
+
     const toggleChannelHidden = useCallback((stream: LiveStream) => {
         // Com o agrupamento ligado o card é o grupo todo: ocultar uma só
         // qualidade deixava o card lá, trocado pela HD, depois pela SD
@@ -595,12 +602,24 @@ export function LiveTV() {
         const grupo = (!ocultar && groupVariantsOn ? failoverVariantsOf.get(String(stream.stream_id)) : undefined)
             ?? variantsOf.get(String(representativeOf.get(stream.stream_id) ?? stream.stream_id))
             ?? [stream];
+        // Mostrar devolve só o que a última ocultação deste grupo escondeu: quem já
+        // tinha uma qualidade oculta antes (ex.: só a FHD ruim) não a vê voltar
+        const idsDoGrupoAtual = new Set(grupo.map(v => v.stream_id));
+        const registro = ultimaOcultacaoRef.current;
+        const alvo = !ocultar && registro.length > 0 && registro.every(id => idsDoGrupoAtual.has(id))
+            ? grupo.filter(v => registro.includes(v.stream_id))
+            : grupo;
         let set = hiddenChannels.get();
-        for (const variante of grupo) {
-            if (hiddenChannels.get().has(variante.stream_id) !== ocultar) set = hiddenChannels.toggle(variante.stream_id);
+        const mudadas: number[] = [];
+        for (const variante of alvo) {
+            if (hiddenChannels.get().has(variante.stream_id) !== ocultar) {
+                set = hiddenChannels.toggle(variante.stream_id);
+                mudadas.push(variante.stream_id);
+            }
         }
+        ultimaOcultacaoRef.current = ocultar ? mudadas : [];
         setHiddenIds(new Set(set));
-        const qualidades = grupo.length > 1 ? ` (${grupo.length} qualidades)` : '';
+        const qualidades = mudadas.length > 1 ? ` (${mudadas.length} qualidades)` : '';
         setToast(ocultar ? `🙈 ${stream.name} oculto${qualidades}` : `👁 ${stream.name} visível de novo${qualidades}`);
     }, [variantsOf, representativeOf, failoverVariantsOf, groupVariantsOn]);
 

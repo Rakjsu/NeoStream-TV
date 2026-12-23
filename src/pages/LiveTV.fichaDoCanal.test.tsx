@@ -63,7 +63,7 @@ function tecla(key: string) {
 async function assentar() {
     await act(async () => { await Promise.resolve(); });
 }
-async function abrir(canais: LiveStream[]) {
+async function abrir(canais: LiveStream[], primeiroCard = canais[0].name) {
     vi.spyOn(api, 'getLiveStreams').mockResolvedValue(canais);
     vi.spyOn(api, 'getLiveCategories').mockResolvedValue(CATEGORIAS);
     vi.spyOn(api, 'getLiveStreamUrl').mockImplementation(id => `http://provedor.invalid/live/${id}.ts`);
@@ -72,7 +72,7 @@ async function abrir(canais: LiveStream[]) {
             <LiveTV />
         </FocusContext.Provider>
     );
-    await screen.findByText(canais[0].name);
+    await screen.findByText(primeiroCard);
     await assentar();
     return tela;
 }
@@ -311,6 +311,41 @@ describe('🔴 canal anterior com a variante no histórico (#32)', () => {
         act(() => dublê.onStreamFailed!());
         await waitFor(() => expect(screen.getByTestId('player').textContent).toBe('ESPN HD'));
         expect(zapHistory.previous()).toBe(4);
+    });
+});
+
+describe('🔴 e Mostrar nos casos de borda (#32)', () => {
+    it('sem agrupar, FHD → HD pela ficha e 🔴: volta à FHD, que é outro card', async () => {
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue(vazio);
+        localStorage.setItem('neostream_group_variants', 'off');
+        await abrir(ESPN);
+        tecla('Enter'); tecla('Enter'); // ficha e assistir: ESPN FHD
+        await assentar();
+        expect(screen.getByTestId('player').textContent).toBe('ESPN FHD');
+        act(() => dublê.onSwitchChannel!(2));
+        await assentar();
+        expect(screen.getByTestId('player').textContent).toBe('ESPN HD');
+        expect(zapHistory.previous()).toBe(1);
+    });
+
+    it('Ocultar e Mostrar não devolve a qualidade que a pessoa já tinha escondido antes', async () => {
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue(vazio);
+        hiddenChannels.toggle(1); // só a FHD ruim já estava oculta
+        await abrir(ESPN, 'ESPN HD');
+        tecla('Enter');
+        await assentar();
+        tecla('ArrowRight'); tecla('ArrowRight');
+        expect(focado()).toBe('🙈 Ocultar');
+        tecla('Enter');
+        await assentar();
+        expect([...hiddenChannels.get()].sort()).toEqual([1, 2, 3]);
+        expect(screen.getByText(/oculto \(2 qualidades\)/)).toBeTruthy();
+
+        tecla('Enter'); // Mostrar
+        await assentar();
+
+        expect([...hiddenChannels.get()]).toEqual([1]);
+        expect(screen.getByText(/visível de novo \(2 qualidades\)/)).toBeTruthy();
     });
 });
 
