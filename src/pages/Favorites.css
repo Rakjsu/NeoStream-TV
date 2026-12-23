@@ -4,7 +4,6 @@
     position: relative;
     min-height: calc(100 * var(--ns-vh));
     padding: 32px;
-    margin-left: 80px;
 }
 
 /* Animated Backdrop */
@@ -66,13 +65,13 @@
     }
 }
 
-.header-title {
+.favorites-page .header-title {
     display: flex;
     align-items: center;
     gap: 16px;
 }
 
-.title-icon {
+.favorites-page .title-icon {
     font-size: 42px;
     animation: heartBeat 2s ease-in-out infinite;
 }
@@ -99,13 +98,13 @@
     margin: 0;
 }
 
-.subtitle {
+.favorites-page .subtitle {
     color: rgba(255, 255, 255, 0.5);
-    font-size: 14px;
+    font-size: 16px;
     margin-top: 4px;
 }
 
-.clear-btn {
+.favorites-page .clear-btn {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -114,19 +113,19 @@
     border: 1px solid rgba(239, 68, 68, 0.3);
     border-radius: 10px;
     color: #fca5a5;
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
 }
 
-.clear-btn:hover {
+.favorites-page .clear-btn:hover {
     background: rgba(239, 68, 68, 0.25);
     transform: translateY(-2px);
 }
 
 /* Tabs */
-.tabs-container {
+.favorites-page .tabs-container {
     position: relative;
     z-index: 10;
     display: flex;
@@ -135,7 +134,7 @@
     animation: fadeIn 0.5s ease 0.1s backwards;
 }
 
-.tab {
+.favorites-page .tab {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -144,40 +143,40 @@
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 12px;
     color: rgba(255, 255, 255, 0.7);
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
 }
 
-.tab:hover {
+.favorites-page .tab:hover {
     background: rgba(255, 255, 255, 0.1);
 }
 
-.tab.active {
+.favorites-page .tab.active {
     background: linear-gradient(135deg, rgba(239, 68, 68, 0.2), rgba(236, 72, 153, 0.15));
     border-color: rgba(239, 68, 68, 0.3);
     color: white;
 }
 
-.tab.tv-focused {
+.favorites-page .tab.tv-focused {
     transform: scale(1.05);
-    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.3);
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.8);
 }
 
-.tab-count {
+.favorites-page .tab-count {
     background: rgba(255, 255, 255, 0.1);
     padding: 2px 8px;
     border-radius: 10px;
-    font-size: 12px;
+    font-size: 16px;
 }
 
-.tab.active .tab-count {
+.favorites-page .tab.active .tab-count {
     background: rgba(239, 68, 68, 0.3);
 }
 
 /* Cards Grid */
-.cards-grid {
+.favorites-page .cards-grid {
     position: relative;
     z-index: 10;
     display: grid;
@@ -187,7 +186,7 @@
 }
 
 /* Card */
-.card {
+.favorites-page .card {
     position: relative;
     border-radius: 16px;
     overflow: hidden;
@@ -210,40 +209,40 @@
     }
 }
 
-.card:hover,
-.card.tv-focused {
+.favorites-page .card:hover,
+.favorites-page .card.tv-focused {
     transform: translateY(-8px) scale(1.02);
     border-color: rgba(239, 68, 68, 0.3);
     box-shadow: 0 20px 40px -15px rgba(239, 68, 68, 0.2);
 }
 
-.card.tv-focused {
+.favorites-page .card.tv-focused {
     box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.4);
 }
 
-.card.removing {
+.favorites-page .card.removing {
     opacity: 0;
     transform: scale(0.8);
 }
 
-.card-poster {
+.favorites-page .card-poster {
     position: relative;
     aspect-ratio: 2/3;
     overflow: hidden;
 }
 
-.card-poster img {
+.favorites-page .card-poster img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     transition: transform 0.3s ease;
 }
 
-.card:hover .card-poster img {
+.favorites-page .card:hover .card-poster img {
     transform: scale(1.1);
 }
 
-.poster-placeholder {
+.favorites-page .poster-placeholder {
     width: 100%;
     height: 100%;
     display: flex;
@@ -254,7 +253,7 @@
     opacity: 0.5;
 }
 
-.card-type {
+.favorites-page .card-type {
     position: absolute;
     top: 10px;
     left: 10px;
@@ -262,10 +261,10 @@
     backdrop-filter: blur(4px);
     padding: 6px 10px;
     border-radius: 8px;
-    font-size: 14px;
+    font-size: 16px;
 }
 
-.card-overlay {
+.favorites-page .card-overlay {
     position: absolute;
     top: 0;
     right: 0;
@@ -280,11 +279,11 @@
     padding: 12px;
 }
 
-.card:hover .card-overlay {
+.favorites-page .card:hover .card-overlay {
     opacity: 1;
 }
 
-.remove-btn {
+.favorites-page .remove-btn {
     width: 40px;
     height: 40px;
     background: rgba(239, 68, 68, 0.8);
@@ -298,34 +297,35 @@
     justify-content: center;
 }
 
-.remove-btn:hover {
+.favorites-page .remove-btn:hover {
     background: #ef4444;
     transform: scale(1.1);
 }
 
-.card-info {
+.favorites-page .card-info {
     padding: 16px;
 }
 
-.card-title {
-    font-size: 14px;
+.favorites-page .card-title {
+    font-size: 18px;
     font-weight: 600;
     color: white;
     margin: 0 0 8px 0;
+    padding: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
-.card-meta {
+.favorites-page .card-meta {
     display: flex;
     gap: 12px;
-    font-size: 12px;
+    font-size: 16px;
     color: rgba(255, 255, 255, 0.5);
 }
 
 /* Empty State */
-.empty-state {
+.favorites-page .empty-state {
     position: relative;
     z-index: 10;
     display: flex;
@@ -348,17 +348,17 @@
     }
 }
 
-.empty-icon-container {
+.favorites-page .empty-icon-container {
     position: relative;
     margin-bottom: 24px;
 }
 
-.empty-icon {
+.favorites-page .empty-icon {
     font-size: 80px;
     animation: heartBeat 2s ease-in-out infinite;
 }
 
-.empty-icon-glow {
+.favorites-page .empty-icon-glow {
     position: absolute;
     top: -20px;
     right: -20px;
@@ -383,14 +383,14 @@
     }
 }
 
-.empty-title {
+.favorites-page .empty-title {
     font-size: 28px;
     font-weight: 700;
     color: white;
     margin: 0 0 12px 0;
 }
 
-.empty-text {
+.favorites-page .empty-text {
     color: rgba(255, 255, 255, 0.6);
     font-size: 16px;
     max-width: 400px;
@@ -398,14 +398,14 @@
     line-height: 1.6;
 }
 
-.empty-suggestions {
+.favorites-page .empty-suggestions {
     display: flex;
     gap: 16px;
     flex-wrap: wrap;
     justify-content: center;
 }
 
-.suggestion-btn {
+.favorites-page .suggestion-btn {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -414,13 +414,13 @@
     border: 1px solid rgba(239, 68, 68, 0.3);
     border-radius: 12px;
     color: white;
-    font-size: 15px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
 }
 
-.suggestion-btn:hover {
+.favorites-page .suggestion-btn:hover {
     transform: translateY(-3px);
     box-shadow: 0 10px 30px rgba(239, 68, 68, 0.2);
 }
@@ -436,8 +436,9 @@
     justify-content: center;
     gap: 32px;
     padding: 16px;
-    background: linear-gradient(to top, rgba(15, 15, 26, 0.95), transparent);
+    /* Sólido: com o degradê até transparente o nome do card aparecia por trás da legenda */
+    background: #0f0f1a;
     color: rgba(156, 163, 175, 0.8);
-    font-size: 13px;
+    font-size: 18px;
     z-index: 20;
 }

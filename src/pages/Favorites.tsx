@@ -1,15 +1,17 @@
 // Favorites Page - Matching NeoStream Desktop Style
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { storage, type FavoriteItem } from '../services/storage';
 import { api } from '../services/api';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useRolarAteOFocado } from '../hooks/useRolarAteOFocado';
 import { useFocusZone } from '../contexts/FocusContext';
 import { kidsFilter } from '../services/kidsFilter';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
 import { VideoPlayer } from '../components/VideoPlayer';
+import { PosterPreguicoso } from '../components/PosterPreguicoso';
 import { montarFilaOuAviso, type EpisodeQueue } from '../services/seriesPlayback';
 import './Favorites.css';
 
@@ -38,6 +40,12 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     const [focusedTabIndex, setFocusedTabIndex] = useState(0);
     const [focusedItemIndex, setFocusedItemIndex] = useState(0);
     const [emptyFocusIndex, setEmptyFocusIndex] = useState(0);
+    // Quem rola é o documento: sem contêiner, a capa vigia o viewport (raiz null)
+    const raizDaRolagem = useRef<Element | null>(null);
+    const gradeRef = useRef<HTMLDivElement>(null);
+    // Capas que o provedor não entregou: cai no placeholder em vez do ícone
+    // de imagem quebrada
+    const [capasQuebradas, setCapasQuebradas] = useState<Set<string>>(() => new Set());
 
     const loadItems = useCallback(() => {
         const saved = storage.getFavorites();
@@ -50,6 +58,9 @@ export function Favorites({ onNavigate }: FavoritesProps) {
             storage.removeFavorite(item.id, item.type);
             loadItems();
             setRemovingId(null);
+            // Reancora o indice: sem isto, apagar itens do fim deixava
+            // focusedItemIndex alem da lista e as setas ficavam mortas
+            setFocusedItemIndex(prev => Math.max(0, Math.min(prev, displayItems.length - 2)));
         }, 300);
     };
 
@@ -68,6 +79,17 @@ export function Favorites({ onNavigate }: FavoritesProps) {
 
     // Indice focado sempre no range (a lista encolhe ao remover itens)
     const safeItemIndex = Math.min(focusedItemIndex, Math.max(0, displayItems.length - 1));
+
+    // Aba sem itens (Canais vazia) deixaria focusArea='items' sem card nenhum
+    // e a tela inteira sem realce; ajuste no RENDER, como na Minha Lista
+    if (focusArea === 'items' && items.length > 0 && displayItems.length === 0) setFocusArea('tabs');
+
+    useRolarAteOFocado(gradeRef, {
+        naGrade: focusArea === 'items',
+        indice: safeItemIndex,
+        colunas: 6,
+        chave: `${activeTab}-${displayItems.length}`,
+    });
 
     const tabs = ['all', 'movies', 'series', 'channels'] as const;
     // Slots da faixa do cabeçalho: as abas + "Limpar Tudo" (que só existe
@@ -126,18 +148,18 @@ export function Favorites({ onNavigate }: FavoritesProps) {
             const total = displayItems.length;
 
             if (direction === 'up') {
-                if (focusedItemIndex < cols) {
+                if (safeItemIndex < cols) {
                     setFocusArea('tabs');
                 } else {
-                    setFocusedItemIndex(prev => Math.max(0, prev - cols));
+                    setFocusedItemIndex(safeItemIndex - cols);
                 }
             } else if (direction === 'down') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + cols));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + cols));
             } else if (direction === 'left') {
-                if (focusedItemIndex % cols === 0) setFocusZone('sidebar');
-                else setFocusedItemIndex(prev => Math.max(0, prev - 1));
+                if (safeItemIndex % cols === 0) setFocusZone('sidebar');
+                else setFocusedItemIndex(safeItemIndex - 1);
             } else if (direction === 'right') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + 1));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + 1));
             }
         }
     };
@@ -224,14 +246,14 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                             className={`suggestion-btn ${emptyFocusIndex === 0 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('movies')}
                         >
-                            <span>Filmes</span>
+                            <span>🎬</span>
                             <span>Explorar Filmes</span>
                         </button>
                         <button
                             className={`suggestion-btn ${emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('series')}
                         >
-                            <span>Séries</span>
+                            <span>📺</span>
                             <span>Explorar Séries</span>
                         </button>
                     </div>
@@ -258,7 +280,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         className={`clear-btn ${focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
                         onClick={clearAll}
                     >
-                        <span>Excluir</span>
+                        <span>🗑️</span>
                         <span>{clearArmed ? 'OK de novo apaga' : 'Limpar Tudo'}</span>
                     </button>
                 )}
@@ -297,7 +319,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
             </div>
 
             {/* Cards Grid */}
-            <div className="cards-grid">
+            <div className="cards-grid" ref={gradeRef}>
                 {displayItems.map((item, index) => (
                     <div
                         key={`${item.type}-${item.id}`}
@@ -305,12 +327,18 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
                         onClick={() => openItem(item)}
                     >
-                        <div className="card-poster">
-                            {item.poster ? (
-                                <img decoding="async" src={item.poster} alt={item.title} />
-                            ) : (
+                        {/* A capa só existe com o card perto da tela: `loading="lazy"`
+                            não existe no Chromium 69 e a lista pode ter centenas. */}
+                        <PosterPreguicoso
+                            className="card-poster"
+                            src={capasQuebradas.has(`${item.type}-${item.id}`) ? null : item.poster}
+                            alt={item.title}
+                            raiz={raizDaRolagem}
+                            onError={() => setCapasQuebradas(prev => new Set(prev).add(`${item.type}-${item.id}`))}
+                        >
+                            {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
-                                    {item.type === 'movie' ? 'Filme' : item.type === 'series' ? 'Série' : 'Canal'}
+                                    {item.type === 'movie' ? '🎬' : item.type === 'series' ? '📺' : '📡'}
                                 </div>
                             )}
                             <div className="card-type">
@@ -324,10 +352,10 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                                         removeItem(item);
                                     }}
                                 >
-                                    Excluir
+                                    🗑️
                                 </button>
                             </div>
-                        </div>
+                        </PosterPreguicoso>
                         <div className="card-info">
                             <h3 className="card-title">{item.title}</h3>
                             <div className="card-meta">

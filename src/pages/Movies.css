@@ -364,6 +364,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    /* Este fundo vinha de Favorites.css (classe solta); agora cada tela traz o seu */
+    background: linear-gradient(135deg, rgba(31, 41, 55, 0.8) 0%, rgba(55, 65, 81, 0.6) 100%);
     font-size: 48px;
     opacity: 0.5;
 }

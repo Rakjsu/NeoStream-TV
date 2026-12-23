@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { storage, type WatchLaterItem } from '../services/storage';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useRolarAteOFocado } from '../hooks/useRolarAteOFocado';
 import { useFocusZone } from '../contexts/FocusContext';
 import { kidsFilter } from '../services/kidsFilter';
 import { listsService, NOMES_SUGERIDOS, MAX_LISTAS, type ListaNomeada } from '../services/listsService';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
+import { PosterPreguicoso } from '../components/PosterPreguicoso';
 import { montarFilaOuAviso, type EpisodeQueue } from '../services/seriesPlayback';
 import './MyList.css';
 
@@ -36,6 +38,12 @@ export function MyList({ onNavigate }: MyListProps) {
     // junto, o realce sai da area visivel e o usuario navega as cegas
     const destinosRef = useRef<HTMLDivElement>(null);
     const abasRef = useRef<HTMLDivElement>(null);
+    // Quem rola é o documento: sem contêiner, a capa vigia o viewport (raiz null)
+    const raizDaRolagem = useRef<Element | null>(null);
+    const gradeRef = useRef<HTMLDivElement>(null);
+    // Capas que o provedor não entregou: cai no placeholder em vez do ícone
+    // de imagem quebrada
+    const [capasQuebradas, setCapasQuebradas] = useState<Set<string>>(() => new Set());
     const [removingId, setRemovingId] = useState<string | null>(null);
     const { focusZone, setFocusZone } = useFocusZone();
     const [kidsActive] = useState(() => kidsFilter.isKidsActive());
@@ -144,6 +152,13 @@ export function MyList({ onNavigate }: MyListProps) {
     if (focusedTabIndex > headerSlots - 1) setFocusedTabIndex(Math.max(0, headerSlots - 1));
     if (focusArea === 'items' && displayItems.length === 0) setFocusArea('tabs');
 
+    useRolarAteOFocado(gradeRef, {
+        naGrade: focusArea === 'items',
+        indice: safeItemIndex,
+        colunas: 6,
+        chave: `${activeTab}-${displayItems.length}`,
+    });
+
     // Abrir item: ambos os tipos abrem a ficha (o modal resolve episódios)
     const openItem = (item: WatchLaterItem) => {
         setModalItem(item);
@@ -226,18 +241,18 @@ export function MyList({ onNavigate }: MyListProps) {
             const total = displayItems.length;
 
             if (direction === 'up') {
-                if (focusedItemIndex < cols) {
+                if (safeItemIndex < cols) {
                     setFocusArea('tabs');
                 } else {
-                    setFocusedItemIndex(prev => Math.max(0, prev - cols));
+                    setFocusedItemIndex(safeItemIndex - cols);
                 }
             } else if (direction === 'down') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + cols));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + cols));
             } else if (direction === 'left') {
-                if (focusedItemIndex % cols === 0) setFocusZone('sidebar');
-                else setFocusedItemIndex(prev => Math.max(0, prev - 1));
+                if (safeItemIndex % cols === 0) setFocusZone('sidebar');
+                else setFocusedItemIndex(safeItemIndex - 1);
             } else if (direction === 'right') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + 1));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + 1));
             }
         }
     };
@@ -538,7 +553,7 @@ export function MyList({ onNavigate }: MyListProps) {
             )}
 
             {/* Cards Grid */}
-            <div className="cards-grid">
+            <div className="cards-grid" ref={gradeRef}>
                 {displayItems.map((item, index) => (
                     <div
                         key={`${item.type}-${item.id}`}
@@ -546,10 +561,16 @@ export function MyList({ onNavigate }: MyListProps) {
                         style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
                         onClick={() => openItem(item)}
                     >
-                        <div className="card-poster">
-                            {item.poster ? (
-                                <img decoding="async" src={item.poster} alt={item.title} />
-                            ) : (
+                        {/* A capa só existe com o card perto da tela: `loading="lazy"`
+                            não existe no Chromium 69 e uma lista nomeada aceita 200. */}
+                        <PosterPreguicoso
+                            className="card-poster"
+                            src={capasQuebradas.has(`${item.type}-${item.id}`) ? null : item.poster}
+                            alt={item.title}
+                            raiz={raizDaRolagem}
+                            onError={() => setCapasQuebradas(prev => new Set(prev).add(`${item.type}-${item.id}`))}
+                        >
+                            {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
                                     {item.type === 'movie' ? '🎬' : '📺'}
                                 </div>
@@ -585,7 +606,7 @@ export function MyList({ onNavigate }: MyListProps) {
                                     <span className="card-overlay-tecla" aria-hidden="true">🟢</span>
                                 </button>
                             </div>
-                        </div>
+                        </PosterPreguicoso>
                         <div className="card-info">
                             <h3 className="card-title">{item.title}</h3>
                             <div className="card-meta">
