@@ -26,6 +26,7 @@ import { installFakeStorage } from '../testing/fakeStorage';
 import { api } from '../services/api';
 import { progressService } from '../services/progressService';
 import type { SeriesInfo } from '../types';
+import { FocusContext } from '../contexts/FocusContext';
 import { Home } from './Home';
 
 function tecla(keyCode: number): void {
@@ -65,8 +66,14 @@ const player = () => document.querySelector('.player-da-serie-de-teste')?.textCo
 const playerDoFilme = () => document.querySelector('.player-do-filme-de-teste');
 
 const BAIXO = 40;
+const setFocusZone = vi.fn();
 async function montarHome(): Promise<void> {
-    render(<Home onNavigate={() => {}} onRequestExit={() => {}} onCancelExit={() => {}} />);
+    setFocusZone.mockClear();
+    render(
+        <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
+            <Home onNavigate={() => {}} onRequestExit={() => {}} onCancelExit={() => {}} />
+        </FocusContext.Provider>
+    );
     await waitFor(() => {
         expect(document.querySelector('.stat-card-live .stat-value')?.textContent).toBe('0');
     });
@@ -175,9 +182,10 @@ describe('Continuar Assistindo — a espera da lista de episódios', () => {
 
         tecla(OK);
         tecla(ESQUERDA);
+        // Sem a trava, o ← do menu lateral e o player recebiam a mesma tecla
+        expect(setFocusZone).not.toHaveBeenCalledWith('sidebar');
         resolver(painel);
         await waitFor(() => expect(player()).not.toBeNull());
-        // O foco continua no card (se tivesse ido ao menu, o card perderia o tv-focused)
         expect(document.querySelector('#home-continue .tv-focused')).not.toBeNull();
     });
 

@@ -307,22 +307,32 @@
 /* Content Section */
 .modal-content {
     flex: 1;
-    padding: 36px;
-    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
     max-height: calc(90 * var(--ns-vh));
+    overflow: hidden;
     animation: contentFadeIn 0.5s ease 0.15s both;
 }
 
-.modal-content::-webkit-scrollbar {
+/* Só o miolo rola; os botões (.modal-actions) ficam fixos embaixo dele */
+.modal-corpo {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 36px 36px 0;
+    overflow-y: auto;
+}
+
+.modal-corpo::-webkit-scrollbar {
     width: 6px;
 }
 
-.modal-content::-webkit-scrollbar-track {
+.modal-corpo::-webkit-scrollbar-track {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 3px;
 }
 
-.modal-content::-webkit-scrollbar-thumb {
+.modal-corpo::-webkit-scrollbar-thumb {
     background: rgba(var(--ns-accent-rgb), 0.4);
     border-radius: 3px;
 }
@@ -674,14 +684,10 @@
     display: flex;
     gap: 14px;
     flex-wrap: wrap;
-    /* Fixo no rodapé da área que rola: a ficha abre no topo (nome visível) e o
-       Assistir nunca sai da tela. O fundo tapa o que passa por baixo. */
-    position: sticky;
-    bottom: -36px;
-    margin: 0 -36px -36px;
+    /* Fora da área que rola: a ficha abre no topo (nome visível) e o Assistir
+       nunca sai da tela. */
+    flex: none;
     padding: 16px 36px 36px;
-    background: #1a1a2e;
-    z-index: 2;
 }
 
 .action-btn {
@@ -781,8 +787,12 @@
         background: linear-gradient(180deg, transparent 40%, rgba(26, 26, 46, 1) 100%);
     }
 
-    .modal-content {
-        padding: 24px;
+    .modal-corpo {
+        padding: 24px 24px 0;
+    }
+
+    .modal-actions {
+        padding: 16px 24px 24px;
     }
 
     .modal-title {

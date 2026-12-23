@@ -23,7 +23,7 @@ interface MoviePlayerProps {
     isOverlayOwner?: boolean;
 }
 
-export function MoviePlayer({ movieId, title, poster, container, streamId, onClose , isOverlayOwner}: MoviePlayerProps) {
+export function MoviePlayer({ movieId, title: tituloPedido, poster, container, streamId, onClose , isOverlayOwner}: MoviePlayerProps) {
     const resumeTime = progressService.getMovieResumeTime(movieId);
     // Sem versão pedida, retoma NA versão em que a pessoa parou: o minuto salvo
     // é do legendado, e tocar o dublado do grupo (ou pedir o id com a extensão
@@ -36,6 +36,9 @@ export function MoviePlayer({ movieId, title, poster, container, streamId, onClo
         return salvo?.streamId != null ? salvo : null;
     });
     const streamTocado = streamId ?? versaoSalva?.streamId ?? Number(movieId);
+    // O nome também é o da versão que toca: senão o card de Continuar Assistindo
+    // diz "4K [DUB]" para um arquivo legendado
+    const title = versaoSalva?.name || tituloPedido;
     const containerTocado = versaoSalva ? (versaoSalva.container || container) : container;
     useWatchSession('movie', title);
 

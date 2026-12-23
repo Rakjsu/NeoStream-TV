@@ -1,7 +1,7 @@
 ﻿// ContentDetailModal.tsx - Premium modal matching original NeoStream app
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
-import { api } from '../services/api';
+import { api, aoLimparCacheDeCatalogo } from '../services/api';
 import { storage } from '../services/storage';
 import { searchMovieByName, searchSeriesByName, fetchMovieDetails, fetchSeriesDetails, getImageUrl, formatGenres, type TMDBMovieDetails, type TMDBSeriesDetails, IMAGE_SIZE_FICHA, IMAGE_SIZE_FUNDO } from '../services/tmdb';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -12,7 +12,7 @@ import { TrailerOverlay } from './TrailerOverlay';
 import { ImagemPreguicosa } from './ImagemPreguicosa';
 import { extrairChaveYoutube } from '../services/trailer';
 import { progressService } from '../services/progressService';
-import { DURACAO_DO_AVISO_DE_SERIE_MS, type ContextoDoPlay } from '../services/seriesPlayback';
+import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, type ContextoDoPlay } from '../services/seriesPlayback';
 import type { Episode, SeriesInfo } from '../types';
 import './ContentDetailModal.css';
 
@@ -113,6 +113,24 @@ function episodioSeguinte(
     return null;
 }
 
+/**
+ * Onde a ficha abre num painel que respondeu: o ponto salvo (o SEGUINTE se
+ * concluído), ou a primeira temporada regular. Especiais (T0) só abrem quando
+ * não há temporada regular.
+ */
+function alvoDeAbertura(data: SeriesInfo | null, contentId: string): { season: number; episode: number } {
+    const progresso = progressService.getSeries(String(contentId));
+    const temporadas = Object.keys(data?.episodes || {});
+    if (progresso && temporadas.includes(String(progresso.season))) {
+        const alvo = progresso.completed
+            ? episodioSeguinte(data, progresso.season, progresso.episode)
+            : { season: progresso.season, episode: progresso.episode };
+        if (alvo) return alvo;
+    }
+    const primeira = temporadas.find(t => Number(t) >= 1) || temporadas[0];
+    return { season: primeira ? Number(primeira) : 1, episode: primeiroEpisodioDe(data, primeira) };
+}
+
 /** Onde o OK deve retomar quando a lista de episódios não veio (T40). */
 function pontoSalvoDaSerie(contentId: string): { season: number; episode: number } | null {
     const p = progressService.getSeries(String(contentId));
@@ -129,6 +147,8 @@ function anoNoNome(nome: string): string | undefined {
 interface VodExtra { plot?: string; cast?: string; genre?: string; runtime?: string; trailer?: string; tmdbId?: string }
 const vodInfoEmMemoria = new Map<string, { quando: number; dados: VodExtra }>();
 const VALIDADE_VOD_INFO_MS = 5 * 60 * 1000;
+// A chave é só o id do filme: outro provedor reaproveita o mesmo id
+aoLimparCacheDeCatalogo(() => vodInfoEmMemoria.clear());
 
 function lerVodExtra(resposta: unknown): VodExtra {
     // `info` pode vir como lista vazia quando o painel não tem nada do filme
@@ -213,10 +233,10 @@ export function ContentDetailModal({
     // tela que faz o `await` confere `vale()` antes de abrir o player (T44)
     const invalidarPlay = useCallback(() => { ultimoPlayRef.current++; }, []);
     useEffect(() => invalidarPlay, [isOpen, contentId, invalidarPlay]);
-    const pedirPlay = useCallback((season?: number, episode?: number) => {
+    const pedirPlay = useCallback((season?: number, episode?: number, info: SeriesInfo | null = seriesInfo) => {
         const pedido = ++ultimoPlayRef.current;
         setAvisoPlay('');
-        const retorno = onPlay(season, episode, { info: seriesInfo, vale: () => pedido === ultimoPlayRef.current });
+        const retorno = onPlay(season, episode, { info, vale: () => pedido === ultimoPlayRef.current });
         // Filme devolve nada: só a série fica "Abrindo..." à espera da fila
         if (retorno) setAbrindo(true);
         void Promise.resolve(retorno).then(aviso => {
@@ -264,16 +284,23 @@ export function ContentDetailModal({
     // foco ficava destacado num botão que não estava na tela, sem nada
     // indicando que era só rolar. Este ref é o que traz a linha de volta.
     const actionsRef = useRef<HTMLDivElement>(null);
-    // Os botões ficam FIXOS no rodapé da área que rola (position: sticky): a
-    // ficha abre no topo, com nome e Assistir à vista. O preço é que as zonas
-    // de cima/abaixo da dobra (Temporadas, Versões) podem ficar sob o rodapé
-    // ou fora da tela, e o efeito logo abaixo as traz de volta.
+    // Os botões ficam FORA da área que rola (miolo): a ficha abre no topo, com
+    // nome e Assistir à vista. As zonas de cima/abaixo da dobra (Temporadas,
+    // Versões) podem ficar fora da tela, e o efeito logo abaixo as traz de volta.
     const conteudoRef = useRef<HTMLDivElement>(null);
     const abasRef = useRef<HTMLDivElement>(null);
     const versoesRef = useRef<HTMLDivElement>(null);
+    const zonaAnteriorRef = useRef<FocusZone>('play');
     useEffect(() => {
+        const veioDaSinopse = zonaAnteriorRef.current === 'overview';
+        zonaAnteriorRef.current = focusZone;
         if (focusZone === 'close') conteudoRef.current?.scrollTo?.(0, 0);
-        else if (focusZone === 'season') abasRef.current?.scrollIntoView({ block: 'center' });
+        // Sem zona focável abaixo do elenco, descer da sinopse é a única forma
+        // de ver o fim da ficha (na abertura ela fica no topo)
+        else if (focusZone === 'play' && veioDaSinopse) {
+            const miolo = conteudoRef.current;
+            miolo?.scrollTo?.(0, miolo.scrollHeight);
+        } else if (focusZone === 'season') abasRef.current?.scrollIntoView({ block: 'center' });
         else if (focusZone === 'version') versoesRef.current?.scrollIntoView({ block: 'center' });
     }, [focusZone]);
 
@@ -428,6 +455,9 @@ export function ContentDetailModal({
             setCollectionFocusIndex(0);
             // Outro conteúdo (versão, filme da saga) abre com a sinopse recolhida
             setSinopseAberta(false);
+            // Séries não desmontam a ficha ao tocar: o .then do pedido de play
+            // sai sem zerar quando a ficha fecha antes de a fila chegar
+            setAbrindo(false);
         }
     }, [isOpen, contentId]);
 
@@ -504,7 +534,12 @@ export function ContentDetailModal({
                 // Extract year from release_date if available
                 // Sem data na listagem, o ano entre parênteses do nome ("Batman
                 // (1989)") evita o 1º resultado de outro filme
-                const year = contentData.release_date?.split('-')[0] || anoNoNome(contentData.name);
+                const anoDaListagem = contentData.release_date?.split('-')[0];
+                const year = anoDaListagem || anoNoNome(contentData.name);
+                // O ano do nome é só preferência: se o TMDB não tem aquele ano,
+                // tenta de novo sem ele em vez de ficar sem ficha
+                const buscaPorNome = async <T,>(buscar: (nome: string, ano?: string) => Promise<T | null>): Promise<T | null> =>
+                    (await buscar(contentData.name, year)) || (year && !anoDaListagem ? await buscar(contentData.name) : null);
 
                 // tmdb_id do provedor é match EXATO — busca por nome erra em
                 // títulos genéricos/traduzidos (item 20)
@@ -514,13 +549,13 @@ export function ContentDetailModal({
                     : null;
                 if (contentType === 'movie') {
                     const data = providerTmdbId
-                        ? (await fetchMovieDetails(providerTmdbId)) || (await searchMovieByName(contentData.name, year))
-                        : await searchMovieByName(contentData.name, year);
+                        ? (await fetchMovieDetails(providerTmdbId)) || (await buscaPorNome(searchMovieByName))
+                        : await buscaPorNome(searchMovieByName);
                     if (!cancelado) setTmdbState({ chave, dados: data });
                 } else {
                     const data = providerTmdbId
-                        ? (await fetchSeriesDetails(providerTmdbId)) || (await searchSeriesByName(contentData.name, year))
-                        : await searchSeriesByName(contentData.name, year);
+                        ? (await fetchSeriesDetails(providerTmdbId)) || (await buscaPorNome(searchSeriesByName))
+                        : await buscaPorNome(searchSeriesByName);
                     if (!cancelado) setTmdbState({ chave, dados: data });
                 }
             } catch (err) {
@@ -747,8 +782,27 @@ export function ContentDetailModal({
         if (contentType !== 'series') { pedirPlay(); return; }
         if (abrindo || loading) return;
         if (!seriesInfo) {
-            const ponto = pontoSalvoDaSerie(contentId);
-            pedirPlay(ponto?.season, ponto?.episode);
+            // A lista falhou ao abrir: a ficha a busca de novo e calcula o alvo
+            // com a mesma regra da abertura (sem isso, série sem progresso caía
+            // num especial e episódio concluído tocava de novo)
+            const pedido = ++ultimoPlayRef.current;
+            setAvisoPlay('');
+            setAbrindo(true);
+            api.getSeriesInfo(Number(contentId))
+                .then(data => {
+                    if (pedido !== ultimoPlayRef.current) return;
+                    const alvo = alvoDeAbertura(data, String(contentId));
+                    setSeriesInfo(data);
+                    setSelectedSeason(alvo.season);
+                    setSelectedEpisode(alvo.episode);
+                    setAbrindo(false);
+                    pedirPlay(alvo.season, alvo.episode, data);
+                })
+                .catch(() => {
+                    if (pedido !== ultimoPlayRef.current) return;
+                    setAbrindo(false);
+                    setAvisoPlay(AVISO_SERIE_FALHOU);
+                });
             return;
         }
         pedirPlay(selectedSeason, selectedEpisode);
@@ -903,7 +957,10 @@ export function ContentDetailModal({
                 </div>
 
                 {/* Content */}
-                <div className="modal-content" ref={conteudoRef}>
+                <div className="modal-content">
+                  {/* Só o miolo rola: os botões ficam fora dele, e assim o scrollIntoView
+                      conta apenas a área livre (não considera visível o que está atrás deles) */}
+                  <div className="modal-corpo" ref={conteudoRef}>
                     {/* Title */}
                     <h2 className="modal-title">{contentData.name}</h2>
 
@@ -1106,6 +1163,8 @@ export function ContentDetailModal({
                             ))}
                         </div>
                     )}
+
+                  </div>
 
                     {/* Action Buttons */}
                     <div className="modal-actions" ref={actionsRef}>

@@ -8,9 +8,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 
-let ultimo: { src: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void } | null = null;
+let ultimo: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void } | null = null;
 vi.mock('./VideoPlayer', () => ({
-    VideoPlayer: (props: { src: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void }) => {
+    VideoPlayer: (props: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void }) => {
         ultimo = props;
         return <div className="player-de-teste" />;
     },
@@ -45,6 +45,15 @@ describe('MoviePlayer — retoma na versão em que a pessoa parou', () => {
         render(<MoviePlayer movieId="10" title="Duna LEG" container="mp4" onClose={() => {}} />);
         expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
         expect(ultimo!.resumeTime).toBe(900);
+    });
+
+    it('retomando a legendada, o nome mostrado e gravado é o dela, não o do representante', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna HD [LEG]', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna 4K [DUB]" container="mp4" onClose={() => {}} />);
+        expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
+        expect(ultimo!.title).toBe('Duna HD [LEG]');
+        ultimo!.onTimeUpdate(950, 7200);
+        expect(progressService.getMovie('10')?.name).toBe('Duna HD [LEG]');
     });
 
     it('escolha explícita de versão sempre manda sobre a salva', () => {

@@ -26,8 +26,10 @@ describe('ficha — estilos', () => {
         expect(css).toMatch(/\.mylist-page \.card-overlay \.play-btn/);
     });
 
-    it('os botões da ficha ficam fixos no rodapé: ela abre no topo, com nome e Assistir à vista', () => {
+    it('só o miolo rola; os botões ficam fora dele (nada some atrás do rodapé)', () => {
         const css = ler('./ContentDetailModal.css');
-        expect(blocoDe(css, '.modal-actions')).toMatch(/position:\s*sticky/);
+        expect(blocoDe(css, '.modal-corpo')).toMatch(/overflow-y:\s*auto/);
+        expect(blocoDe(css, '.modal-content')).toMatch(/flex-direction:\s*column/);
+        expect(blocoDe(css, '.modal-actions')).not.toMatch(/position:\s*sticky/);
     });
 });

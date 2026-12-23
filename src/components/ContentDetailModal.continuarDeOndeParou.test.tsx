@@ -22,7 +22,7 @@ vi.mock('../services/tmdb', async (importOriginal) => {
     };
 });
 
-import { api } from '../services/api';
+import { api, limparCacheDeCatalogo } from '../services/api';
 import { progressService } from '../services/progressService';
 import { searchMovieByName } from '../services/tmdb';
 import { ContentDetailModal } from './ContentDetailModal';
@@ -136,7 +136,51 @@ describe('item 40 — OK antes da resposta do painel não toca T1 E1', () => {
         expect(onPlay).not.toHaveBeenCalled();
     });
 
-    it('painel falhou: o OK tenta de novo no ponto SALVO (T2 E14), nunca em T1 E1', async () => {
+    it('painel falhou: o OK refaz a lista e toca no ponto SALVO (T2 E14), nunca em T1 E1', async () => {
+        salvar(2, 14);
+        vi.spyOn(api, 'getSeriesInfo')
+            .mockRejectedValueOnce(new Error('Failed to fetch'))
+            .mockResolvedValue(serie({ '1': [1, 2], '2': [13, 14, 15] }));
+        const onPlay = vi.fn();
+        abrir('77', onPlay);
+
+        await waitFor(() => expect(botao()).toBe('Continuar'));
+        tecla(OK);
+        await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(1));
+        expect(onPlay.mock.calls[0].slice(0, 2)).toEqual([2, 14]);
+    });
+
+    it('painel falhou e o OK refaz a lista: série sem progresso e com especiais toca T1 E1, não o especial', async () => {
+        vi.spyOn(api, 'getSeriesInfo')
+            .mockRejectedValueOnce(new Error('Failed to fetch'))
+            .mockResolvedValue(serie({ '0': [1], '1': [1, 2] }));
+        const onPlay = vi.fn();
+        abrir('77', onPlay);
+
+        await waitFor(() => expect(botao()).toBe('Assistir'));
+        tecla(OK);
+        await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(1));
+        expect(onPlay.mock.calls[0].slice(0, 2)).toEqual([1, 1]);
+    });
+
+    it('painel falhou e o OK refaz a lista: registro antigo concluído (sem "proximo") toca o SEGUINTE', async () => {
+        progressService.saveSeries({
+            seriesId: '77', seriesName: 'Série de Teste', poster: '', season: 1, episode: 5,
+            episodeId: 't1e5', time: 2650, duration: 2700,
+        });
+        vi.spyOn(api, 'getSeriesInfo')
+            .mockRejectedValueOnce(new Error('Failed to fetch'))
+            .mockResolvedValue(serie({ '1': [4, 5, 6] }));
+        const onPlay = vi.fn();
+        abrir('77', onPlay);
+
+        await waitFor(() => expect(botao()).toBe('Continuar'));
+        tecla(OK);
+        await waitFor(() => expect(onPlay).toHaveBeenCalledTimes(1));
+        expect(onPlay.mock.calls[0].slice(0, 2)).toEqual([1, 6]);
+    });
+
+    it('a lista falha de novo: avisa em vez de tocar às cegas', async () => {
         salvar(2, 14);
         vi.spyOn(api, 'getSeriesInfo').mockRejectedValue(new Error('Failed to fetch'));
         const onPlay = vi.fn();
@@ -144,8 +188,8 @@ describe('item 40 — OK antes da resposta do painel não toca T1 E1', () => {
 
         await waitFor(() => expect(botao()).toBe('Continuar'));
         tecla(OK);
-        expect(onPlay).toHaveBeenCalledTimes(1);
-        expect(onPlay.mock.calls[0].slice(0, 2)).toEqual([2, 14]);
+        await waitFor(() => expect(document.querySelector('.modal-play-aviso')).not.toBeNull());
+        expect(onPlay).not.toHaveBeenCalled();
     });
 
     it('a ficha da série B não herda a temporada e o episódio da A enquanto o painel responde', async () => {
@@ -226,6 +270,31 @@ describe('item 44 — "Abrindo..." e o pedido que não vale mais', () => {
     });
 });
 
+describe('reabrir a MESMA série sem desmontar a ficha (Séries)', () => {
+    it('depois de um OK que deu certo, fechar e reabrir não deixa o botão preso em "Abrindo..."', async () => {
+        vi.spyOn(api, 'getSeriesInfo').mockResolvedValue(serie({ '1': [1, 2] }));
+        let entregar: (aviso: null) => void = () => {};
+        const onPlay = vi.fn(() => new Promise<null>(resolve => { entregar = resolve; }));
+        const props = {
+            onClose: () => {}, contentId: '77', contentType: 'series' as const,
+            contentData: { name: 'Série de Teste', cover: '' }, onPlay,
+        };
+        const { rerender } = render(<ContentDetailModal isOpen {...props} />);
+        await waitFor(() => expect(botao()).toBe('Assistir T1 E1'));
+        tecla(OK);
+        expect(botao()).toBe('Abrindo...');
+
+        // a tela fecha a ficha ao abrir o player, e só depois a fila chega
+        rerender(<ContentDetailModal isOpen={false} {...props} />);
+        await act(async () => { entregar(null); });
+        rerender(<ContentDetailModal isOpen {...props} />);
+
+        await waitFor(() => expect(botao()).toBe('Assistir T1 E1'));
+        tecla(OK);
+        expect(onPlay).toHaveBeenCalledTimes(2);
+    });
+});
+
 describe('item 43 — a ficha usa o que o provedor tem', () => {
     const sinopse = () => document.querySelector('.modal-overview')?.textContent ?? '';
 
@@ -293,6 +362,24 @@ describe('item 43 — a ficha usa o que o provedor tem', () => {
         await waitFor(() => expect(searchMovieByName).toHaveBeenCalledWith('Batman (1989)', '1989'));
     });
 
+    it('o ano do NOME é só preferência: sem resultado naquele ano, busca de novo sem ele', async () => {
+        vi.spyOn(api, 'getVodInfo').mockResolvedValue({ info: [], movie_data: {} } as never);
+        vi.mocked(searchMovieByName).mockClear();
+        vi.mocked(searchMovieByName).mockImplementation(async (_nome, ano) => (
+            ano ? null : { id: 9, title: 'Nome', overview: 'Sinopse do TMDB' } as never
+        ));
+        render(
+            <ContentDetailModal
+                isOpen onClose={() => {}} contentId="505" contentType="movie"
+                contentData={{ name: 'Nome (2023)', cover: '' }} onPlay={() => {}}
+            />
+        );
+        await waitFor(() => expect(sinopse()).toBe('Sinopse do TMDB'));
+        expect(searchMovieByName).toHaveBeenCalledWith('Nome (2023)', '2023');
+        expect(searchMovieByName).toHaveBeenCalledWith('Nome (2023)');
+        vi.mocked(searchMovieByName).mockImplementation(async () => null);
+    });
+
     it('"1917" e "Blade Runner 2049" não viram ano', async () => {
         vi.spyOn(api, 'getVodInfo').mockResolvedValue({ info: [], movie_data: {} } as never);
         vi.mocked(searchMovieByName).mockClear();
@@ -303,6 +390,28 @@ describe('item 43 — a ficha usa o que o provedor tem', () => {
             />
         );
         await waitFor(() => expect(searchMovieByName).toHaveBeenCalledWith('Blade Runner 2049', undefined));
+    });
+});
+
+describe('cache do get_vod_info', () => {
+    it('trocar de provedor (limparCacheDeCatalogo) não mostra o filme do provedor anterior', async () => {
+        const vod = vi.spyOn(api, 'getVodInfo');
+        const sinopse = () => document.querySelector('.modal-overview')?.textContent ?? '';
+        const filme = () => (
+            <ContentDetailModal
+                isOpen onClose={() => {}} contentId="601" contentType="movie"
+                contentData={{ name: 'Filme Z', cover: '' }} onPlay={() => {}}
+            />
+        );
+        vod.mockResolvedValue({ info: { plot: 'Sinopse do provedor A' }, movie_data: {} } as never);
+        const a = render(filme());
+        await waitFor(() => expect(sinopse()).toBe('Sinopse do provedor A'));
+        a.unmount();
+
+        limparCacheDeCatalogo();
+        vod.mockResolvedValue({ info: { plot: 'Sinopse do provedor B' }, movie_data: {} } as never);
+        render(filme());
+        await waitFor(() => expect(sinopse()).toBe('Sinopse do provedor B'));
     });
 });
 

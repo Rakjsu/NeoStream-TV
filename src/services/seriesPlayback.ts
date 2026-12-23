@@ -61,7 +61,7 @@ export async function buildEpisodeQueue(
 // (Home, Minha Lista, Favoritos, busca) sem uma palavra. Quem chama recebe a
 // fila OU a frase que tem de ir pra tela; não há terceiro caminho mudo.
 const AVISO_SERIE_SEM_EPISODIOS = 'Esta série está sem episódios no provedor agora. Tente mais tarde.';
-const AVISO_SERIE_FALHOU = 'Não deu para carregar os episódios. Confira a conexão e tente de novo.';
+export const AVISO_SERIE_FALHOU = 'Não deu para carregar os episódios. Confira a conexão e tente de novo.';
 /** Quanto tempo o aviso fica na tela — a três metros, uma frase inteira. */
 export const DURACAO_DO_AVISO_DE_SERIE_MS = 5000;
 
