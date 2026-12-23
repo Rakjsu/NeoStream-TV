@@ -315,7 +315,7 @@ export function EpgGrid({
                             >
                                 <div className="epgrid-channel">
                                     {canal.stream_icon
-                                        ? <img className="epgrid-logo" src={canal.stream_icon} alt="" loading="lazy" />
+                                        ? <img className="epgrid-logo" src={canal.stream_icon} alt="" />
                                         : <span className="epgrid-logo epgrid-logo-empty">📺</span>}
                                     <span className="epgrid-channel-name">{canal.name}</span>
                                 </div>
