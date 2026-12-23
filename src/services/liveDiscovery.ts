@@ -6,6 +6,7 @@
 import type { EpgProgram } from './epgService';
 import type { LiveStream } from '../types';
 import { scopedKey } from './profileScope';
+import { writeJson } from './safeStorage';
 
 // ---- Jogos de hoje (item 12) ----
 
@@ -98,11 +99,8 @@ function readOrder(): number[] {
 }
 
 function writeOrder(order: number[]): void {
-    try {
-        localStorage.setItem(ORDER_KEY(), JSON.stringify(order));
-    } catch {
-        // quota
-    }
+    // Pelo safeStorage: com a quota cheia poda os caches antes de desistir
+    writeJson(ORDER_KEY(), order);
 }
 
 export const favoriteOrder = {

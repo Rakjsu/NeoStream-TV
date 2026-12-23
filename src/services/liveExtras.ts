@@ -1,4 +1,5 @@
 import { scopedKey } from './profileScope';
+import { writeJson as gravarJson } from './safeStorage';
 // Extras da TV ao vivo (port do NeoStream desktop, tudo localStorage):
 // - zapHistory: MRU de canais zapeados (chips "Recentes")
 // - hiddenChannels: canais ocultos pelo usuário
@@ -73,7 +74,9 @@ export const hiddenChannels = {
         const set = this.get();
         if (set.has(streamId)) set.delete(streamId);
         else set.add(streamId);
-        writeJson(HIDDEN_KEY(), [...set]);
+        // Dado de quem assiste (e base do controle parental): com a quota cheia
+        // poda os caches antes de desistir, como favoritos e PIN
+        gravarJson(HIDDEN_KEY(), [...set]);
         return set;
     },
 };
@@ -89,7 +92,7 @@ export const hiddenCategories = {
         const set = this.get();
         if (set.has(categoryId)) set.delete(categoryId);
         else set.add(categoryId);
-        writeJson(HIDDEN_CATS_KEY(), [...set]);
+        gravarJson(HIDDEN_CATS_KEY(), [...set]);
         return set;
     },
 };

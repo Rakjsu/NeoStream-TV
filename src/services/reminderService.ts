@@ -5,6 +5,7 @@
 // só não dispara notificação.
 
 import { scopedKey } from './profileScope';
+import { writeJson } from './safeStorage';
 
 // Lembretes seguem o perfil (item 54)
 const KEY = () => scopedKey('neostream_reminders');
@@ -35,12 +36,9 @@ function read(): Reminder[] {
     }
 }
 
-function write(list: Reminder[]): void {
-    try {
-        localStorage.setItem(KEY(), JSON.stringify(list));
-    } catch {
-        // Quota — perder o lembrete é melhor que quebrar o app
-    }
+/** Pelo safeStorage: com a quota cheia poda os caches antes de desistir. */
+function write(list: Reminder[]): boolean {
+    return writeJson(KEY(), list).ok;
 }
 
 function fire(reminder: Reminder): void {
@@ -126,7 +124,9 @@ export const reminderService = {
         }
         const reminder: Reminder = { ...input, id };
         list.push(reminder);
-        write(list);
+        // Não coube nem depois da poda: sem lembrete guardado, não diz que criou
+        // (o aviso ficaria armado só até a TV desligar, e o OK de novo criaria outro)
+        if (!write(list)) return false;
         schedule(reminder);
         return true;
     },
