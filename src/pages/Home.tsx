@@ -195,6 +195,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     // kidsActive vem da montagem: o perfil pode mudar enquanto
                     // a lista baixa, e o filtro tem de ser o de quem pediu
                     return Promise.all([lista(), kidsActive ? categorias() : Promise.resolve([] as Category[])])
+                        // 200 com algo que não é lista (null, objeto de erro) é
+                        // falha: vira aviso e preserva o retrato, em vez de
+                        // quebrar a tela ou regravá-lo como se tudo tivesse chegado
+                        .then(([itens, cats]) => {
+                            if (!Array.isArray(itens)) throw new Error('O provedor não devolveu a lista.');
+                            return [itens, cats] as [T[], Category[]];
+                        })
                         // Gate do perfil Kids: precisa dos nomes das categorias.
                         // Sem elas a lista INTEIRA sai: filtro aberto é pior
                         // que fileira ausente
@@ -421,8 +428,14 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     .filter(s => newEpisodes.has(String(s.series_id), s.last_modified || '0'))
                     .slice(0, 15);
                 if (!preservar) {
-                    reancorar('newepisodes', novosEpisodios.map(idDe));
-                    setNewEpisodesList(novosEpisodios);
+                    // Na tela, a série aberta nesta visita fica na fileira (só o
+                    // selo some): tirá-la mudaria o card sob o foco ao fechar a ficha
+                    const daTela = followedSeries
+                        .filter(s => episodiosVistosRef.current.has(String(s.series_id))
+                            || newEpisodes.has(String(s.series_id), s.last_modified || '0'))
+                        .slice(0, 15);
+                    reancorar('newepisodes', daTela.map(idDe));
+                    setNewEpisodesList(daTela);
                 }
 
                 // A ficha aberta sobre o item podado do retrato passa ao
@@ -755,6 +768,21 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         const card = fileira?.children[focusedItem] as HTMLElement | undefined;
         card?.scrollIntoView({ block: 'nearest', inline: 'center' });
     }, [focusedSectionId, focusedItem]);
+
+    // A carga por partes põe fileiras ACIMA do card focado: o foco segue o card
+    // certo, mas a tela ficava parada e o realce saía de vista. Quando a lista de
+    // seções muda, traz o card focado de volta (sem 'smooth', antes de pintar)
+    const chaveSecoes = sections.map(s => s.id).join();
+    const chaveAnterior = useRef(chaveSecoes);
+    useLayoutEffect(() => {
+        if (chaveAnterior.current === chaveSecoes) return;
+        chaveAnterior.current = chaveSecoes;
+        const secao = document.getElementById(`home-${focusedSectionId}`);
+        // O realce é a classe tv-focused (fileiras e atalhos); a seção é o reserva
+        const alvo = secao?.querySelector('.tv-focused') ?? secao;
+        alvo?.scrollIntoView({ block: 'center', inline: 'center' });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [chaveSecoes]);
 
     // Helper to get cover image
     const getCover = (item: VODStream | Series) => {

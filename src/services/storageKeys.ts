@@ -114,3 +114,6 @@ export const TODAS_AS_BASES: readonly string[] = [
     ...KEYS_PREFERENCIAS,
     ...KEYS_CACHE,
 ];
+
+/** Base da chave do retrato da Home (homeSnapshot); o perfil e a playlist entram depois, nesta ordem, para o nome terminar no id da playlist */
+export const HOME_SNAPSHOT_BASE = 'neostream_catalog_cache_home';

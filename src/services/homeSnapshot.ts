@@ -6,14 +6,15 @@
 // ela desenha são umas dezenas de KB: contadores e cerca de 90 cards podados.
 //
 // O nome começa com o prefixo do catálogo guardado: o reset, a poda por quota
-// e a limpeza de playlist antiga já o levam junto.
+// e a limpeza de playlist antiga (por sufixo) já o levam junto, de todos os perfis.
 
 import { readJson, removeKey } from './safeStorage';
 import { scopedKey } from './profileScope';
 import { playlistService } from './playlistService';
+import { HOME_SNAPSHOT_BASE } from './storageKeys';
 import type { VODStream, Series } from '../types';
 
-const BASE_KEY = 'neostream_catalog_cache_home';
+const BASE_KEY = HOME_SNAPSHOT_BASE;
 // O mesmo prazo do catálogo guardado
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const VERSAO = 1;
@@ -38,7 +39,9 @@ export interface HomeSnapshot {
 }
 
 function key(): string {
-    return scopedKey(`${BASE_KEY}_${playlistService.getActiveId() || 'default'}`);
+    // Perfil ANTES da playlist: o nome termina no id da playlist, e a limpeza
+    // de playlist (por sufixo) leva o retrato de todos os perfis junto
+    return `${scopedKey(BASE_KEY)}_${playlistService.getActiveId() || 'default'}`;
 }
 
 /** Só o que o card e a navegação usam; sinopse e elenco vêm do fetch real. */
