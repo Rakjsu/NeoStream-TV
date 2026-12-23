@@ -1,6 +1,7 @@
 .settings-page {
     min-height: calc(100 * var(--ns-vh));
-    padding: 56px;
+    padding: 56px 56px 180px;
+    /* Folga no fim: sem ela a última linha não sobe e o aviso fixo cobre os botões */
     background:
         radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.18), transparent 32%),
         var(--bg-primary);

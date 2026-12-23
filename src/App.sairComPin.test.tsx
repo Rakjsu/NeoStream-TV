@@ -140,6 +140,8 @@ describe('Sair da conta com PIN parental', () => {
         await sairDaConta();
 
         await digitar('9999');
+        // O digest do PIN é assíncrono de verdade: espera o veredito, não um número fixo de voltas
+        await screen.findByText(/PIN incorreto/);
         expect(localStorage.getItem('neostream_credentials')).toContain('ua');
         expect(screen.queryByTestId('pagina-boas-vindas')).toBeNull();
 
@@ -188,7 +190,22 @@ describe('Sair da conta com PIN parental', () => {
         });
         await screen.findByText(/começa já em/);
         // O OK do aviso não pode virar o dígito 1 do PIN por baixo
+        tecla('1');
+        tecla('ArrowRight');
+        await esvaziarEfeitos();
         expect(document.querySelectorAll('.pin-dot.filled, .pin-dot-filled').length).toBe(0);
+        // Voltar dispensa o aviso; o PIN volta a responder
+        tecla('Backspace');
+        await esvaziarEfeitos();
+        expect(screen.queryByText(/começa já em/)).toBeNull();
+        tecla('1');
+        await esvaziarEfeitos();
+        expect(document.querySelectorAll('.pin-dot.filled, .pin-dot-filled').length).toBe(1);
+        // Assistir fecha o PIN
+        act(() => {
+            reminderService.toggle({ streamId: 2, channelName: 'Canal 2', programTitle: 'Jogo 2', startMs: Date.now() + 1000 });
+        });
+        await screen.findByText(/começa já em/);
         tecla('Enter');
         await esvaziarEfeitos();
         expect(screen.queryByText(/PIN parental para sair/)).toBeNull();
