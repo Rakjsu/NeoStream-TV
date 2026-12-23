@@ -174,24 +174,24 @@ export const epgService = {
         return request;
     },
 
-    /** Agenda completa do canal (passado + futuro), com has_archive. */
+    /**
+     * Agenda completa do canal (passado + futuro), com has_archive.
+     * Erro de rede REJEITA (e não entra no cache): devolver [] era igual a um
+     * canal sem EPG, e a grade gravava o tropeço como "Sem programação".
+     */
     async getDayEpg(streamId: number): Promise<EpgProgram[]> {
         const cached = dayCache.get(streamId);
         if (cached && Date.now() - cached.at < DAY_TTL_MS) return cached.programs;
         const minhaGeracao = geracao;
-        try {
-            const data = (await api.getSimpleDataTable(streamId)) as ShortEpgResponse;
-            const programs = parseListings(data);
-            if (minhaGeracao !== geracao) return programs;
-            if (dayCache.size >= 20) {
-                const oldest = [...dayCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
-                if (oldest) dayCache.delete(oldest[0]);
-            }
-            dayCache.set(streamId, { at: Date.now(), programs });
-            return programs;
-        } catch {
-            return [];
+        const data = (await api.getSimpleDataTable(streamId)) as ShortEpgResponse;
+        const programs = parseListings(data);
+        if (minhaGeracao !== geracao) return programs;
+        if (dayCache.size >= 20) {
+            const oldest = [...dayCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+            if (oldest) dayCache.delete(oldest[0]);
         }
+        dayCache.set(streamId, { at: Date.now(), programs });
+        return programs;
     },
 
     /** Percentual decorrido do programa atual (0-100) ou null. */

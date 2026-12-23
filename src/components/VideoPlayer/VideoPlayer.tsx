@@ -308,12 +308,16 @@ export function VideoPlayer({
         };
     }, [playerFocus, zapIndex, channelList]);
 
-    // O banner some sozinho
+    // O banner some sozinho — 4 s contados de quando ele fica VISÍVEL (T007).
+    // Ele só aparece com a barra oculta (no rodapé empilharia em cima dela), e
+    // o CH± acende a barra junto com a troca; ela só some 3 s depois do play
+    // do canal novo. Contando da troca, o banner morria antes de poder
+    // aparecer. Se a barra volta, o relógio para; quando ela some, recomeça.
     useEffect(() => {
-        if (!zapBanner) return;
+        if (!zapBanner || showControls) return;
         const timeout = setTimeout(() => setZapBanner(null), 4000);
         return () => clearTimeout(timeout);
-    }, [zapBanner]);
+    }, [zapBanner, showControls]);
 
     // Aviso "a seguir" nos últimos 5 min do programa (item 9) — tick de 30s
     const [nextSoonTick, setNextSoonTick] = useState(0);

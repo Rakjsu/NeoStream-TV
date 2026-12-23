@@ -265,32 +265,25 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                     return;
                 }
             }
+            // Os cartões são UMA fileira (T049): no máximo MAX_PROFILES e o
+            // .pm-profiles-grid não quebra linha (flex-wrap: nowrap). A conta
+            // antiga era de 3 colunas: ↓ andava de lado e ↑ do 4º/5º cartão
+            // voltava pro 1º/2º em vez de subir pro X. ↓ num cartão não tem
+            // pra onde ir — nem o sub-foco (Editar/Excluir) se mexe.
+            if (direction === 'down' && !closeButtonFocused) return;
             // Sair do card zera o sub-foco: voltar depois e cair no "Excluir"
             // seria uma surpresa desagradável
             setCardZone('card');
-            // Grid navigation (3 columns)
-            const cols = 3;
             if (closeButtonFocused) {
-                // From close button, only down goes back to grid
-                if (direction === 'down') {
-                    setCloseButtonFocused(false);
-                    setFocusedIndex(0);
-                }
-            } else {
-                if (direction === 'left') {
-                    setFocusedIndex(prev => Math.max(0, prev - 1));
-                } else if (direction === 'right') {
-                    setFocusedIndex(prev => Math.min(totalItems - 1, prev + 1));
-                } else if (direction === 'up') {
-                    // If at top row (index 0-2), go to close button
-                    if (focusedIndex < cols) {
-                        setCloseButtonFocused(true);
-                    } else {
-                        setFocusedIndex(prev => Math.max(0, prev - cols));
-                    }
-                } else if (direction === 'down') {
-                    setFocusedIndex(prev => Math.min(totalItems - 1, prev + cols));
-                }
+                // Do X, ↓ devolve o anel ao cartão de onde se subiu
+                if (direction === 'down') setCloseButtonFocused(false);
+            } else if (direction === 'left') {
+                setFocusedIndex(prev => Math.max(0, prev - 1));
+            } else if (direction === 'right') {
+                setFocusedIndex(prev => Math.min(totalItems - 1, prev + 1));
+            } else if (direction === 'up') {
+                // Todo cartão está na fileira de cima: ↑ sobe pro X
+                setCloseButtonFocused(true);
             }
         } else if (mode === 'create' || mode === 'edit') {
             if (editFocusZone === 'name') {
@@ -485,13 +478,6 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     // Handle delete profile
     return (
         <div className="pm-overlay ns-surface">
-            {/* Animated Background */}
-            <div className="pm-backdrop ns-surface-decor">
-                <div className="pm-orb pm-orb-1" />
-                <div className="pm-orb pm-orb-2" />
-                <div className="pm-orb pm-orb-3" />
-            </div>
-
             {/* Header */}
             <div className="pm-header">
                 <h1 className="pm-title">

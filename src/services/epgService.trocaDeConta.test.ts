@@ -139,7 +139,9 @@ describe('EPG x troca de conta (T064)', () => {
         expect(await tituloDoDia()).toBe(`${programaDe(SERVIDOR_A)} (dia)`);
 
         api.logout();
-        expect(await tituloDoDia()).toBeUndefined();
+        // Sem conta nem há o que buscar: a agenda FALHA (T058: erro não é
+        // mais [] disfarçado) em vez de servir a do A do cache
+        await expect(tituloDoDia()).rejects.toThrow();
         await entrar(SERVIDOR_B);
 
         expect(await tituloDoDia()).toBe(`${programaDe(SERVIDOR_B)} (dia)`);

@@ -46,7 +46,15 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
     const [background, setBackground] = useState<BackgroundId>(() => themeService.getBackground());
     const [accent, setAccent] = useState<AccentId>(() => themeService.getAccent());
     const [textScale, setTextScale] = useState<TextScale>(() => a11yService.getTextScale());
-    const [optionIndex, setOptionIndex] = useState(0);
+    // O foco de cada passo nasce na opção JÁ ESCOLHIDA: nascendo na primeira,
+    // voltar um passo e apertar OK trocava a escolha (Azul virava Roxo)
+    const indiceEscolhido = useCallback((id: StepId): number => {
+        const indice = id === 'fundo' ? BACKGROUND_IDS.indexOf(background)
+            : id === 'cor' ? ACCENT_IDS.indexOf(accent)
+            : TEXT_SCALES.indexOf(textScale);
+        return Math.max(0, indice);
+    }, [background, accent, textScale]);
+    const [optionIndex, setOptionIndex] = useState(() => Math.max(0, BACKGROUND_IDS.indexOf(themeService.getBackground())));
 
     const step = STEPS[stepIndex];
 
@@ -77,12 +85,12 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
     const goNext = useCallback(() => {
         if (stepIndex < STEPS.length - 1) {
             setStepIndex(prev => prev + 1);
-            setOptionIndex(0);
+            setOptionIndex(indiceEscolhido(STEPS[stepIndex + 1].id));
             return;
         }
         setupWizard.markDone();
         onFinish();
-    }, [stepIndex, onFinish]);
+    }, [stepIndex, onFinish, indiceEscolhido]);
 
     const goBack = useCallback(() => {
         if (stepIndex === 0) {
@@ -93,8 +101,8 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
             return;
         }
         setStepIndex(prev => prev - 1);
-        setOptionIndex(0);
-    }, [stepIndex, onFinish]);
+        setOptionIndex(indiceEscolhido(STEPS[stepIndex - 1].id));
+    }, [stepIndex, onFinish, indiceEscolhido]);
 
     useTVNavigation({
         onNavigate: (direction) => {

@@ -265,6 +265,9 @@ export function Movies() {
         });
         return map;
     }, [sortMode, ordenado]);
+    // A barra é fixa no canto direito: quando ela existe, a grade reserva a
+    // faixa dela (.movies-content.com-az), senão pinta por cima da última coluna (T024)
+    const temBarraAZ = !!alphabetIndex && alphabetIndex.size > 1;
 
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeMovieIndex = Math.min(focusedMovieIndex, Math.max(0, filteredStreams.length - 1));
@@ -547,6 +550,12 @@ export function Movies() {
         onBack: handleBack,
         onAction: (action) => {
             if (action === 'yellow' && focusArea === 'movies') openContextMenu();
+            // 🔵 = o ✕ da busca no controle (T043). Só a busca: VOLTAR na grade
+            // já limpa ela junto com letra/gênero/tags/categoria.
+            else if (action === 'blue' && searchQuery) {
+                searchRef.current?.clear();
+                setFocusedMovieIndex(0);
+            }
         },
         enabled: navEnabled,
     });
@@ -789,7 +798,7 @@ export function Movies() {
             )}
 
             {/* Movies Grid */}
-            <div ref={scrollContainerRef} className="movies-content">
+            <div ref={scrollContainerRef} className={`movies-content ${temBarraAZ ? 'com-az' : ''}`}>
                 {filteredStreams.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">🎬</div>
@@ -897,6 +906,7 @@ export function Movies() {
                 <span>OK Selecionar</span>
                 <span>← Voltar</span>
                 <span>🟡 Ações</span>
+                {searchQuery && <span>🔵 Limpar busca</span>}
                 <span>CH± Página</span>
             </div>
         </div>
