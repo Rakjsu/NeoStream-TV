@@ -184,5 +184,7 @@ describe('EpgGrid — EPG preguiçoso por linha visível', () => {
         expect(nomeDa(linhas()[0])).toBe('Canal 1');
         // O canal 1 foi podado lá embaixo e pedido de novo na volta
         expect(pedidos().filter(id => id === 1)).toHaveLength(2);
-    });
+        // São 140 teclas com espera em cada uma: ~2,3 s com a máquina livre, e os
+        // 5 s padrão estouravam com os shards rodando juntos.
+    }, 20_000);
 });
