@@ -138,7 +138,8 @@ describe('Filmes — a barra A-Z não cobre a última coluna (T024)', () => {
     });
 
     it('as colunas não crescem além da fatia delas: com texto grande o título não empurra a grade por cima da reserva', async () => {
-        await montar('name');
+        catalogSort.set('movies', 'name');
+        await montar();
         const colunas = getComputedStyle(document.querySelector('.movies-grid')!).getPropertyValue('grid-template-columns');
         // `1fr` puro tem mínimo = título inteiro (nowrap): a grade estoura a área e a reserva não vale
         expect(colunas).toMatch(/minmax\(0(px)?, ?1fr\)/);
