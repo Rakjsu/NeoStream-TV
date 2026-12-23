@@ -279,7 +279,7 @@
     height: 100%;
     overflow-y: auto;
     /* 30px de respiro no topo: o card da 1ª fileira cresce 8% no foco */
-    padding: 30px 16px 24px;
+    padding: 30px 16px 30px;
     scrollbar-width: thin;
     scrollbar-color: rgba(99, 102, 241, 0.4) transparent;
 }
@@ -330,7 +330,11 @@
 
 .movie-card.tv-focused {
     /* 4px em cor cheia (~4:1): a 3m, 3px a 50% era o único sinal do cursor */
-    box-shadow: 0 0 0 4px rgb(var(--ns-accent-rgb));
+    /* A sombra fica no card, junto do anel: na capa (position: relative) ela
+       era pintada por cima do nome e das laterais do anel, escurecendo os dois */
+    box-shadow: 0 0 0 4px rgb(var(--ns-accent-rgb)),
+        0 20px 40px rgba(0, 0, 0, 0.4),
+        0 0 40px rgba(var(--ns-accent-rgb), 0.15);
     border-radius: 12px;
 }
 
@@ -353,8 +357,7 @@
     transition: all 0.3s ease;
 }
 
-.movie-card:hover .movie-poster,
-.movie-card.tv-focused .movie-poster {
+.movie-card:hover .movie-poster {
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4),
         0 0 40px rgba(var(--ns-accent-rgb), 0.15);
 }

@@ -285,12 +285,21 @@ export function Movies() {
     // pode ter mudado, então vale também quem o tem como versão. Sumiu: a posição
     // antiga fica, limitada ao fim pelo safeMovieIndex. Ajuste durante o render
     // (como o lastFilterKey acima): setState em effect é proibido pelo lint.
+    // Só reancora quem já andou na grade: com o foco nos filtros ou no 1º card
+    // a grade fica onde está (senão os títulos novos do topo somem para cima).
     if (ancoraId !== null) {
         setAncoraId(null);
+        const naGrade = focusArea === 'movies' && focusZone === 'content' && focusedMovieIndex > 0;
         const pos = filteredStreams.findIndex(stream =>
             stream.stream_id === ancoraId ||
             (versionsOf.get(String(stream.stream_id)) ?? []).some(v => v.stream_id === ancoraId));
-        if (pos >= 0 && pos !== focusedMovieIndex) setFocusedMovieIndex(pos);
+        if (naGrade) {
+            if (pos >= 0) {
+                if (pos !== focusedMovieIndex) setFocusedMovieIndex(pos);
+            } else if (safeMovieIndex !== focusedMovieIndex) {
+                setFocusedMovieIndex(safeMovieIndex);
+            }
+        }
     }
 
     // Cards MONTADOS: uma janela de fileiras que anda com o foco e com a
@@ -392,14 +401,16 @@ export function Movies() {
                 }
                 const containerRect = container.getBoundingClientRect();
                 const itemRect = focusedItem.getBoundingClientRect();
+                // getBoundingClientRect já vem com o zoom do texto; scrollTop não
+                const escala = containerRect.height / container.offsetHeight || 1;
                 
                 // If item is below the view
                 if (itemRect.bottom > containerRect.bottom) {
-                    container.scrollTop += (itemRect.bottom - containerRect.bottom) + 20;
+                    container.scrollTop += (itemRect.bottom - containerRect.bottom) / escala + 28;
                 }
                 // If item is above the view
                 else if (itemRect.top < containerRect.top) {
-                    container.scrollTop -= (containerRect.top - itemRect.top) + 20;
+                    container.scrollTop -= (containerRect.top - itemRect.top) / escala + 28;
                 }
             }
         }

@@ -164,6 +164,58 @@ for (const t of telas) {
             await waitFor(() => { expect(titulos()).toEqual(hoje.map(x => x[1])); });
             expect(focado()).toBe('Charlie');
         });
+
+        /** Cache com `ontem`, resposta de hoje adiada; devolve quem resolve. */
+        async function abrirComCache(ontem: [number, string][]) {
+            const monta = (l: [number, string][]) => l.map(([id, n]) => (t.chave === 'movies' ? filme(id, n) : serie(id, n)));
+            writeCatalog(t.cache, monta(ontem), x => x);
+            writeCatalog(t.cats, categorias, trimCategory);
+            const resposta = adiada<never>();
+            if (t.chave === 'movies') {
+                vi.spyOn(api, 'getVODStreams').mockReturnValue(resposta.promessa);
+                vi.spyOn(api, 'getVodCategories').mockResolvedValue(categorias);
+            } else {
+                vi.spyOn(api, 'getSeries').mockReturnValue(resposta.promessa);
+                vi.spyOn(api, 'getSeriesCategories').mockResolvedValue(categorias);
+            }
+            t.montar();
+            await waitFor(() => { expect(titulos()).toEqual(ontem.map(x => x[1])); });
+            return (hoje: [number, string][]) => act(async () => { resposta.resolver(monta(hoje) as never); });
+        }
+
+        it('sem nenhuma tecla, o foco no 1º card continua no 1º da lista nova', async () => {
+            const ontem: [number, string][] = [[1, 'Velho 1'], [2, 'Velho 2']];
+            const novos: [number, string][] = Array.from({ length: 40 }, (_, i) => [100 + i, `Novo ${i + 1}`]);
+            const entrega = await abrirComCache(ontem);
+            await entrega([...novos, ...ontem]);
+            await waitFor(() => { expect(titulos()[0]).toBe('Novo 1'); });
+            expect(focado()).toBe('Novo 1');
+        });
+
+        it('com o foco nos filtros, a grade continua mostrando o topo da lista nova', async () => {
+            const ontem: [number, string][] = [[1, 'Velho 1'], [2, 'Velho 2'], [3, 'Velho 3']];
+            const novos: [number, string][] = Array.from({ length: 100 }, (_, i) => [100 + i, `Novo ${i + 1}`]);
+            const entrega = await abrirComCache(ontem);
+            direita(); direita();
+            tecla(38); // sobe da 1ª fileira para a barra de filtros
+            expect(document.querySelector(`${t.card}.tv-focused`)).toBeNull();
+            await entrega([...novos, ...ontem]);
+            await waitFor(() => { expect(titulos().length).toBeGreaterThan(0); });
+            expect(titulos()[0]).toBe('Novo 1');
+        });
+
+        it('o título em foco sumiu da lista nova: a seta anda a partir do fim, sem toques mortos', async () => {
+            const ontem: [number, string][] = Array.from({ length: 10 }, (_, i) => [i + 1, `Velho ${i + 1}`]);
+            const hoje: [number, string][] = [[1, 'Velho 1'], [2, 'Velho 2'], [3, 'Velho 3']];
+            const entrega = await abrirComCache(ontem);
+            for (let i = 0; i < 8; i++) direita();
+            expect(focado()).toBe('Velho 9');
+            await entrega(hoje);
+            await waitFor(() => { expect(titulos()).toEqual(hoje.map(x => x[1])); });
+            expect(focado()).toBe('Velho 3');
+            tecla(37);
+            expect(focado()).toBe('Velho 2');
+        });
     });
 
     describe(`${t.nome} — carregamento com palavra (T111)`, () => {
@@ -213,7 +265,7 @@ for (const t of telas) {
             expect(botao().textContent).toBe('🙈 Vistos: ocultos');
         });
 
-        it('o card focado tem anel de 4px em cor cheia e a sombra da capa, sem depender do :hover', async () => {
+        it('o card focado tem anel de 4px em cor cheia e a sombra no próprio card, sem depender do :hover', async () => {
             t.mock(NOMES);
             t.montar();
             await waitFor(() => { expect(document.querySelector(`${t.card}.tv-focused`)).not.toBeNull(); });
@@ -221,7 +273,7 @@ for (const t of telas) {
             const anel = getComputedStyle(card).boxShadow;
             expect(anel).toMatch(/4px/);
             expect(anel).toMatch(/\brgb\(/);
-            expect(getComputedStyle(card.querySelector('[class$="-poster"]')!).boxShadow).not.toBe('');
+            expect(anel).toMatch(/rgba\(0, 0, 0/); // a sombra fica no card, não na capa (que cobriria nome e anel)
         });
     });
 }
