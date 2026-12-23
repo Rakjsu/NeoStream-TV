@@ -275,8 +275,16 @@
     opacity: 1;
 }
 
+/* Controle remoto não tem hover (T035): sem esta regra o 🗑️ e o ▶ ficavam
+   invisíveis a vida inteira na TV. O card em foco mostra os dois, cada um
+   com a cor da tecla que faz a mesma coisa (.card-overlay-tecla). */
+.mylist-page .card.tv-focused .card-overlay {
+    opacity: 1;
+}
+
 .mylist-page .remove-btn,
 .mylist-page .play-btn {
+    position: relative;
     width: 44px;
     height: 44px;
     display: flex;
@@ -308,6 +316,15 @@
 .mylist-page .play-btn:hover {
     transform: scale(1.15);
     box-shadow: 0 8px 30px rgba(20, 184, 166, 0.5);
+}
+
+/* A tecla colorida no canto do botão: 🔴 no 🗑️, 🟢 no ▶ */
+.mylist-page .card-overlay-tecla {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    font-size: 16px;
+    line-height: 1;
 }
 
 .mylist-page .card-info {
