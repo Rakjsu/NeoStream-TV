@@ -134,6 +134,9 @@ export function LiveTV() {
     const [focusedChannelIndex, setFocusedChannelIndex] = useState(0);
     /** Canal a focar quando a lista renderizada existir (ver o efeito abaixo). */
     const canalPraFocar = useRef<number | null>(null);
+    /** focusArea lido dentro de efeitos que não podem reexecutar a cada tecla. */
+    const focusAreaRef = useRef(focusArea);
+    focusAreaRef.current = focusArea;
     /** Id do canal sob o anel agora: o fetch (efeito de deps vazias) não enxerga o foco. */
     const canalEmFoco = useRef<number | null>(null);
     /** A categoria acabou de ser escolhida no menu: o foco vai para a grade (T-39). */
@@ -146,6 +149,9 @@ export function LiveTV() {
     // Reset on filter change
     useEffect(() => {
         setSelectedChannel(null);
+        // A Agenda só aparece com a ficha: sem fechá-la aqui o showAgenda ficava
+        // true com a Agenda invisível e o D-pad da página ficava desligado
+        setShowAgenda(false);
         setFocusedChannelIndex(0);
         setFocusArea(prev => (prev === 'preview' ? 'channels' : prev));
     }, [searchQuery, selectedCategory, onlyWithEpg, showOnlyHidden]);
@@ -407,6 +413,9 @@ export function LiveTV() {
         if (alvo === null || filteredStreams.length === 0) return;
         canalPraFocar.current = null;
         const representante = representativeOf.get(alvo) ?? alvo;
+        // No cabeçalho o ↓ sempre vai para o canal 0: mover o índice levaria a
+        // janela da grade ao canal, com a grade fora de vista e sem quem role
+        if (focusAreaRef.current === 'categories') return;
         const indice = filteredStreams.findIndex(stream => stream.stream_id === representante);
         if (indice >= 0) setFocusedChannelIndex(indice);
     }, [filteredStreams, representativeOf]);
@@ -418,6 +427,11 @@ export function LiveTV() {
             ? null
             : filteredStreams[safeChannelIndex]?.stream_id ?? null;
     }, [filteredStreams, safeChannelIndex, focusArea]);
+
+    // Sem nome (categorias de hoje vazias) não há título: ele começaria no separador
+    const nomeDaCategoria = selectedCategory === 'all' ? ''
+        : selectedCategory === 'FAVORITES' ? 'Favoritos'
+        : categoryNameById.get(selectedCategory) ?? '';
 
     // A categoria aberta sumiu da lista de hoje (aberta pela lista guardada):
     // volta para Todos, em vez de uma grade vazia sem foco
@@ -1016,9 +1030,9 @@ export function LiveTV() {
             />
 
             {/* Qual categoria está aberta: sem isto a grade filtrada não diz o que é */}
-            {selectedCategory !== 'all' && (
+            {nomeDaCategoria && (
                 <div className="livetv-categoria-titulo">
-                    {selectedCategory === 'FAVORITES' ? 'Favoritos' : categoryNameById.get(selectedCategory)}
+                    {nomeDaCategoria}
                     {' · '}{filteredStreams.length} {filteredStreams.length === 1 ? 'canal' : 'canais'}
                 </div>
             )}

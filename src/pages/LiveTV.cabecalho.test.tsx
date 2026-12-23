@@ -400,6 +400,61 @@ describe('item 90 — a lista nova não troca o canal sob o anel', () => {
     });
 });
 
+describe('lista de hoje que chega com a Agenda aberta ou durante a carga', () => {
+    it('Agenda aberta numa categoria que some da lista de hoje: o controle continua respondendo', async () => {
+        const antigos = [canal(1), canal(2), canal(3), canal(4, '2'), canal(5, '2')];
+        const entregar = await segundaVisita(antigos, [
+            CATEGORIAS[0],
+            { category_id: '20', category_name: 'Esportes', parent_id: 0 },
+            CATEGORIAS[2],
+        ]);
+        await escolherCategoria(3); // Esportes, pela lista guardada
+        await tecla('Enter'); // ficha do canal 4
+        await waitFor(() => expect(document.querySelector('.channel-preview')).not.toBeNull());
+        await act(async () => {
+            screen.getByText(/Agenda/, { selector: 'button' }).click();
+            await Promise.resolve();
+        });
+
+        await entregar(antigos.map(c => c.category_id === '2' ? { ...c, category_id: '20' } : c));
+        await waitFor(() => expect(document.querySelector('.livetv-categoria-titulo')).toBeNull());
+        expect(anel()).toBe('Canal n1');
+        await tecla('ArrowRight');
+        expect(anel(), 'o D-pad da página voltou a mover o anel').toBe('Canal n2');
+    });
+
+    it('↑ na tela de carga e último canal longe do começo: a grade não nasce em branco', async () => {
+        const todos = Array.from({ length: 1000 }, (_, i) => canal(i + 1));
+        storage.setLastChannel(1000);
+        let chegou!: (lista: LiveStream[]) => void;
+        vi.spyOn(api, 'getLiveStreams').mockReturnValue(new Promise(resolve => { chegou = resolve; }));
+        render(
+            <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
+                <LiveTV />
+            </FocusContext.Provider>,
+        );
+        await tecla('ArrowUp');
+        await act(async () => {
+            chegou(todos);
+            await Promise.resolve();
+        });
+        await waitFor(() => expect(document.querySelectorAll('.channel-card').length).toBeGreaterThan(0));
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+        expect(nomesDosCards()[0], 'a janela começa no topo, onde o ↓ da barra vai cair').toBe('Canal n1');
+    });
+
+    it('categorias de hoje vazias: o título não nasce sem nome, começando pelo separador', async () => {
+        const antigos = [canal(1), canal(2, '2'), canal(3, '2')];
+        const entregar = await segundaVisita(antigos, []);
+        await escolherCategoria(3); // Esportes, pela lista guardada
+        expect(document.querySelector('.livetv-categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
+        await entregar(antigos);
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+        const titulo = document.querySelector('.livetv-categoria-titulo')?.textContent;
+        expect(titulo === undefined || !titulo.startsWith(' · ')).toBe(true);
+    });
+});
+
 describe('T008 — o player recebe a própria lista do catálogo, sem cópia', () => {
     it('os canais do zapping são os mesmos objetos da grade', async () => {
         const canais = [canal(1), canal(2), canal(3)];
