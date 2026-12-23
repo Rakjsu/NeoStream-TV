@@ -290,7 +290,7 @@
 /* Movies Grid - Poster Cards */
 .movies-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 16px;
 }
 
@@ -614,6 +614,15 @@
     background: rgba(10, 10, 20, 0.7);
     border-radius: 12px;
     padding: 6px 2px;
+}
+
+/* A barra é fixa e a grade não a enxergava: a última coluna (e o selo ⭐)
+   ficava atrás das letras, e o scale(1.08) do foco a levava mais pra baixo.
+   Com a barra na tela, a grade reserva a faixa dela: ~42px da barra
+   (6px da borda + 4px + 12px de padding + glifo) + ~11px que o card focado
+   cresce pra cada lado (T024). */
+.movies-content.com-az {
+    padding-right: 56px;
 }
 
 .alphabet-letter {
