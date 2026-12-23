@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, screen, waitFor } from '@testing-library/react';
 import { installFakeStorage } from '../testing/fakeStorage';
 import { api } from '../services/api';
+import { storage } from '../services/storage';
 import { epgService } from '../services/epgService';
 import { hiddenChannels, zapHistory } from '../services/liveExtras';
 import { FocusContext } from '../contexts/FocusContext';
@@ -210,5 +211,136 @@ describe('T016: a chegada do guia não mexe no botão focado', () => {
 
         expect(screen.getByText('⏮ Reiniciar')).toBeTruthy();
         expect(focado()).toBe('📋 Agenda');
+    });
+});
+
+describe('ficha de canal SEM guia não herda o programa de outro canal (#33)', () => {
+    it('OK, OK no canal B antes de o guia chegar: a ficha de B não mostra o programa de A nem o Reiniciar', async () => {
+        const programa = { title: 'Programa do A', start: Date.now() - MIN, end: Date.now() + 40 * MIN, hasArchive: true } as never;
+        // O player também pede o guia de B: todos os pedidos de B ficam pendentes juntos
+        const pendentesB: Array<(epg: ChannelEpg) => void> = [];
+        vi.spyOn(epgService, 'getChannelEpg').mockImplementation(id => id === 1
+            ? Promise.resolve({ now: programa, next: null, programs: [programa] })
+            : new Promise<ChannelEpg>(resolve => { pendentesB.push(resolve); }));
+        await abrir([canal(1, 'Alfa', { tv_archive: 1, tv_archive_duration: 3 }), canal(2, 'Bravo', { tv_archive: 1, tv_archive_duration: 3 })]);
+        tecla('Enter'); // ficha de A
+        await assentar();
+        expect(screen.getByText('Programa do A')).toBeTruthy();
+        tecla('Backspace');
+        tecla('ArrowRight');
+        tecla('Enter'); tecla('Enter'); // ficha de B e Assistir, antes de o guia chegar
+        await assentar();
+        expect(screen.getByTestId('player').textContent).toBe('Bravo');
+
+        await act(async () => { pendentesB.forEach(responder => responder(vazio)); });
+        act(() => dublê.onClose!());
+        await assentar();
+
+        expect(screen.getByText('Sem programação disponível')).toBeTruthy(); // a ficha é a de B
+        expect(screen.queryByText('Programa do A')).toBeNull();
+        expect(screen.queryByText('⏮ Reiniciar')).toBeNull();
+    });
+});
+
+describe('ocultar e mostrar pela ficha (#32)', () => {
+    it('Ocultar e depois Mostrar no mesmo botão devolve as 3 qualidades', async () => {
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue(vazio);
+        await abrir(ESPN);
+        tecla('Enter');
+        await assentar();
+        tecla('ArrowRight'); tecla('ArrowRight'); // Assistir → Favoritar → Ocultar
+        expect(focado()).toBe('🙈 Ocultar');
+        tecla('Enter');
+        await assentar();
+        expect([...hiddenChannels.get()].sort()).toEqual([1, 2, 3]);
+
+        tecla('Enter'); // o mesmo botão, agora "Mostrar"
+        await assentar();
+
+        expect([...hiddenChannels.get()]).toEqual([]);
+    });
+
+    it('🔵 duas vezes dentro da ficha também volta ao estado de antes', async () => {
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue(vazio);
+        await abrir(ESPN);
+        tecla('Enter');
+        await assentar();
+        tecla('ColorF3Blue'); await assentar();
+        expect([...hiddenChannels.get()].sort()).toEqual([1, 2, 3]);
+        tecla('ColorF3Blue'); await assentar();
+        expect([...hiddenChannels.get()]).toEqual([]);
+    });
+});
+
+describe('🔴 canal anterior com a variante no histórico (#32)', () => {
+    it('SD escolhida na ficha, troca para a Globo: o 🔴 volta à SD, não à FHD', async () => {
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue(vazio);
+        await abrir(ESPN);
+        tecla('Enter');
+        await assentar();
+        for (let i = 0; i < 6; i++) tecla('ArrowRight');
+        tecla('Enter'); // ESPN SD
+        await assentar();
+        act(() => dublê.onSwitchChannel!(4));
+        await assentar();
+        expect(zapHistory.previous()).toBe(3);
+    });
+
+    it('ligar no último canal sendo uma variante: o histórico não guarda as outras do grupo', async () => {
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue(vazio);
+        sessionStorage.setItem('neostream_autoplay_last', '1');
+        zapHistory.push(4);
+        zapHistory.push(1);
+        storage.setLastChannel(3);
+        await abrir(ESPN);
+        await waitFor(() => expect(screen.getByTestId('player').textContent).toBe('ESPN SD'));
+        expect(zapHistory.get()).toEqual([3, 4]);
+    });
+
+    it('queda para uma qualidade de OUTRA categoria (sem agrupar): o 🔴 volta ao canal anterior', async () => {
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue(vazio);
+        localStorage.setItem('neostream_group_variants', 'off');
+        await abrir([canal(1, 'ESPN FHD'), canal(2, 'ESPN HD', { category_id: '2' }), canal(4, 'Globo HD')]);
+        // Globo é o 3º card
+        tecla('ArrowRight'); tecla('ArrowRight');
+        tecla('Enter'); tecla('Enter');
+        await assentar();
+        expect(screen.getByTestId('player').textContent).toBe('Globo HD');
+        act(() => dublê.onSwitchChannel!(1));
+        await assentar();
+        act(() => dublê.onStreamFailed!());
+        await waitFor(() => expect(screen.getByTestId('player').textContent).toBe('ESPN HD'));
+        expect(zapHistory.previous()).toBe(4);
+    });
+});
+
+describe('T016: botão focado que some e volta', () => {
+    it('Reiniciar some (guia vazio) e volta: o foco fica em Assistir, não pula de volta', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+        const programa = { title: 'Jornal', start: Date.now() - 10 * MIN, end: Date.now() + 50 * MIN, hasArchive: true } as never;
+        const respostas: ChannelEpg[] = [];
+        vi.spyOn(epgService, 'getChannelEpg').mockImplementation(async () =>
+            respostas.shift() ?? { now: programa, next: null, programs: [programa] });
+        await abrir([canal(1, 'Canal Um', { tv_archive: 1, tv_archive_duration: 3 })]);
+        tecla('Enter');
+        await assentar();
+        // Assistir, Favoritar, Ocultar, Reiniciar
+        tecla('ArrowRight'); tecla('ArrowRight'); tecla('ArrowRight');
+        expect(focado()).toBe('⏮ Reiniciar');
+
+        // o programa acaba: a busca seguinte vem sem programa no ar
+        vi.setSystemTime(Date.now() + 55 * MIN);
+        respostas.push(vazio);
+        await act(async () => { vi.advanceTimersByTime(60000); });
+        await assentar();
+        expect(focado()).toBe('▶ Assistir');
+
+        // na busca seguinte o guia volta com o botão
+        const novo = { title: 'Novela', start: Date.now() - MIN, end: Date.now() + 50 * MIN, hasArchive: true } as never;
+        respostas.push({ now: novo, next: null, programs: [novo] });
+        await act(async () => { vi.advanceTimersByTime(60000); });
+        await assentar();
+        expect(screen.getByText('⏮ Reiniciar')).toBeTruthy();
+        expect(focado()).toBe('▶ Assistir');
     });
 });

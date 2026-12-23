@@ -162,4 +162,20 @@ describe('TV ao vivo: ⏮ anterior respeita a janela de arquivo do canal (tv_arc
         expect(pedido()).toBe(arquivo(60, '2026-09-23:18-00'));
         expect(screen.queryByTestId('anterior')).toBeNull();
     });
+
+    it('programa que JÁ acabou e não tem minuto cheio: pede ele inteiro, sem cortar a sobra', async () => {
+        await entrar(0);
+        const fim = (ms: number) => String(Math.round((ms + 29.5 * 60000) / 1000));
+        vi.spyOn(api, 'getShortEpg').mockResolvedValue({
+            epg_listings: [
+                { title: btoa('Ontem'), description: '', start_timestamp: String(Math.round(ONTEM_18 / 1000)), stop_timestamp: fim(ONTEM_18) },
+                { title: btoa('Jornal'), description: '', start_timestamp: String(Math.round(AS_20 / 1000)), stop_timestamp: String(Math.round(AS_21 / 1000)) },
+            ],
+        });
+        await reiniciarPeloControle();
+
+        act(() => { screen.getByTestId('anterior').click(); });
+        // 29min30 pedidos como 30: o arredondamento pra baixo é só pro trecho que termina no agora
+        expect(pedido()).toBe(arquivo(30, '2026-09-24:18-00'));
+    });
 });

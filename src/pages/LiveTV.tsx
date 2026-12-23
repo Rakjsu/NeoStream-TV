@@ -40,6 +40,10 @@ import { PosterPreguicoso } from '../components/PosterPreguicoso';
  */
 const FILEIRAS_DE_CANAL: Fileiras = { acima: 14, abaixo: 14, max: 40 };
 
+// Ids de um grupo de variantes (FHD/HD/SD) pro histórico de zapping
+const idsDoGrupo = (grupo: readonly LiveStream[] | undefined): number[] =>
+    (grupo ?? []).map(variante => variante.stream_id);
+
 function formatClock(ms: number): string {
     const d = new Date(ms);
     return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
@@ -82,10 +86,9 @@ export function LiveTV() {
     const [favTick, setFavTick] = useState(0);
 
     // EPG
-    const [previewEpg, setPreviewEpg] = useState<ChannelEpg | null>(null);
-    // De QUAL canal é o previewEpg: na troca A→B o dado velho de A não pode
+    // Guia e DONO dele no mesmo estado: na troca A→B o dado velho de A não pode
     // alimentar a ficha nem o ⏮ Reiniciar de B (timeshift do trecho errado)
-    const [previewEpgFor, setPreviewEpgFor] = useState<number | null>(null);
+    const [previewEpgDoCanal, setPreviewEpgDoCanal] = useState<{ id: number; epg: ChannelEpg } | null>(null);
     const [playerEpg, setPlayerEpg] = useState<ChannelEpg | null>(null);
     // De QUAL canal é o playerEpg: no CH+ o guia de A ainda estava na barra do
     // player com o nome de B até a resposta chegar
@@ -178,7 +181,7 @@ export function LiveTV() {
                 if (wantsAutoplay) {
                     setPlayingChannel(found);
                     storage.setLastChannel(found.stream_id);
-                    zapHistory.push(found.stream_id);
+                    zapHistory.push(found.stream_id, idsDoGrupo(variantFailoverIndex(items).get(String(found.stream_id))));
                 }
             };
 
@@ -414,8 +417,8 @@ export function LiveTV() {
 
     // EPG válido só se pertence ao canal selecionado ATUAL (na troca A→B o
     // dado velho de A não pode alimentar a ficha nem o ⏮ Reiniciar de B)
-    const activePreviewEpg = selectedChannel && previewEpgFor === selectedChannel.stream_id
-        ? previewEpg
+    const activePreviewEpg = selectedChannel && previewEpgDoCanal?.id === selectedChannel.stream_id
+        ? previewEpgDoCanal.epg
         : null;
 
     // Botões da toolbar na ordem do JSX — vira a extensão da zona do header
@@ -439,9 +442,9 @@ export function LiveTV() {
     const toolbarFocusIndex = (item: string) => HEADER_BASE + toolbarItems.indexOf(item as typeof toolbarItems[number]);
 
     // Ações da ficha (ordem dos botões navegáveis por D-pad; variantes depois).
-    // 'restart' entra no FIM: o EPG chega assíncrono e inseri-lo no meio
-    // mudaria o significado do índice já focado. tv_archive vem como número
-    // OU string dependendo do painel — coerção obrigatória.
+    // O foco vai pelo NOME do botão, então o guia que chega e acrescenta o
+    // 'restart' no meio não desloca quem já estava focado. tv_archive vem como
+    // número OU string dependendo do painel — coerção obrigatória.
     const canRestart = !!(selectedChannel && Number(selectedChannel.tv_archive) > 0 && activePreviewEpg?.now);
     const previewItems: Array<'play' | 'restart' | 'fav' | 'hide' | 'agenda'> = [
         'play',
@@ -455,12 +458,17 @@ export function LiveTV() {
     // Botão que sumiu (variante, Reiniciar) devolve o foco ao Assistir
     const safePreviewFocus = previewOrder.includes(previewFocus) ? previewFocus : 'play';
     const previewFocused = (key: string) => focusArea === 'preview' && safePreviewFocus === key;
+    // O botão focado sumiu: guarda o 'play' no estado, não só no cálculo. Se
+    // ficasse 'restart' guardado, o foco pularia sozinho para ele quando o
+    // botão voltasse (um guia que falhou e depois chegou)
+    const focoSumiu = !previewOrder.includes(previewFocus);
+    useEffect(() => {
+        if (focoSumiu) setPreviewFocus('play');
+    }, [focoSumiu]);
 
     // Sessão de uso do canal ao vivo (estatísticas)
     useWatchSession('live', playingChannel?.name || '');
 
-    // Canal da última busca da ficha: distingue "abri outro canal" de "atualizei o mesmo"
-    const fichaBuscadaRef = useRef<number | null>(null);
     const playerAberto = !!playingChannel;
 
     // EPG da ficha do canal selecionado. Busca de novo ao fechar o player e a
@@ -470,25 +478,25 @@ export function LiveTV() {
         if (!selectedChannel) return;
         let cancelled = false;
         const id = selectedChannel.stream_id;
-        const atualizando = fichaBuscadaRef.current === id;
-        fichaBuscadaRef.current = id;
-        const load = (renovando: boolean) => {
+        const load = () => {
             epgService.getChannelEpg(id).then(epg => {
                 if (cancelled) return;
                 // Erro de rede devolve guia vazio: não apaga o programa que
-                // ainda está no ar por causa de um tropeço
-                setPreviewEpg(prev => renovando && !epg.now && prev?.now && prev.now.end > Date.now() ? prev : epg);
-                setPreviewEpgFor(id);
+                // ainda está no ar por causa de um tropeço. Só vale o guia
+                // guardado se for DESTE canal (o estado traz o dono): o de outro
+                // canal nunca pode ser carimbado como deste
+                setPreviewEpgDoCanal(prev => prev?.id === id && !epg.now && prev.epg.now && prev.epg.now.end > Date.now()
+                    ? prev
+                    : { id, epg });
             });
         };
-        load(atualizando);
-        const interval = setInterval(() => load(true), 60000);
+        load();
+        const interval = setInterval(load, 60000);
         return () => {
             cancelled = true;
             clearInterval(interval);
         };
         // playerAberto: fechar o player renova a ficha
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedChannel, playerAberto]);
 
     // EPG do canal tocando (mini-EPG do player, atualiza a cada 60s)
@@ -524,11 +532,11 @@ export function LiveTV() {
         setSelectedChannel(stream);
         setPlayingChannel(stream);
         storage.setLastChannel(stream.stream_id);
-        // O representante do grupo, não a variante: o 🔴 (canal anterior) compara
-        // com o id do representante e, gravando a variante, trocar FHD→SD fazia
-        // o "anterior" ser o próprio canal
-        zapHistory.push(representativeOf.get(stream.stream_id) ?? stream.stream_id);
-    }, [representativeOf]);
+        // O 🔴 (canal anterior) não pode cair numa variante do canal que toca:
+        // o histórico guarda a variante tocada e tira as demais do grupo
+        // (inclusive a que acabou de cair, no failover)
+        zapHistory.push(stream.stream_id, idsDoGrupo(failoverVariantsOf.get(String(stream.stream_id))));
+    }, [failoverVariantsOf]);
 
     // Reproduzir canal por escolha do usuário
     const playChannel = useCallback((stream: LiveStream) => {
@@ -580,8 +588,13 @@ export function LiveTV() {
     const toggleChannelHidden = useCallback((stream: LiveStream) => {
         // Com o agrupamento ligado o card é o grupo todo: ocultar uma só
         // qualidade deixava o card lá, trocado pela HD, depois pela SD
-        const grupo = variantsOf.get(String(representativeOf.get(stream.stream_id) ?? stream.stream_id)) ?? [stream];
         const ocultar = !hiddenChannels.get().has(stream.stream_id);
+        // Ao MOSTRAR, o grupo já saiu da lista filtrada (todo oculto): o mapa da
+        // grade não o conhece mais, e só uma qualidade voltaria. O índice do
+        // catálogo inteiro acha o grupo sem depender do que está visível.
+        const grupo = (!ocultar && groupVariantsOn ? failoverVariantsOf.get(String(stream.stream_id)) : undefined)
+            ?? variantsOf.get(String(representativeOf.get(stream.stream_id) ?? stream.stream_id))
+            ?? [stream];
         let set = hiddenChannels.get();
         for (const variante of grupo) {
             if (hiddenChannels.get().has(variante.stream_id) !== ocultar) set = hiddenChannels.toggle(variante.stream_id);
@@ -589,7 +602,7 @@ export function LiveTV() {
         setHiddenIds(new Set(set));
         const qualidades = grupo.length > 1 ? ` (${grupo.length} qualidades)` : '';
         setToast(ocultar ? `🙈 ${stream.name} oculto${qualidades}` : `👁 ${stream.name} visível de novo${qualidades}`);
-    }, [variantsOf, representativeOf]);
+    }, [variantsOf, representativeOf, failoverVariantsOf, groupVariantsOn]);
 
     // Tocar programas do arquivo como FILA (agenda ou reiniciar): no fim de
     // cada um, avança pro próximo — e ao alcançar o programa no ar, volta ao
@@ -604,10 +617,11 @@ export function LiveTV() {
 
     // Trecho do programa a pedir ao provedor: de `fromMs` até o fim dele — ou
     // até o agora, se ainda está no ar. Arredonda pra baixo: a emenda recomeça
-    // exatamente onde este acaba, e o ceil perdia até 1 min a cada emenda
+    // exatamente onde este acaba, e o ceil perdia até 1 min a cada emenda. Programa
+    // que JÁ acabou não tem emenda: arredonda pra cima e pede ele inteiro.
     const trechoDoPrograma = (program: EpgProgram, fromMs: number, nowMs: number) => ({
         fromMs,
-        durationMin: Math.max(1, Math.floor((Math.min(program.end, nowMs) - fromMs) / 60000)),
+        durationMin: Math.max(1, (program.end <= nowMs ? Math.ceil : Math.floor)((Math.min(program.end, nowMs) - fromMs) / 60000)),
     });
 
     const playArchive = (channel: LiveStream, programs: EpgProgram[], index: number) => {
@@ -638,6 +652,10 @@ export function LiveTV() {
         const atual = archivePlayback.programs[archivePlayback.index];
         if (fimNatural && atual) {
             const fimDoTrecho = archivePlayback.fromMs + archivePlayback.durationMin * 60000;
+            // Limite conhecido: quem reinicia logo no começo recebe emendas do
+            // tamanho do atraso (a distância até o agora não encolhe), com um
+            // remount do player a cada uma. O limiar de 1 min é o do item; mudá-lo
+            // é decisão do dono.
             if (Math.min(atual.end, nowMs) - fimDoTrecho >= 60000) {
                 // Não é "outro episódio": não conta pro "Ainda está assistindo?"
                 archiveAutoAdvanceRef.current = 0;
