@@ -739,10 +739,21 @@ export function LiveTV() {
         }
     };
 
+    // Busca com texto: VOLTAR na grade limpa a busca antes de sair pra
+    // sidebar (T043; o 🔵, que limpa em Filmes e Séries, aqui oculta o canal).
+    // Só na grade: VOLTAR de dentro do campo fecha o teclado e chega aqui com
+    // o foco no botão da lupa (pelo D-pad, ou pelo onInputFocus quando o campo
+    // foi aberto pelo ponteiro) — o texto recém-digitado tem de ficar.
+    const voltarLimpaBusca = focusArea === 'channels' && !selectedChannel && searchQuery !== '';
+
     const handleBack = () => {
         if (focusArea === 'preview' || selectedChannel) {
             setSelectedChannel(null);
             setFocusArea('channels');
+            return;
+        }
+        if (voltarLimpaBusca) {
+            searchRef.current?.clear();
             return;
         }
         // Na raiz da página, Voltar devolve o foco pra sidebar — sem isto a
@@ -859,13 +870,19 @@ export function LiveTV() {
             <div className="livetv-bg-gradient" />
             <div className="livetv-bg-glow" />
 
-            {/* Animated Search Bar */}
+            {/* Animated Search Bar. onInputFocus: campo aberto pelo ponteiro/mouse,
+                sem passar pelo D-pad — o foco da página vai pra lupa, senão o VOLTAR
+                que fecha o teclado chegaria "na grade" e apagaria o texto (T043) */}
             <AnimatedSearchBar
                 ref={searchRef}
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Buscar canais..."
                 tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                onInputFocus={() => {
+                    setFocusArea('categories');
+                    setFocusedCategoryIndex(0);
+                }}
             />
 
             {/* Category Menu (Hamburger Button) */}
@@ -1121,7 +1138,7 @@ export function LiveTV() {
             <div className="livetv-hints">
                 <span>↑↓←→ Navegar</span>
                 <span>OK Ficha / Assistir</span>
-                <span>← Voltar</span>
+                <span>{voltarLimpaBusca ? '← Limpar busca' : '← Voltar'}</span>
                 <span className="hint-red">🔴 Só EPG</span>
                 <span className="hint-green">🟢 Aleatório</span>
                 <span className="hint-yellow">🟡 Favorito</span>
