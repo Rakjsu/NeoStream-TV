@@ -26,71 +26,10 @@
     }
 }
 
-/* Animated Background */
-.pm-backdrop {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    pointer-events: none;
-    overflow: hidden;
-}
-
-.pm-orb {
-    position: absolute;
-    border-radius: 50%;
-    filter: blur(80px);
-    opacity: 0.4;
-    animation: pmOrbFloat 15s ease-in-out infinite;
-}
-
-.pm-orb-1 {
-    width: 400px;
-    height: 400px;
-    background: radial-gradient(circle, var(--ns-accent) 0%, transparent 70%);
-    top: -100px;
-    left: -100px;
-}
-
-.pm-orb-2 {
-    width: 350px;
-    height: 350px;
-    background: radial-gradient(circle, #ec4899 0%, transparent 70%);
-    bottom: -50px;
-    right: -50px;
-    animation-delay: -5s;
-}
-
-.pm-orb-3 {
-    width: 300px;
-    height: 300px;
-    background: radial-gradient(circle, #3b82f6 0%, transparent 70%);
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    animation-delay: -10s;
-}
-
-@keyframes pmOrbFloat {
-
-    0%,
-    100% {
-        transform: translate(0, 0) scale(1);
-    }
-
-    25% {
-        transform: translate(30px, -30px) scale(1.1);
-    }
-
-    50% {
-        transform: translate(-20px, 20px) scale(0.9);
-    }
-
-    75% {
-        transform: translate(20px, 30px) scale(1.05);
-    }
-}
+/* Sem orbs animados atrás da lista (T051): eram três camadas de 300–400 px
+   com blur(80px) e translate/scale em laço infinito — o efeito mais caro
+   num Tizen de 1 GB, recomposto quadro a quadro enquanto a tela fica aberta.
+   O gradiente do .pm-overlay já faz o fundo sozinho. Nada aqui anima sem fim. */
 
 /* Header */
 .pm-header {
@@ -129,23 +68,6 @@
 
 .pm-title-icon {
     font-size: 40px;
-    animation: pmWave 2s ease-in-out infinite;
-}
-
-@keyframes pmWave {
-
-    0%,
-    100% {
-        transform: rotate(0deg);
-    }
-
-    25% {
-        transform: rotate(15deg);
-    }
-
-    75% {
-        transform: rotate(-10deg);
-    }
 }
 
 .pm-close-btn {
@@ -180,12 +102,17 @@
     transform: scale(1.1);
 }
 
-/* Profiles Grid */
+/* Profiles Grid — UMA fileira (T049). O handleNavigate do ProfileManager.tsx
+   anda como fileira única (↑ de qualquer cartão sobe pro X, ↓ não anda); com
+   `wrap` a folha decidia as fileiras pela largura e o código por outra conta,
+   e as duas divergiam. O teto de MAX_PROFILES = 5 cartões cabe: 5 x 200px +
+   4 x 24px = 1096px (1120px com o fallback de gap do Chromium 69) nos 1200px.
+   Cartão mais largo ou gap maior tem de caber de novo nessa conta. */
 .pm-profiles-grid {
     width: 100%;
     max-width: 1200px;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: center;
     gap: 24px;
     position: relative;

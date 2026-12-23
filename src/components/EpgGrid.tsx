@@ -14,13 +14,14 @@
 //    programas da linha e empurram a janela quando chegam na borda; ↑↓ trocam
 //    de canal mantendo o horário. É o que o usuário de TV já espera.
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { epgService, type EpgProgram } from '../services/epgService';
 import {
     programasNaJanela, faixaDoPrograma, noAr, alinharJanela, indiceNoInstante,
     instanteNaJanela, moverJanela as moverJanelaPura, podarPorAlcance,
 } from '../services/epgGridLayout';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { dentroDoArquivo, diasDeArquivo, avisoArquivoExpirado, diasAtrasDaGrade } from '../services/janelaDeArquivo';
 import type { LiveStream } from '../types';
 import './EpgGrid.css';
 
@@ -101,6 +102,9 @@ export function EpgGrid({
     void lembreteTick;
 
     const janelaFim = janelaInicio + JANELA_MS;
+    // Quanto a janela anda pra trás: o maior arquivo que os canais declaram
+    // (T056). Fixo em 1 dia, o canal que guarda 3 tinha 2 dias inalcançáveis.
+    const diasAtras = useMemo(() => diasAtrasDaGrade(channels), [channels]);
     const buscadosRef = useRef<Set<number>>(new Set());
     // Quando cada canal falhou: a faixa que anda não pede de novo, na hora, o
     // que acabou de falhar (painel fora = rajada de pedidos a cada seta, e os
@@ -232,12 +236,12 @@ export function EpgGrid({
      * disparar outro setState lá dentro roda duas vezes em modo estrito.
      */
     const moverJanela = useCallback((passos: number) => {
-        const proxima = moverJanelaPura(janelaInicio, passos, PASSO_MS, nowMs);
+        const proxima = moverJanelaPura(janelaInicio, passos, PASSO_MS, nowMs, diasAtras);
         const andou = proxima - janelaInicio;
         if (andou === 0) return; // já está no limite
         setJanelaInicio(proxima);
         setInstanteFoco(atual => instanteNaJanela(atual + andou, proxima, JANELA_MS));
-    }, [janelaInicio, nowMs]);
+    }, [janelaInicio, nowMs, diasAtras]);
 
     const navegar = (direcao: 'up' | 'down' | 'left' | 'right') => {
         setAviso('');
@@ -302,6 +306,12 @@ export function EpgGrid({
             const temArquivo = Number(canalAtual.tv_archive) > 0 && focado.hasArchive !== false;
             if (!temArquivo) {
                 setAviso('Este canal não guarda programas passados.');
+                return;
+            }
+            // Mais velho que a janela do provedor: a URL de timeshift já não
+            // existe — explica em vez de deixar o player dar erro genérico
+            if (!dentroDoArquivo(focado, canalAtual, nowMs)) {
+                setAviso(avisoArquivoExpirado(diasDeArquivo(canalAtual)));
                 return;
             }
             const todos = programasDoCanal || [];
@@ -387,7 +397,7 @@ export function EpgGrid({
                             >
                                 <div className="epgrid-channel">
                                     {canal.stream_icon
-                                        ? <img className="epgrid-logo" src={canal.stream_icon} alt="" loading="lazy" />
+                                        ? <img className="epgrid-logo" src={canal.stream_icon} alt="" />
                                         : <span className="epgrid-logo epgrid-logo-empty">📺</span>}
                                     <span className="epgrid-channel-name">{canal.name}</span>
                                 </div>
