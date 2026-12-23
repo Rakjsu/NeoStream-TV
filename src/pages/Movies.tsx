@@ -40,6 +40,13 @@ export function Movies() {
     // playStreamId: id REAL do stream a tocar (versão escolhida); stream_id
     // continua sendo o do grupo, que é a chave de progresso/favoritos
     const [playingMovie, setPlayingMovie] = useState<(VODStream & { playStreamId?: number }) | null>(null);
+    // O provedor pode tirar ou trocar o id da versão em que a pessoa parou: sem
+    // ela no catálogo, toca o representante em vez de pedir um id morto
+    const idDaVersaoQueSumiu = (filme: VODStream): number | undefined => {
+        const salvo = progressService.getMovie(String(filme.stream_id))?.streamId;
+        if (salvo == null || streams.some(v => Number(v.stream_id) === salvo)) return undefined;
+        return Number(filme.stream_id);
+    };
     const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -789,7 +796,7 @@ export function Movies() {
                     title={playingMovie.name}
                     poster={playingMovie.stream_icon || playingMovie.cover}
                     container={playingMovie.container_extension}
-                    streamId={playingMovie.playStreamId ?? playingMovie.stream_id}
+                    streamId={playingMovie.playStreamId ?? idDaVersaoQueSumiu(playingMovie)}
                     onClose={() => {
                         setShowPlayer(false);
                         setPlayingMovie(null);

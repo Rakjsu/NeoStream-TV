@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+//
+// Item 41 — filme com versões (DUB/LEG/4K): a pessoa para na LEGENDADA, volta
+// pela Home/Minha Lista/Favoritos e o OK tocava a versão principal do grupo
+// no minuto da outra (ou pedia o id de um mkv com a extensão de um mp4).
+// O progresso é do GRUPO (movieId); agora grava também qual stream tocou.
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, cleanup } from '@testing-library/react';
+
+let ultimo: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void } | null = null;
+vi.mock('./VideoPlayer', () => ({
+    VideoPlayer: (props: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void }) => {
+        ultimo = props;
+        return <div className="player-de-teste" />;
+    },
+}));
+
+import { installFakeStorage } from '../testing/fakeStorage';
+import { api } from '../services/api';
+import { progressService } from '../services/progressService';
+import { MoviePlayer } from './MoviePlayer';
+
+beforeEach(() => {
+    installFakeStorage();
+    ultimo = null;
+    vi.spyOn(api, 'getVodStreamUrl').mockImplementation((id, ext) => `http://painel/movie/${id}.${ext}`);
+});
+afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+});
+
+describe('MoviePlayer — retoma na versão em que a pessoa parou', () => {
+    it('parou na versão 22 (mkv) do grupo 10: a volta sem versão escolhida toca o 22.mkv, no minuto salvo', () => {
+        // 1ª sessão: escolheu a legendada (stream 22) dentro do grupo 10
+        const primeira = render(
+            <MoviePlayer movieId="10" title="Duna LEG" container="mkv" streamId={22} onClose={() => {}} />
+        );
+        ultimo!.onTimeUpdate(900, 7200);
+        primeira.unmount();
+        expect(progressService.getMovie('10')?.streamId).toBe(22);
+
+        // Volta pela Home: o card do grupo (id 10, container mp4 do principal), sem streamId
+        render(<MoviePlayer movieId="10" title="Duna LEG" container="mp4" onClose={() => {}} />);
+        expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
+        expect(ultimo!.resumeTime).toBe(900);
+    });
+
+    it('retomando a legendada, o nome mostrado e gravado é o dela, não o do representante', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna HD [LEG]', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna 4K [DUB]" container="mp4" onClose={() => {}} />);
+        expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
+        expect(ultimo!.title).toBe('Duna HD [LEG]');
+        ultimo!.onTimeUpdate(950, 7200);
+        expect(progressService.getMovie('10')?.name).toBe('Duna HD [LEG]');
+    });
+
+    it('escolha explícita de versão sempre manda sobre a salva', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna" container="mp4" streamId={10} onClose={() => {}} />);
+        expect(ultimo!.src).toBe('http://painel/movie/10.mp4');
+    });
+
+    it('registro antigo, sem o campo, toca o próprio id como sempre', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna', container: 'mp4', time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna" container="mp4" onClose={() => {}} />);
+        expect(ultimo!.src).toBe('http://painel/movie/10.mp4');
+        expect(progressService.getMovie('10')?.streamId).toBeUndefined();
+    });
+
+    it('filme que já terminou recomeça na versão principal do grupo', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna', container: 'mkv', streamId: 22, time: 7100, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna" container="mp4" onClose={() => {}} />);
+        expect(ultimo!.src).toBe('http://painel/movie/10.mp4');
+    });
+
+    it('chegar aos créditos no meio da sessão não troca o vídeo que está tocando', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        const { rerender } = render(<MoviePlayer movieId="10" title="Duna" container="mp4" onClose={() => {}} />);
+        const antes = ultimo!.src;
+        ultimo!.onTimeUpdate(7150, 7200); // conclui: o progresso vira "completed"
+        rerender(<MoviePlayer movieId="10" title="Duna" container="mp4" onClose={() => {}} />);
+        expect(progressService.getMovie('10')?.completed).toBe(true);
+        expect(ultimo!.src).toBe(antes);
+    });
+});

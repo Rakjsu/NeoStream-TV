@@ -17,7 +17,7 @@ import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
 import { HomeHeader } from '../components/HomeHeader';
-import { montarFilaOuAviso, DURACAO_DO_AVISO_DE_SERIE_MS, type EpisodeQueue } from '../services/seriesPlayback';
+import { montarFilaOuAviso, DURACAO_DO_AVISO_DE_SERIE_MS, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './Home.css';
 import { accountService } from '../services/accountService';
 
@@ -136,6 +136,19 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // tocar (painel sem episódio, rede caída). Aqui não há ficha aberta pra
     // mostrar o motivo — sem isto o OK simplesmente não respondia.
     const [avisoSerie, setAvisoSerie] = useState('');
+    // T44: OK num card de série baixa a lista de episódios (até 30 s). Nesse
+    // tempo a tela dizia nada e aceitava outro OK: a lista chegava e abria um
+    // 2º player por cima do que a pessoa tinha aberto. `abrindoSerie` é o nome
+    // mostrado; o número do pedido descarta a resposta que chega depois de o
+    // pedido ter sido cancelado (Voltar); o ref barra OK e setas na espera.
+    const [abrindoSerie, setAbrindoSerie] = useState('');
+    const pedidoDaSerieRef = useRef(0);
+    const esperandoSerieRef = useRef(false);
+    const cancelarAberturaDaSerie = () => {
+        pedidoDaSerieRef.current++;
+        esperandoSerieRef.current = false;
+        setAbrindoSerie('');
+    };
 
     // Top 10 pelos mais assistidos locais (item 33)
     const [topItems, setTopItems] = useState<Array<VODStream | Series>>(retrato?.topItems ?? []);
@@ -619,6 +632,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
 
     /** Abre a ficha do título (mesmo caminho de Filmes, Séries e Favoritos). */
     const openDetail = (item: VODStream | Series) => {
+        cancelarAberturaDaSerie();
         // Abrir a ficha de uma série, por QUALQUER fileira, é ver o episódio
         // novo: marca como visto (o selo some, no perfil de quem abriu) e
         // esconde o selo do card já, sem tirá-lo da fileira (o foco fica)
@@ -634,7 +648,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
      * Monta a fila de episódios a partir da ficha e começa a tocar. Sem fila,
      * devolve o aviso — a ficha continua aberta e o mostra (T135).
      */
-    const playSeriesFromDetail = async (serie: Series, season?: number, episode?: number) => {
+    const playSeriesFromDetail = async (serie: Series, season?: number, episode?: number, ctx?: ContextoDoPlay) => {
         const { fila, aviso } = await montarFilaOuAviso(
             String(serie.series_id),
             serie.name,
@@ -643,8 +657,10 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             // sem T1, e temporada sem episódio caía no 1º da SÉRIE, não no
             // da temporada. Sem valor, o buildEpisodeQueue já resolve.
             season,
-            episode
+            episode,
+            ctx?.info
         );
+        if (ctx && !ctx.vale()) return null;
         if (!fila) return aviso;
         setSeriesQueue(fila);
         setDetailItem(null);
@@ -652,18 +668,27 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     };
 
     const playContinueItem = async (item: ContinueItem) => {
+        if (esperandoSerieRef.current) return;
         if (item.kind === 'movie') {
             tocadoDaFileiraRef.current = chaveDoContinue(item);
             setPlayingMovie(item.progress);
         } else {
             setAvisoSerie('');
+            const pedido = ++pedidoDaSerieRef.current;
+            esperandoSerieRef.current = true;
+            setAbrindoSerie(item.progress.seriesName);
             const { fila, aviso } = await montarFilaOuAviso(
                 item.progress.seriesId,
                 item.progress.seriesName,
                 item.progress.poster,
-                item.progress.season,
-                item.progress.episode
+                // Concluído: abre no próximo episódio, não no que já foi visto
+                (item.progress.completed ? item.progress.proximo : undefined)?.season ?? item.progress.season,
+                (item.progress.completed ? item.progress.proximo : undefined)?.episode ?? item.progress.episode
             );
+            // Voltar (ou outra abertura) cancelou enquanto a lista vinha
+            if (pedido !== pedidoDaSerieRef.current) return;
+            esperandoSerieRef.current = false;
+            setAbrindoSerie('');
             if (!fila) {
                 setAvisoSerie(aviso);
                 return;
@@ -674,6 +699,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     };
 
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        // Esperando a série abrir só o Voltar vale: ← abriria o menu lateral
+        // e, quando o player surgisse, as setas mexeriam nos dois
+        if (esperandoSerieRef.current) return;
         onCancelExit(); // mexeu no controle: não estava saindo
         if (direction === 'up') {
             setFoco({ secao: sections[Math.max(0, focusedSection - 1)].id, item: 0 });
@@ -693,6 +721,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     };
 
     const handleEnter = () => {
+        if (esperandoSerieRef.current) return;
         const section = sections.find(s => s.id === focusedSectionId) || sections[0];
         if (section?.id === 'stats') {
             const card = statCards[focusedItem];
@@ -736,7 +765,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         onNavigate: handleNavigate,
         onEnter: handleEnter,
         onAction: (action) => {
-            if (action !== 'red') return;
+            if (action !== 'red' || esperandoSerieRef.current) return;
             // Os dois avisos podem aparecer JUNTOS (a validade vem do login
             // anterior, a falha de rede é deste mount). O 🔴 adia o de
             // validade primeiro — recarregar a página descartaria o adiamento
@@ -754,7 +783,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             // a de quem vai atender a tecla
             if (sections[focusedSection]?.id === 'continue') tirarDaFileira();
         },
-        onBack: onRequestExit,
+        onBack: () => {
+            // Na espera, Voltar cancela a abertura em vez de pedir para sair
+            if (esperandoSerieRef.current) cancelarAberturaDaSerie();
+            else onRequestExit();
+        },
         enabled: focusZone === 'content' && !detailItem && !playingMovie && !seriesQueue,
     });
 
@@ -874,10 +907,15 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             {continueItems.map((item, index) => {
                                 const isMovie = item.kind === 'movie';
                                 const title = isMovie ? item.progress.name : item.progress.seriesName;
+                                // Episódio concluído: o card aponta o PRÓXIMO, com a barra
+                                // zerada (a de 95% diria "quase no fim" de um episódio novo)
+                                const proximo = !isMovie && item.progress.completed ? item.progress.proximo : undefined;
                                 const subtitle = isMovie
                                     ? null
-                                    : `T${item.progress.season} E${item.progress.episode}`;
-                                const pct = item.progress.duration > 0
+                                    : proximo
+                                        ? `Próximo: T${proximo.season} E${proximo.episode}`
+                                        : `T${item.progress.season} E${item.progress.episode}`;
+                                const pct = !proximo && item.progress.duration > 0
                                     ? Math.min(100, (item.progress.time / item.progress.duration) * 100)
                                     : 0;
                                 const key = isMovie ? `m-${item.progress.id}` : `s-${item.progress.seriesId}`;
@@ -893,9 +931,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                                 <div className="continue-progress-fill" style={{ width: `${pct}%` }} />
                                             </div>
                                         </div>
-                                        <div className="card-title">
-                                            {title}
-                                            {subtitle && <span className="continue-episode"> · {subtitle}</span>}
+                                        <div className={subtitle ? 'card-title continue-serie' : 'card-title'}>
+                                            {subtitle ? <span className="continue-nome">{title}</span> : title}
+                                            {subtitle && (
+                                                <span className="continue-episode">
+                                                    <span className="continue-sep"> · </span>{subtitle}
+                                                </span>
+                                            )}
                                         </div>
                                     </button>
                                 );
@@ -1079,7 +1121,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         release_date: detailItem.release_date,
                         container_extension: 'stream_id' in detailItem ? detailItem.container_extension : undefined,
                     }}
-                    onPlay={(season, episode) => {
+                    onPlay={(season, episode, ctx) => {
                         if ('stream_id' in detailItem) {
                             setPlayingMovie({
                                 id: String(detailItem.stream_id),
@@ -1089,7 +1131,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             } as PlayableMovie);
                             setDetailItem(null);
                         } else {
-                            return playSeriesFromDetail(detailItem, season, episode);
+                            return playSeriesFromDetail(detailItem, season, episode, ctx);
                         }
                     }}
                 />
@@ -1111,6 +1153,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             {/* T135: o card de série do Continuar Assistindo não achou o que tocar */}
             {avisoSerie && (
                 <div className="home-aviso-serie" role="alert">⚠️ {avisoSerie}</div>
+            )}
+            {abrindoSerie && (
+                <div className="home-aviso-serie" role="status">Abrindo {abrindoSerie}... (Voltar cancela)</div>
             )}
 
             {/* Continue Watching: Series Player */}

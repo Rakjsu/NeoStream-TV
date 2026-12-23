@@ -12,7 +12,7 @@ import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { PosterPreguicoso } from '../components/PosterPreguicoso';
-import { montarFilaOuAviso, type EpisodeQueue } from '../services/seriesPlayback';
+import { montarFilaOuAviso, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './Favorites.css';
 
 interface FavoritesProps {
@@ -106,8 +106,9 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     };
 
     // Sem fila, devolve o aviso — a ficha continua aberta e o mostra (T135)
-    const playSeriesEpisode = async (item: FavoriteItem, season?: number, episode?: number) => {
-        const { fila, aviso } = await montarFilaOuAviso(item.id, item.title, item.poster, season, episode);
+    const playSeriesEpisode = async (item: FavoriteItem, season?: number, episode?: number, ctx?: ContextoDoPlay) => {
+        const { fila, aviso } = await montarFilaOuAviso(item.id, item.title, item.poster, season, episode, ctx?.info);
+        if (ctx && !ctx.vale()) return null;
         if (!fila) return aviso;
         setSeriesQueue(fila);
         setModalItem(null);
@@ -388,12 +389,12 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         rating: modalItem.rating,
                         container_extension: modalItem.container,
                     }}
-                    onPlay={(season, episode) => {
+                    onPlay={(season, episode, ctx) => {
                         if (modalItem.type === 'movie') {
                             setPlayingMovie(modalItem);
                             setModalItem(null);
                         } else {
-                            return playSeriesEpisode(modalItem, season, episode);
+                            return playSeriesEpisode(modalItem, season, episode, ctx);
                         }
                     }}
                 />
