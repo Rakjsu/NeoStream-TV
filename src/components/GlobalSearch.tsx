@@ -123,13 +123,15 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
                 onClose();
             }
         },
-        onEnter: () => {
+        onEnter: (fromInput) => {
             if (safeIndex < 0) {
                 // OK no input: com resultados, desce pra lista (refocar o
                 // input criava um loop — resultados inalcançáveis por D-pad)
                 if (results.length > 0) {
                     setFocusedIndex(0);
-                } else {
+                } else if (!fromInput) {
+                    // Vindo do campo (OK ou Concluído) o hook acabou de fechar o
+                    // teclado: refocar aqui o reabriria na hora, em laço
                     inputRef.current?.focus();
                 }
                 return;

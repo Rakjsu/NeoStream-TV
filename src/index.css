@@ -388,3 +388,16 @@ body {
 .mylist-hints .hint-red {
     color: #f87171;
 }
+
+/* Outras playlists salvas na tela sem conexão: uma por linha, pois o apelido
+   pode ser comprido */
+.app-offline-playlists {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 12px;
+}
+
+.app-offline-playlists .app-offline-retry {
+    margin-top: 12px;
+}

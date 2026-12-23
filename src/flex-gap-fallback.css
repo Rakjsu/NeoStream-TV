@@ -286,7 +286,7 @@ html.no-flex-gap .login-badge > * + * {
 }
 
 html.no-flex-gap .login-form > * + * {
-    margin-top: 20px;
+    margin-top: 16px;
 }
 
 html.no-flex-gap .login-error > * + * {
@@ -294,11 +294,11 @@ html.no-flex-gap .login-error > * + * {
 }
 
 html.no-flex-gap .login-field > * + * {
-    margin-top: 8px;
+    margin-top: 6px;
 }
 
 html.no-flex-gap .login-checkboxes > * + * {
-    margin-top: 14px;
+    margin-top: 6px;
 }
 
 html.no-flex-gap .login-buttons > * {

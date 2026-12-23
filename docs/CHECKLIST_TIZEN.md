@@ -23,6 +23,10 @@ navegação, foco, inputs ou player.
 - [ ] `tizenhwkey` capturado para fechar o teclado nativo
 - [ ] Backspace funciona durante digitação
 - [ ] `useTVNavigation` é bypassado quando o foco está num input
+- [ ] "Concluído" (keyCode 65376) e "Cancelar" (65385) do teclado da TV tiram o
+      foco do campo e as setas voltam a andar (Login, buscas, chave TMDB, PIN).
+      Confirmar na TV real com um log de keyCode: não foi testado fora do jsdom
+- [ ] Voltar durante "Autenticando..." cancela o login e fica no formulário
 
 ## Player
 - [ ] Abre ao Enter ou ao clicar em "Assistir"

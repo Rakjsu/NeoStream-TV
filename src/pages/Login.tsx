@@ -3,10 +3,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { KeyboardEvent } from 'react';
 import { FaTv, FaServer, FaUser, FaLock, FaSignInAlt, FaStar, FaArrowLeft, FaGlobe } from 'react-icons/fa';
-import { api } from '../services/api';
+import { api, AUTENTICACAO_CANCELADA } from '../services/api';
 import { storage } from '../services/storage';
 import { playlistService } from '../services/playlistService';
-import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useTranslation } from '../hooks/useTranslation';
 import { LanguageSelection } from './LanguageSelection';
 import './Login.css';
@@ -99,17 +99,29 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
         };
     }, []);
 
+    // Conferência em voo: o Voltar (e sair da tela) aborta por aqui. Sem isto a
+    // resposta tardia gravava a conta desistida como ativa por baixo do app.
+    const loginAbortRef = useRef<AbortController | null>(null);
+    useEffect(() => () => loginAbortRef.current?.abort(), []);
+
     const handleLogin = useCallback(async () => {
+        // O D-pad não passa pelo disabled dos botões: OK repetido em Entrar
+        // disparava dois logins ao mesmo tempo
+        if (loginAbortRef.current) return;
         if (!url || !username || !password) {
             setError(t('login_error_empty'));
             return;
         }
 
+        const tentativa = new AbortController();
+        loginAbortRef.current = tentativa;
         setLoading(true);
         setError('');
 
         try {
-            const auth = await api.authenticate(url, username, password);
+            const auth = await api.authenticate(url, username, password, tentativa.signal);
+            // Desistiu (Voltar) enquanto o provedor respondia: não grava nada
+            if (tentativa.signal.aborted) return;
             // O app tenta HTTP quando o HTTPS falha (TV velha, CA antiga). Se
             // isso aconteceu, a senha passa a trafegar em texto claro na URL
             // de toda requisição — e o aviso precisa sobreviver ao Login, que
@@ -126,7 +138,10 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
             playlistService.registerFromLogin({ url: urlLimpa, username, password });
             onLoginSuccess();
         } catch (err: unknown) {
+            // Cancelado por quem desistiu: não é falha de login
+            if (tentativa.signal.aborted) return;
             const message = err instanceof Error ? err.message : '';
+            if (message === AUTENTICACAO_CANCELADA) return;
             if (message.includes('Invalid URL') || message.includes('invalid url')) {
                 setError(t('login_error_invalid_url'));
             } else if (message.includes('fetch') || message.includes('ENOTFOUND') || message.includes('ECONNREFUSED')) {
@@ -139,7 +154,8 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
                 setError(message || t('login_error_generic'));
             }
         } finally {
-            setLoading(false);
+            if (loginAbortRef.current === tentativa) loginAbortRef.current = null;
+            if (!tentativa.signal.aborted) setLoading(false);
         }
     }, [includeTV, includeVOD, onLoginSuccess, password, t, url, username]);
 
@@ -162,24 +178,25 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
     }, [blurAllInputs]);
 
     const handleInputKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
-        const key = event.key || String(event.keyCode);
-        if (
-            key === 'Enter' ||
-            key === '13' ||
-            key === '29443' ||
-            key === 'Select' ||
-            key === 'Done' ||
-            key === 'Go' ||
-            key === '10009' ||
-            key === '461' ||
-            key === 'XF86Back' ||
-            key === 'Escape'
-        ) {
+        if (teclaFechaCampo(event)) {
             event.preventDefault();
             event.stopPropagation();
             stopEditingInput();
         }
     }, [stopEditingInput]);
+
+    // Voltar com o login em andamento desiste dele e fica no formulário; o
+    // seguinte sai da tela. O mesmo vale para o botão e o OK no foco 6.
+    const voltar = useCallback(() => {
+        const emVoo = loginAbortRef.current;
+        if (emVoo) {
+            emVoo.abort();
+            loginAbortRef.current = null;
+            setLoading(false);
+            return;
+        }
+        onBack();
+    }, [onBack]);
 
     const handleEnter = useCallback(() => {
         // If editing an input, blur it (close keyboard)
@@ -209,13 +226,13 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
                 abrirIdioma();
                 break;
             case 6: // Back button
-                onBack();
+                voltar();
                 break;
             case 7: // Submit button
                 handleLogin();
                 break;
         }
-    }, [editingField, focusedField, stopEditingInput, abrirIdioma, handleLogin, onBack]);
+    }, [editingField, focusedField, stopEditingInput, abrirIdioma, handleLogin, voltar]);
 
     const handleBackAction = useCallback(() => {
         // If editing, just blur (close keyboard)
@@ -223,8 +240,8 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
             stopEditingInput();
             return;
         }
-        onBack();
-    }, [editingField, stopEditingInput, onBack]);
+        voltar();
+    }, [editingField, stopEditingInput, voltar]);
 
     useTVNavigation({
         onNavigate: (direction) => {
@@ -290,6 +307,9 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
                     </div>
                 </div>
 
+                {/* Formulário e dicas na coluna da direita: em 130% a tela já não
+                    cabia na altura com logo e formulário empilhados */}
+                <div className="login-main">
                 <form onSubmit={(e) => { e.preventDefault(); blurAllInputs(); }} className="login-form">
                     {error && (
                         <div className="login-error">
@@ -420,9 +440,8 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
 
                         <button
                             type="button"
-                            onClick={onBack}
+                            onClick={voltar}
                             className={`login-btn login-btn-secondary ${focusedField === 6 ? 'focused' : ''}`}
-                            disabled={loading}
                             tabIndex={-1}
                         >
                             <FaArrowLeft size={18} />
@@ -458,6 +477,7 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
                     <span>{t('login_hint_select')}</span>
                     <span>•</span>
                     <span>{t('login_hint_back')}</span>
+                </div>
                 </div>
             </div>
         </div>
