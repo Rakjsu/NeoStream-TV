@@ -6,6 +6,92 @@ Created by **Rakjsu**.
 
 ## Unreleased
 
+Everything below entered after the August entries further down, up to PR #120. The version number is
+unchanged: cutting the release is the owner's call.
+
+### Added
+
+- Series now have the A-Z letter bar and CH+/CH- page jumps that Movies already had: reaching the
+  letter M no longer takes hundreds of D-pad presses.
+- Movies and Series paint yesterday's catalog instantly on open and refresh it in the background,
+  instead of a "loading" screen on every visit. The cache has its own share of the storage quota.
+- Forgotten parental PIN: the IPTV account password now removes it, so Settings are never locked for
+  good. The rescue is tied to the account that owns the PIN.
+- The profile PIN is shown as dots and asked twice; kids profiles; emoji avatars.
+- Reminders can be seen and cancelled from a list, from the Live TV screen.
+- The channel list inside the player jumps a page with CH+/CH- and digits take the focus to that
+  channel number. The program guide pages with CH+/CH- too.
+- Movies and episodes reconnect by themselves when the provider drops mid-playback, as live channels
+  already did.
+- A key to clear the search on the catalog grids, and the global search no longer lists wrong
+  look-alikes for terms with a hyphen.
+- Aspect ratio and quality chosen in the player are remembered across episodes, reopened movies and
+  catch-up programs.
+- A fallback playlist at boot, Back cancels a login in progress, and the setup wizard's TMDB step
+  actually saves what you choose.
+- The remote-control guide lists the colored keys of seven screens, and the red key in the player.
+- The "Today's games" list in the program guide is now complete.
+
+### Changed
+
+- Build targets real Chromium 69 now, the produced JavaScript is checked, a missing signing
+  certificate is reported, and one command packages the widget. The Tizen bundle no longer lives in
+  git.
+- Home no longer re-renders every minute for the clock, and the Top 10 and global search stopped
+  normalizing the whole catalog on every key.
+- Poster grids no longer download every cover at once (`loading="lazy"` does not exist on the TV);
+  Movies, Series and Live TV keep a fixed number of cards mounted however long the D-pad is held.
+- Text of 12-13 px on Home, My List and the detail modal grew to something readable at three metres.
+- Live TV grid has six columns, labeled toolbar buttons, a visible open category and a stable focus;
+  Movies and Series grids keep the focus ring whole.
+- The sidebar menu shows names again and Series has its own icon.
+- Network layer: odd provider responses, slow catalogs, passwords containing `#` or `?` and TMDB
+  requests without a deadline are all handled.
+- Dev tooling: `npm audit fix` cleared the 23 known findings, and `README` and the Tizen checklist
+  now list the real gates.
+- Dead code removed: unused service functions, two unused settings fields and the three leftover
+  Vite template SVGs. `index.html` is in Portuguese (`pt-BR`), titled "NeoStream TV", with its own icon.
+
+### Fixed
+
+- Back and the arrow keys: Backspace inside a text field erases a letter instead of acting as Back;
+  seven overlays that said "Close" now close with the left arrow; closing the category menu no longer
+  leaves the remote dead for 300 ms; Back on Login no longer reloads the whole app; the Login globe
+  no longer throws you out and wipes the form.
+- With a reminder on screen, stop, play/pause and CH+/CH- no longer act on the player underneath.
+- Holding CH+/CH- no longer changes channel on every key repeat; the channel name banner no longer
+  expires before it shows; the sleep timer releases the TV's screensaver; the screensaver no longer
+  starts in the middle of a movie.
+- The live badge and "back to live" button are back in the player's controls; the seek handle and
+  the jump keys work with the remote, not only a mouse.
+- Profiles: editing or deleting someone else's profile asks for their PIN, the profile PIN has an
+  attempt limit, Save explains why it did nothing, and the arrows know a row has five profiles.
+  The Name field's OK no longer reopens the TV keyboard in a loop.
+- AMOLED and High contrast now cover every screen (language, welcome, login, wizard, profiles), and
+  the anti burn-in dimming reaches them too. "Reduce animations" really zeroes the delay.
+- Settings: unticking Live TV or Movies and Series at login no longer loses the menu section for good.
+- Wrong accounts, wrong data: the guide of a new account no longer shows the previous account's
+  programs; PIN, profiles and playlists save through the quota-aware storage, so "saved" is true;
+  "Clear all" inside a named list no longer wipes the default list.
+- Live TV: failover with variant grouping off, Restart and the catch-up queue with the EPG time
+  offset on, the last channel's detail opening by itself and eating the first Back.
+- Series: the detail opened at S1 E1 even when the provider has no season 1; Play with no episode or
+  no network did nothing; Movies and Series skeletons no longer look like Live TV pills.
+- Detail modal: the synopsis stopped at four lines with no way to read the rest; the trailer button
+  now has its label.
+- Program guide: a network failure showed "No programming", reminders queue up and say "already
+  started", the agenda shows the day, and Replay is only offered inside the provider's archive window.
+- The A-Z bar no longer covers the sixth column of Movies and Series, even with larger text.
+- Home: Continuing to watch has a cap and a key to remove a card, and focus follows the row when you
+  return from the player.
+- My List: watch and remove on a card work with the remote, not only with a mouse.
+- An empty Live TV grid blamed the search even when another filter was the cause.
+
+### Tests
+
+- The suite grew from 226 to more than 1,200 tests, with fixes covered by tests that fail without
+  them. ESLint now rejects `loading="lazy"`, which the TV ignores.
+
 ### Added
 
 - Genre filter on the movie and series catalogs, derived from the provider's own category names.
@@ -104,9 +190,3 @@ Created by **Rakjsu**.
 - Added a TMDB API key tutorial explaining that each user must provide their own key.
 - Documented the current Tizen package identity and install/run commands.
 - Added current maintenance notes for build, lint, and Tizen packaging state.
-
-### Known Follow-ups
-
-- Complete Live TV playback from the channel preview action.
-- Clean or ignore generated Tizen workspace metadata and install/debug logs.
-- Improve remote-control navigation consistency across screens.
