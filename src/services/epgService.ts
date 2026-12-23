@@ -73,7 +73,12 @@ const DAY_TTL_MS = 10 * 60 * 1000;
 const dayCache = new Map<number, { at: number; programs: EpgProgram[] }>();
 // Dedupe de requisições em voo: ficha + player pedem o MESMO canal no mesmo
 // ciclo (playChannel seta os dois estados juntos) — sem isso são 2 fetches.
-const inflight = new Map<number, Promise<ChannelEpg>>();
+// A chave leva o `limit`, como o cache: sem ele o painel de jogos (12) herdava
+// a resposta curta da ficha (6) que ainda estava no ar e a gravava no cache.
+const inflight = new Map<string, Promise<ChannelEpg>>();
+// Idem pra agenda do dia: o guia pede o mesmo canal de novo a cada rodada da
+// faixa, e o pedido anterior ainda está no ar (só o que JÁ chegou ia pro cache).
+const dayInflight = new Map<number, Promise<EpgProgram[]>>();
 // Sobe a cada clearCache. Resposta que saiu pra rede numa geração e voltou
 // noutra (troca de conta no meio) é da conta ANTERIOR: devolve a quem pediu,
 // mas não grava — senão o cache recém-limpo nascia com o EPG do provedor velho.
@@ -140,7 +145,8 @@ export const epgService = {
             return classify(cached.data.programs);
         }
 
-        const pending = inflight.get(streamId);
+        const chave = `${streamId}|${limit}`;
+        const pending = inflight.get(chave);
         if (pending) return pending;
 
         const minhaGeracao = geracao;
@@ -166,11 +172,11 @@ export const epgService = {
             } finally {
                 // Depois de um clearCache o slot pode ser de um pedido da
                 // conta nova pro mesmo id: esse não é nosso pra apagar.
-                if (minhaGeracao === geracao) inflight.delete(streamId);
+                if (minhaGeracao === geracao) inflight.delete(chave);
             }
         })();
 
-        inflight.set(streamId, request);
+        inflight.set(chave, request);
         return request;
     },
 
@@ -182,16 +188,27 @@ export const epgService = {
     async getDayEpg(streamId: number): Promise<EpgProgram[]> {
         const cached = dayCache.get(streamId);
         if (cached && Date.now() - cached.at < DAY_TTL_MS) return cached.programs;
+        const pending = dayInflight.get(streamId);
+        if (pending) return pending;
         const minhaGeracao = geracao;
-        const data = (await api.getSimpleDataTable(streamId)) as ShortEpgResponse;
-        const programs = parseListings(data);
-        if (minhaGeracao !== geracao) return programs;
-        if (dayCache.size >= 20) {
-            const oldest = [...dayCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
-            if (oldest) dayCache.delete(oldest[0]);
-        }
-        dayCache.set(streamId, { at: Date.now(), programs });
-        return programs;
+        const request = (async (): Promise<EpgProgram[]> => {
+            try {
+                const data = (await api.getSimpleDataTable(streamId)) as ShortEpgResponse;
+                const programs = parseListings(data);
+                if (minhaGeracao !== geracao) return programs;
+                if (dayCache.size >= 20) {
+                    const oldest = [...dayCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+                    if (oldest) dayCache.delete(oldest[0]);
+                }
+                dayCache.set(streamId, { at: Date.now(), programs });
+                return programs;
+            } finally {
+                // Depois de um clearCache o slot pode ser da conta nova
+                if (minhaGeracao === geracao) dayInflight.delete(streamId);
+            }
+        })();
+        dayInflight.set(streamId, request);
+        return request;
     },
 
     /** Percentual decorrido do programa atual (0-100) ou null. */
@@ -209,6 +226,7 @@ export const epgService = {
         dayCache.clear();
         // Em voo também: o dedupe entregaria à conta nova a promessa da velha.
         inflight.clear();
+        dayInflight.clear();
     },
 };
 

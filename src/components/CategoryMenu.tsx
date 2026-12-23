@@ -28,6 +28,9 @@ interface CategoryMenuProps {
     onToggleHideCategory?: (categoryId: string) => void;
 }
 
+/** Linhas que o CH+/CH− pula no painel: cabem ~10 na tela. */
+const LINHAS_POR_PAGINA = 10;
+
 export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
     function CategoryMenu({
         categories,
@@ -127,6 +130,16 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
         // o fechamento na hora e é consumida aqui — não vaza pra grade com o
         // painel ainda na tela, nem seleciona outra categoria.
         useTVNavigation({
+            // CH± andam uma tela da lista (~10 linhas), como nas grades (item 37)
+            onPage: (direction) => {
+                if (isClosing) {
+                    finishClose();
+                    return;
+                }
+                setFocusedIndex(prev => direction === 'up'
+                    ? Math.max(0, prev - LINHAS_POR_PAGINA)
+                    : Math.min(allEntries.length - 1, prev + LINHAS_POR_PAGINA));
+            },
             onNavigate: (direction) => {
                 if (isClosing) {
                     finishClose();
@@ -172,30 +185,6 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
             const focused = listRef.current?.querySelector('.category-item.tv-focused');
             focused?.scrollIntoView({ block: 'nearest' });
         }, [focusedIndex, isOpen]);
-
-        const getCategoryIcon = (name: string): string => {
-            const lower = name.toLowerCase();
-            if (lower.includes('ação') || lower.includes('action')) return 'Ação';
-            if (lower.includes('aventura') || lower.includes('adventure')) return 'Aventura';
-            if (lower.includes('drama')) return 'Drama';
-            if (lower.includes('romance')) return 'Romance';
-            if (lower.includes('comédia') || lower.includes('comedy')) return 'Comédia';
-            if (lower.includes('terror') || lower.includes('horror')) return 'Terror';
-            if (lower.includes('suspense') || lower.includes('thriller')) return 'Suspense';
-            if (lower.includes('ficção') || lower.includes('sci-fi')) return 'Sci-Fi';
-            if (lower.includes('fantasia') || lower.includes('fantasy')) return 'Fantasia';
-            if (lower.includes('animação') || lower.includes('animation')) return 'Animação';
-            if (lower.includes('anime')) return 'Anime';
-            if (lower.includes('infantil') || lower.includes('kids')) return 'Kids';
-            if (lower.includes('documentário') || lower.includes('documentary')) return 'Doc';
-            if (lower.includes('crime') || lower.includes('policial')) return 'Crime';
-            if (lower.includes('guerra') || lower.includes('war')) return 'Guerra';
-            if (lower.includes('esporte') || lower.includes('sport')) return 'Esporte';
-            if (lower.includes('música') || lower.includes('music')) return 'Música';
-            if (lower.includes('favorito')) return '⭐';
-            if (type === 'live') return 'TV';
-            return type === 'vod' ? 'Filme' : 'Série';
-        };
 
         const getTypeLabel = () => {
             if (type === 'live') return 'Todos os Canais';
@@ -251,9 +240,6 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                                         className={`category-item ${selectedCategory === cat.category_id ? 'selected' : ''} ${focusedIndex === index ? 'tv-focused' : ''} ${hiddenCategoryIds?.has(cat.category_id) ? 'category-hidden' : ''}`}
                                         onClick={() => handleSelectCategory(cat.category_id)}
                                     >
-                                        <div className="category-icon">
-                                            {isAll ? 'TV' : getCategoryIcon(cat.category_name)}
-                                        </div>
                                         <span className="category-name">
                                             {isAll ? getTypeLabel() : cat.category_name}
                                         </span>

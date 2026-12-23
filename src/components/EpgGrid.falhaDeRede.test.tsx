@@ -281,8 +281,11 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         [4, 5, 6, 7].forEach(n => { falham.delete(n); penduram.add(n); });
         for (let i = 0; i < 9; i++) tecla('ArrowDown', 40);
         // Linha 10 focada: a faixa vai de 7 a 13 (+ margem)
-        await waitFor(() => expect(textoDa(10)).toContain('Programa 10'));
-        for (const n of [11, 12, 13]) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+        // A faixa só busca depois de a seta parar e as respostas vêm em turnos
+        // (3 vagas pro guia inteiro): espera a CONDIÇÃO, não o primeiro canal
+        await waitFor(() => {
+            for (const n of [10, 11, 12, 13]) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+        });
     });
 
     it('provedor fora: descer a lista não repete os pedidos dos canais que já falharam', async () => {
@@ -349,8 +352,11 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         [4, 5, 6, 7].forEach(n => { falham.delete(n); penduram.add(n); });
         for (let i = 0; i < 9; i++) tecla('ArrowDown', 40);
 
-        await waitFor(() => expect(textoDa(10)).toContain('Programa 10'));
-        for (const n of [11, 12, 13]) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+        // A faixa só busca depois de a seta parar e as respostas vêm em turnos
+        // (3 vagas pro guia inteiro): espera a CONDIÇÃO, não o primeiro canal
+        await waitFor(() => {
+            for (const n of [10, 11, 12, 13]) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+        });
         // E os que falharam FORAM pedidos de novo (a rede pode ter voltado)
         expect(pedidos().filter(id => id === 4).length).toBeGreaterThanOrEqual(2);
     });
@@ -386,10 +392,9 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         expect(onPlay).toHaveBeenCalledTimes(1);
     });
 
-    it('a falha ATRASADA de uma rodada cancelada não marca como falho o canal que já respondeu', async () => {
+    it('a rodada nova pega carona no pedido em voo da rodada cancelada: um pedido só, e a falha dele vale pra linha', async () => {
         prender.add(1); // o 1º pedido do Canal 1 fica pendurado
         falham.add(2);
-        const entregas = espiarGetDayEpg();
         montar(canais(20));
         await waitFor(() => {
             for (let n = 3; n <= 7; n++) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
@@ -397,28 +402,21 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         });
 
         // Desce pro Canal 2 e tenta de novo: a rodada antiga (com o Canal 1 em
-        // voo) é cancelada e a nova pede o Canal 1 outra vez
+        // voo) é cancelada e a nova precisa do Canal 1 outra vez
         tecla('ArrowDown', 40);
         falham.delete(2);
-        vazios.add(1);
         ok();
-        await waitFor(() => {
-            expect(textoDa(2)).toContain('Programa 2');
-            expect(textoDa(1)).toContain('Sem programação');
-        });
-        expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+        await waitFor(() => expect(textoDa(2)).toContain('Programa 2'));
+        // Não saiu um segundo pedido ao provedor pelo mesmo canal
+        expect(pedidos().filter(id => id === 1)).toHaveLength(1);
+        expect(textoDa(1)).toContain('Carregando…');
 
-        // Só agora o 1º pedido do Canal 1 estoura. A grade já tratou quando a
-        // promessa dele assenta (quem aguardava primeiro é o trabalhador)
-        const antiga = entregas.find(e => e.id === 1);
+        // O pedido único estoura: a linha diz que falhou (e não "Sem programação")
         const soltar = soltarComErro.get(1);
-        if (!antiga || !soltar) throw new Error('o 1º pedido do Canal 1 não ficou pendurado');
-        await act(async () => {
-            soltar();
-            await antiga.promessa.catch(() => { /* esperado */ });
-        });
-        expect(textoDa(1)).toContain('Sem programação');
-        expect(textoDa(1)).not.toContain('Falhou');
+        if (!soltar) throw new Error('o pedido do Canal 1 não ficou pendurado');
+        act(() => soltar());
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+        expect(textoDa(1)).not.toContain('Sem programação');
     });
 });
 

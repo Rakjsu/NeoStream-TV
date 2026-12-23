@@ -282,8 +282,10 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
  * páginas e a sidebar se desligam sozinhas. Sem isso o mesmo OK pausava o
  * vídeo por baixo e ainda trocava o "último canal" do usuário.
  */
-function ReminderToast({ reminder, onWatch, onDismiss }: {
+function ReminderToast({ reminder, jaComecou, onWatch, onDismiss }: {
   reminder: Reminder;
+  /** O aviso chegou depois da hora (TV em espera): "começa já" seria mentira */
+  jaComecou: boolean;
   onWatch: () => void;
   onDismiss: () => void;
 }) {
@@ -291,7 +293,7 @@ function ReminderToast({ reminder, onWatch, onDismiss }: {
   return (
     <div className="reminder-toast">
       <span className="reminder-toast-text">
-        🔔 {reminder.programTitle} começa já em {reminder.channelName}
+        🔔 {reminder.programTitle} {jaComecou ? 'já começou' : 'começa já'} em {reminder.channelName}
       </span>
       <button className="app-offline-retry tv-focused" onClick={onWatch}>
         ▶ Assistir agora
@@ -330,7 +332,7 @@ function App() {
   const [addingPlaylist, setAddingPlaylist] = useState(false);
   // Lembretes vivem no App: disparam em QUALQUER página (na LiveTV só,
   // o aviso morria ao sair da página e o timer era recriado a cada volta)
-  const [activeReminder, setActiveReminder] = useState<Reminder | null>(null);
+  const [activeReminder, setActiveReminder] = useState<{ reminder: Reminder; jaComecou: boolean } | null>(null);
   // Assistente de primeira configuração (item 60): só depois do primeiro login
   const [showWizard, setShowWizard] = useState(false);
   // Remontar a LiveTV à força: é assim que o "Assistir agora" de um lembrete
@@ -367,13 +369,38 @@ function App() {
     focusZoneRef.current = focusZone;
   }, [focusZone]);
 
+  // Dois lembretes próximos: o segundo espera na fila até o primeiro fechar.
+  // `abertoRef` espelha o aviso na tela de forma síncrona (o state só chega no
+  // próximo render, e dois disparos seguidos veriam "nada aberto").
+  const filaAvisos = useRef<Reminder[]>([]);
+  const abertoRef = useRef(false);
+
+  // O "já começou" é decidido na hora em que o aviso APARECE, não quando o
+  // lembrete disparou: o segundo da fila pode subir 45s depois do disparo
+  const avisoDe = (reminder: Reminder) => ({ reminder, jaComecou: reminder.startMs <= Date.now() });
+
   const showReminderToast = useCallback((reminder: Reminder) => {
+    if (abertoRef.current) {
+      filaAvisos.current.push(reminder);
+      return;
+    }
+    // Só o primeiro guarda a zona: o segundo guardaria 'overlay' (a do aviso
+    // anterior) e Voltar devolvia o app a uma zona sem dono
+    abertoRef.current = true;
     zoneBeforeReminder.current = focusZoneRef.current;
-    setActiveReminder(reminder);
+    setActiveReminder(avisoDe(reminder));
     setFocusZone('overlay');
   }, []);
 
-  const hideReminderToast = useCallback(() => {
+  /** Fecha o aviso atual; há outro na fila, ele assume sem soltar a zona. */
+  const hideReminderToast = useCallback((limparFila = false) => {
+    if (limparFila) filaAvisos.current = [];
+    const proximo = filaAvisos.current.shift();
+    if (proximo) {
+      setActiveReminder(avisoDe(proximo));
+      return;
+    }
+    abertoRef.current = false;
     setActiveReminder(null);
     // Só devolve a zona se ela ainda for a NOSSA: quem dispensou o aviso
     // abrindo outra coisa já escolheu a zona dele
@@ -412,7 +439,16 @@ function App() {
     // simplesmente nunca via o aviso, e ele não era reagendado.
     const cancelar = reminderService.subscribe(reminder => showReminderToast(reminder));
     reminderService.init();
-    return cancelar;
+    // TV em espera pausa o JavaScript: ao voltar, reagenda pela hora de verdade
+    // (true: o lembrete que venceu durante a espera avisa "já começou")
+    const aoVoltar = () => {
+      if (document.visibilityState === 'visible') reminderService.reset(true);
+    };
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => {
+      cancelar();
+      document.removeEventListener('visibilitychange', aoVoltar);
+    };
   }, [showReminderToast]);
 
   // O aviso some sozinho depois de 45s
@@ -446,7 +482,13 @@ function App() {
 
   const closeProfileManager = useCallback(() => {
     setShowProfileManager(false);
-    // Volta pra sidebar (não pro conteúdo): é de lá que o modal foi aberto
+    // Volta pra sidebar (não pro conteúdo): é de lá que o modal foi aberto.
+    // Aviso de lembrete no ar (o da troca de perfil, por exemplo) segue dono
+    // das teclas: o Voltar dele é que devolve a sidebar
+    if (abertoRef.current) {
+      zoneBeforeReminder.current = 'sidebar';
+      return;
+    }
     setFocusZone('sidebar');
   }, []);
 
@@ -664,12 +706,18 @@ function App() {
         {/* Aviso de lembrete — acima de tudo, com D-pad próprio */}
         {activeReminder && (
           <ReminderToast
-            reminder={activeReminder}
+            reminder={activeReminder.reminder}
+            jaComecou={activeReminder.jaComecou}
             onWatch={() => {
               // A LiveTV consome a flag no mount e já abre tocando o canal
               sessionStorage.setItem('neostream_autoplay_last', '1');
-              storage.setLastChannel(activeReminder.streamId);
-              setActiveReminder(null);
+              storage.setLastChannel(activeReminder.reminder.streamId);
+              // Quem estava na fila ainda não foi visto (já saiu da lista
+              // guardada ao disparar): assume o lugar, por cima do player
+              const proximo = filaAvisos.current.shift();
+              abertoRef.current = !!proximo;
+              zoneBeforeReminder.current = 'content';
+              setActiveReminder(proximo ? avisoDe(proximo) : null);
               // Já estando na LiveTV, trocar de página não remontaria nada:
               // a key força o mount e o caminho de consumo da flag roda
               if (currentPage === 'live') setLiveTick(tick => tick + 1);
@@ -680,9 +728,9 @@ function App() {
               setShowGlobalSearch(false);
               setPedindoPinSair(false);
               setResgatandoSair(false);
-              setFocusZone('content');
+              setFocusZone(proximo ? 'overlay' : 'content');
             }}
-            onDismiss={hideReminderToast}
+            onDismiss={() => hideReminderToast()}
           />
         )}
 
@@ -729,6 +777,11 @@ function App() {
           <GlobalSearch
             onClose={() => {
               setShowGlobalSearch(false);
+              // Aviso de lembrete no ar segue dono das teclas (como no gerenciador de perfis)
+              if (abertoRef.current) {
+                zoneBeforeReminder.current = 'content';
+                return;
+              }
               setFocusZone('content');
             }}
           />
@@ -741,8 +794,11 @@ function App() {
               // Timers e toast de lembrete são estado EM MEMÓRIA amarrado à
               // chave do perfil anterior: sem re-armar, o aviso de um perfil
               // aparece dentro do outro
+              // Fila e aviso do perfil anterior saem ANTES do reset: o reset
+              // pode disparar o aviso do perfil novo, que não pode ser apagado
+              filaAvisos.current = [];
+              if (abertoRef.current) hideReminderToast();
               reminderService.reset();
-              hideReminderToast();
               setProfileTick(t => t + 1);
             }}
           />

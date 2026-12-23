@@ -283,8 +283,8 @@ describe('TV ao vivo: ⏰ Meus lembretes', () => {
         await abrirLembretesPeloControle();
         expect(titulos()).toEqual(['Daqui a pouco']);
 
-        // Relógio controlado a partir daqui: reset() re-agenda com o setTimeout falso
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        // Relógio controlado a partir daqui: reset() re-agenda com o setTimeout falso (e o Date anda junto: o disparo confere a hora)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
         reminderService.reset();
         act(() => { vi.advanceTimersByTime(90 * MIN); });
 
