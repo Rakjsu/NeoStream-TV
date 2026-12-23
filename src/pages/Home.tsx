@@ -7,7 +7,7 @@ import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
 import { progressService, type MovieProgress, type SeriesProgress } from '../services/progressService';
 import { storage } from '../services/storage';
-import { categoryAffinity, scoreRecommendations, spinRoulette, newEpisodes, normalizeSearch, searchNameOf } from '../services/catalogExtras';
+import { addedEpoch, categoryAffinity, scoreRecommendations, spinRoulette, newEpisodes, normalizeSearch, searchNameOf } from '../services/catalogExtras';
 import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
@@ -143,8 +143,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 // calculada uma vez por item — o que estava aqui copiava e
                 // ordenava o catálogo inteiro, e a das séries ainda construía
                 // um `Date` DENTRO do comparador (dois por comparação).
-                const sortedMovies = maioresPor(movies, m => parseInt(m.added || '0'), 15);
-                const sortedSeries = maioresPor(series, sr => new Date(sr.last_modified || 0).getTime(), 15);
+                const sortedMovies = maioresPor(movies, addedEpoch, 15);
+                const sortedSeries = maioresPor(series, addedEpoch, 15);
 
                 setRecentMovies(sortedMovies);
                 setRecentSeries(sortedSeries);

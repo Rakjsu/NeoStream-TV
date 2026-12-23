@@ -25,9 +25,9 @@ describe('maioresPor', () => {
         expect(maioresPor([item('a', 1)], i => i.peso, -3)).toEqual([]);
     });
 
-    // A chave real da fileira de séries é `new Date(last_modified).getTime()`,
-    // e provedor devolve data que não parseia com alguma frequência. Antes,
-    // comparação com NaN sendo sempre falsa, o item parava onde desse.
+    // A chave das fileiras é o addedEpoch (epoch em texto ou data ISO, ambos
+    // válidos); o NaN aqui é defesa, não o caso comum. Antes, comparação com
+    // NaN sendo sempre falsa, o item parava onde desse.
     it('chave não-finita vai para o fim, de forma determinística', () => {
         // Vale para NaN e para os infinitos: nenhum dos dois é peso de verdade
         // aqui (a chave real é uma data ou um epoch), e empatados entre si

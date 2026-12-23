@@ -63,7 +63,7 @@ function parseEpoch(raw: string): number {
 }
 
 /** Epoch (segundos) do item — `added` dos filmes e `last_modified` das séries. */
-function addedEpoch(item: SortableItem): number {
+export function addedEpoch(item: SortableItem): number {
     return parseEpoch(item.added || item.last_modified || '0');
 }
 
