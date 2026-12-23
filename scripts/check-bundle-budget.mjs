@@ -29,7 +29,7 @@ const alvo = join(root, process.argv[2] || join('dist-tizen', 'assets'));
 // Os tetos são esses valores com ~5% de folga — apertado de propósito.
 const ORCAMENTO = {
     /** Soma de todo JS. */
-    jsTotal: 1157,
+    jsTotal: 1161,
     /**
      * O maior arquivo isolado — é ele que trava a thread principal no parse.
      *
@@ -45,8 +45,13 @@ const ORCAMENTO = {
      * re-run da leva: barra A-Z e CH± em Séries (T023, ~1,3 KB) e a sinopse
      * inteira da ficha (T115, ~0,9 KB). Medido com os dois juntos: index.js
      * 1062195 bytes (1037,3 KB). Os dois PRs levam este mesmo trecho.
+     *
+     * 1038 → 1042 (e jsTotal 1157 → 1161) na frente de contas: outras playlists
+     * na tela sem conexão com o motivo real da falha (item 15, ~2 KB), Voltar
+     * que cancela o login (item 61) e as teclas Concluído/Cancelar do teclado
+     * da TV (item 65). Medido: index.js ~1040 KB, JS total ~1158 KB.
      */
-    maiorJs: 1038,
+    maiorJs: 1042,
     /** Todo o CSS. */
     cssTotal: 160,
 };
