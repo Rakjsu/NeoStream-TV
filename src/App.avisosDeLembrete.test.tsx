@@ -125,6 +125,33 @@ describe('dois lembretes seguidos', () => {
         expect(zona()).not.toBe('overlay');
     });
 
+    it('OK em "Assistir agora" no primeiro não joga o segundo fora: ele aparece por cima do player', async () => {
+        await montar();
+        marcar('Jogo A', 1, 30_000);
+        marcar('Jogo B', 2, 40_000);
+        expect(aviso()).toContain('Jogo A');
+
+        tecla('Enter', 13);
+        expect(aviso()).toContain('Jogo B');
+
+        voltar();
+        expect(aviso()).toBeNull();
+    });
+
+    it('o segundo da fila diz "já começou" se já está no ar quando o aviso dele aparece', async () => {
+        await montar();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        agora = Date.now();
+        vi.spyOn(Date, 'now').mockImplementation(() => agora);
+        marcar('Jogo A', 1, 30_000);
+        marcar('Jogo B', 2, 30_000);
+        expect(aviso()).toContain('Jogo A começa já');
+
+        agora += 46_000;
+        act(() => { vi.advanceTimersByTime(46_000); });
+        expect(aviso()).toContain('Jogo B já começou em Canal 2');
+    });
+
     it('trocar de perfil esvazia a fila: o aviso do perfil antigo não aparece no novo', async () => {
         await montar();
         marcar('Jogo A', 1, 30_000);
@@ -139,7 +166,50 @@ describe('dois lembretes seguidos', () => {
     });
 });
 
+describe('lembrete do perfil novo no último minuto', () => {
+    it('trocar de perfil não apaga o aviso do perfil de destino e o menu não ouve a mesma tecla', async () => {
+        await montar();
+        act(() => { screen.getByTestId('abrir-perfis').click(); });
+        // Quem chega no perfil novo já tem um lembrete a 30 s
+        const antes = reminderService.reset;
+        vi.spyOn(reminderService, 'reset').mockImplementation(function (this: unknown, ...args: Parameters<typeof antes>) {
+            act(() => {
+                reminderService.toggle({ streamId: 9, channelName: 'Canal 9', programTitle: 'Jogo do perfil novo', startMs: Date.now() + 30_000 });
+            });
+            return antes.apply(this, args);
+        });
+        act(() => { screen.getByTestId('trocar-perfil').click(); });
+        act(() => { screen.getByTestId('fechar-perfis').click(); });
+
+        expect(aviso()).toContain('Jogo do perfil novo');
+        expect(zona()).toBe('overlay');
+        voltar();
+        expect(aviso()).toBeNull();
+        expect(zona()).toBe('sidebar');
+    });
+});
+
 describe('aviso que chega depois da hora', () => {
+    it('TV volta da espera (visibilitychange antes do timer), 2 min depois do começo: avisa "já começou"', async () => {
+        await montar();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        agora = Date.now();
+        const inicio = agora + 2 * HORA;
+        vi.spyOn(Date, 'now').mockImplementation(() => agora);
+        marcar('Jogo das 23h', 1, 2 * HORA);
+
+        agora = inicio + 2 * MIN;
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+
+        expect(aviso()).toContain('Jogo das 23h já começou em Canal 1');
+        expect(reminderService.list()).toHaveLength(0);
+        // E o timer antigo não avisa de novo depois
+        act(() => { vi.advanceTimersByTime(50_000); });
+        expect(aviso()).toBeNull();
+        act(() => { vi.advanceTimersByTime(3 * HORA); });
+        expect(aviso()).toBeNull();
+    });
+
     it('TV acordou 2 min depois do começo: diz "já começou", não "começa já"', async () => {
         await montar();
         // Só agora o relógio é do teste (o waitFor do boot precisa dos timers de verdade)

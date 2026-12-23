@@ -62,7 +62,7 @@ function fire(reminder: Reminder): void {
     }
 }
 
-function schedule(reminder: Reminder): void {
+function schedule(reminder: Reminder, avisarSeComecou = false): void {
     clearTimer(reminder.id);
     const delay = reminder.startMs - LEAD_MS - Date.now();
     // setTimeout com delay > ~24.8 dias estoura o int32 e dispara na hora;
@@ -72,7 +72,11 @@ function schedule(reminder: Reminder): void {
         // Já passou da hora do aviso mas o programa ainda não começou. Sai da
         // lista ao avisar, como o disparo do timer: o reset() ao voltar da
         // espera reagendaria tudo e avisaria de novo a cada volta
-        if (reminder.startMs > Date.now()) {
+        // Voltando da espera, o que tinha timer armado e já começou há pouco
+        // também avisa (o App diz "já começou"); sem isto o reset() matava o
+        // timer vencido e o aviso sumia em silêncio
+        const agora = Date.now();
+        if (reminder.startMs > agora || (avisarSeComecou && reminder.startMs >= agora - KEEP_AFTER_MS)) {
             reminderService.remove(reminder.id);
             fire(reminder);
         }
@@ -170,17 +174,20 @@ export const reminderService = {
      * perfil que acabou de entrar. Sem isto o aviso de um perfil disparava
      * dentro de outro — e os lembretes do novo perfil nunca eram agendados.
      */
-    reset(): void {
+    reset(avisarAtrasados = false): void {
+        // Só quem tinha timer armado: o lembrete que já estava "no ar" ao ligar
+        // a TV não tem timer e não pode reavisar a cada volta
+        const armados = avisarAtrasados ? new Set(timers.keys()) : undefined;
         for (const timer of timers.values()) clearTimeout(timer);
         timers.clear();
-        reminderService.init();
+        reminderService.init(armados);
     },
 
-    init(): void {
+    init(armados?: Set<string>): void {
         const now = Date.now();
         const alive = read().filter(r => r.startMs > now - KEEP_AFTER_MS);
         write(alive);
-        for (const reminder of alive) schedule(reminder);
+        for (const reminder of alive) schedule(reminder, armados?.has(reminder.id));
     },
 
     subscribe(listener: Listener): () => void {
