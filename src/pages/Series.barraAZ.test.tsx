@@ -17,6 +17,8 @@ import type { Series as SeriesType, Category } from '../types';
 import { Series } from './Series';
 
 const LARGURA_DA_TELA = 1920;
+/** O menu lateral: a margem vem do .app-content (App.css), não da página (item 72). */
+const LARGURA_DO_MENU = 80;
 
 function serie(id: number, nome: string): SeriesType {
     return {
@@ -83,7 +85,6 @@ function faixaDaBarra(): number {
 
 /** Da borda direita da TELA até a do card FOCADO da última coluna, já com o scale do foco. */
 function folgaDoCardFocado(): number {
-    const pagina = document.querySelector('.series-page')!;
     const conteudo = rolagem();
     const grade = document.querySelector('.series-grid')!;
     const focado = document.querySelector('.series-card.tv-focused');
@@ -97,7 +98,7 @@ function folgaDoCardFocado(): number {
     const n = Number(colunas[1]);
     const gap = px(grade, 'gap');
     const reservaDireita = px(conteudo, 'padding-right');
-    const larguraUtil = LARGURA_DA_TELA - px(pagina, 'margin-left')
+    const larguraUtil = LARGURA_DA_TELA - LARGURA_DO_MENU
         - px(conteudo, 'padding-left') - reservaDireita;
     const larguraDoCard = (larguraUtil - gap * (n - 1)) / n;
     const crescimento = larguraDoCard * (Number(escala[1]) - 1) / 2;

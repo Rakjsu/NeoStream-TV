@@ -4,7 +4,16 @@
     position: relative;
     height: calc(100 * var(--ns-vh));
     overflow: hidden;
-    margin-left: 80px;
+    /* Sem margin-left: o 80px do menu lateral já vem do .app-content (App.css).
+       Aqui ele somava de novo e o conteúdo começava em x=160 (item 72).
+       O padding-top é a faixa do cabeçalho flutuante (busca e hambúrguer até
+       ~64px, barra de filtros top 88 + ~38 = ~126px): a grade que rola nasce
+       ABAIXO dela e nenhuma capa passa por trás. O padding-bottom é a faixa
+       das dicas (.series-hints, fixed, ~46px): o nome do card focado não fica
+       atrás da legenda. Mesmo padrão da TV ao vivo. Os filhos absolute não se
+       mexem: o top deles conta da borda do padding box. */
+    padding-top: 140px;
+    padding-bottom: 56px;
 }
 
 /* Background */
@@ -268,9 +277,10 @@
 .series-content {
     position: relative;
     z-index: 5;
-    height: calc(100 * var(--ns-vh));
+    height: 100%;
     overflow-y: auto;
-    padding: 100px 16px 80px;
+    /* 30px de respiro no topo: o card da 1ª fileira cresce 8% no foco */
+    padding: 30px 16px 24px;
     scrollbar-width: thin;
     scrollbar-color: rgba(var(--ns-accent-rgb), 0.4) transparent;
 }
@@ -327,7 +337,8 @@
 }
 
 .series-card.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.5);
+    /* 4px em cor cheia (~4:1): a 3m, 3px a 50% era o único sinal do cursor */
+    box-shadow: 0 0 0 4px rgb(var(--ns-accent-rgb));
     border-radius: 12px;
 }
 
@@ -350,7 +361,8 @@
     transition: all 0.3s ease;
 }
 
-.series-card:hover .series-poster {
+.series-card:hover .series-poster,
+.series-card.tv-focused .series-poster {
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4),
         0 0 40px rgba(var(--ns-accent-rgb), 0.15);
 }
@@ -442,11 +454,25 @@
 }
 
 /* Loading State */
+/* Mesmo bloco de texto da TV ao vivo (.loading-dots/.loading-dot vêm de LiveTV.css) */
+.catalog-loading-text {
+    display: flex;
+    align-items: center;
+    padding: 0 4px 20px;
+    font-size: 20px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.catalog-loading-text .loading-dots {
+    margin-left: 10px;
+}
+
 .series-loading {
     position: relative;
     z-index: 5;
-    height: calc(calc(100 * var(--ns-vh)) - 80px);
-    padding: 100px 16px;
+    height: 100%;
+    padding: 0 16px;
 }
 
 .loading-grid {
@@ -505,7 +531,6 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-left: 80px;
     background: linear-gradient(135deg, #0a0a0f 0%, #0d0d15 100%);
 }
 
@@ -560,7 +585,8 @@
 }
 
 .catalog-toolbar .toolbar-btn {
-    background: rgba(255, 255, 255, 0.08);
+    /* Fundo sólido: branco translúcido sumia sobre capa clara (contraste 1,47) */
+    background: #232338;
     border: 1px solid rgba(255, 255, 255, 0.15);
     color: #fff;
     font-size: 15px;
@@ -577,11 +603,12 @@
 }
 
 .catalog-toolbar .toolbar-btn:hover {
-    background: rgba(255, 255, 255, 0.18);
+    background: #34344f;
 }
 
 .catalog-toolbar .toolbar-btn.active {
-    background: rgba(var(--ns-accent-rgb), 0.35);
+    /* Tinge com o destaque do usuario sem perder o fundo solido */
+    background: linear-gradient(rgba(var(--ns-accent-rgb), 0.35), rgba(var(--ns-accent-rgb), 0.35)), #232338;
     border-color: rgba(var(--ns-accent-rgb), 0.8);
 }
 
