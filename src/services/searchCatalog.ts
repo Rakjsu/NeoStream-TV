@@ -44,7 +44,8 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
     if (inflight) return inflight;
 
     const minhaGeracao = geracao;
-    const minha: Promise<SearchCatalogData> = (async () => {
+    let minha: Promise<SearchCatalogData> | null = null;
+    minha = (async () => {
         try {
             const [channels, movies, series, liveCats, vodCats, seriesCats] = await Promise.all([
                 api.getLiveStreams(),
@@ -77,7 +78,6 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
 }
 
 const SCORE_PALAVRAS = 0.5;
-const SCORE_TYPO = 0.25;
 
 /** Palavras da consulta sem pontuação: 'homem-aranha:' vira ['homem', 'aranha']. */
 function palavrasDaConsulta(query: string): string[] {
