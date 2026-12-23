@@ -157,6 +157,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const [newEpisodesList, setNewEpisodesList] = useState<Series[]>(retrato?.newEpisodesList ?? []);
     // Séries cuja ficha já foi aberta nesta visita: o selo some ao voltar
     const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
+    // Ids de stream da lista de filmes que chegou (null = ainda não chegou):
+    // o Continuar Assistindo confere se a versão salva ainda existe
+    const idsDosFilmesRef = useRef<Set<number> | null>(null);
     const rouletteRef = useRef<{ pool: VODStream[]; affinity: Map<string, number> } | null>(null);
     // Card da fileira "Continuar Assistindo" que foi pro player (T132): na
     // volta a fileira se REORDENA (o recém-assistido vai pra frente) e o foco
@@ -253,6 +256,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 if (cancelado) return;
                 const streams = liveOuNull || [];
                 const movies = (moviesOuNull || []) as VODStream[];
+                if (moviesOuNull) idsDosFilmesRef.current = new Set(movies.map(m => Number(m.stream_id)));
                 const series = (seriesOuNull || []) as Series[];
                 if (falhas.length > 0) {
                     console.error('Failed to fetch data:', falhas.map(f => f.erro));
@@ -450,8 +454,12 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 if (!preservar) {
                     // Na tela, a série aberta nesta visita fica na fileira (só o
                     // selo some): tirá-la mudaria o card sob o foco ao fechar a ficha
+                    // (só a que JÁ estava na fileira: série em dia aberta enquanto a
+                    // lista carregava não ganha fileira nem card sem selo)
+                    const naFileira = new Set(idsRef.current.newepisodes ?? []);
                     const daTela = followedSeries
-                        .filter(s => episodiosVistosRef.current.has(String(s.series_id))
+                        .filter(s => (episodiosVistosRef.current.has(String(s.series_id))
+                            && naFileira.has(`s${s.series_id}`))
                             || newEpisodes.has(String(s.series_id), s.last_modified || '0'))
                         .slice(0, 15);
                     reancorar('newepisodes', daTela.map(idDe));
@@ -613,8 +621,16 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
 
     // Roleta 🎲: filme não visto, ponderado pelas categorias que o usuário curte
     const surpriseMe = () => {
-        const data = rouletteRef.current;
-        if (!data || data.pool.length === 0) return;
+        // A lista de filmes ainda não chegou (a Home já aparece pelo retrato) ou
+        // falhou: sorteia entre os filmes que estão na tela, em vez de um OK mudo
+        const data = rouletteRef.current ?? (() => {
+            const naTela = [...recentMovies, ...recommendations.filter((x): x is VODStream => 'stream_id' in x)];
+            return naTela.length > 0 ? { pool: naTela, affinity: new Map<string, number>() } : null;
+        })();
+        if (!data || data.pool.length === 0) {
+            setAvisoSerie('A lista de filmes ainda não está disponível.');
+            return;
+        }
         // Refiltra na hora do sorteio: o pool do fetch pode conter um filme
         // que o usuário acabou de assistir nesta mesma sessão
         const watched = progressService.getMovieIdsWithProgress();
@@ -667,6 +683,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         return null;
     };
 
+    const versaoQueSumiu = (movieId: string): number | undefined => {
+        const salvo = progressService.getMovie(movieId)?.streamId;
+        const ids = idsDosFilmesRef.current;
+        if (salvo == null || !ids || ids.has(salvo)) return undefined;
+        return Number(movieId);
+    };
+
     const playContinueItem = async (item: ContinueItem) => {
         if (esperandoSerieRef.current) return;
         if (item.kind === 'movie') {
@@ -693,6 +716,15 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 setAvisoSerie(aviso);
                 return;
             }
+            // Assistir o episódio novo por aqui é vê-lo: o selo NOVOS EPS some
+            // (como ao abrir a ficha). Se a lista ainda carrega, o laço da carga
+            // lê episodiosVistosRef e marca quando ela chegar
+            const sid = item.progress.seriesId;
+            episodiosVistosRef.current.add(sid);
+            setEpisodiosVistos(prev => new Set(prev).add(sid));
+            const daLista = newEpisodesList.find(x => String(x.series_id) === sid)
+                ?? recentSeries.find(x => String(x.series_id) === sid);
+            if (daLista) newEpisodes.markSeenAvancando(sid, daLista.last_modified || '0');
             tocadoDaFileiraRef.current = chaveDoContinue(item);
             setSeriesQueue(fila);
         }
@@ -791,22 +823,23 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         enabled: focusZone === 'content' && !detailItem && !playingMovie && !seriesQueue,
     });
 
-    // Auto-scroll to focused section when it changes
-    useEffect(() => {
-        const element = document.getElementById(`home-${focusedSectionId}`);
-        if (element) {
-            element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-    }, [focusedSectionId]);
-
-    // ...e a fileira rola na HORIZONTAL junto com o item focado. Sem isso, do
-    // 10º pôster em diante o destaque saía pela direita e a tela ficava
-    // imóvel — parecia que o app tinha travado.
+    // Rola UMA vez por mudança de foco. Na troca de fileira, o card focado vai
+    // para o meio da tela (o título da fileira e a dica 🔴 ficam à vista); dentro
+    // da mesma fileira só a horizontal acompanha (←/→), sem mexer na vertical.
+    // Dois efeitos (centro suave + 'nearest' instantâneo) se anulavam: o 2º
+    // cancelava a rolagem suave e o card parava colado no topo ou na base.
+    const secaoRoladaRef = useRef<string | null>(null);
     useEffect(() => {
         const secao = document.getElementById(`home-${focusedSectionId}`);
         const fileira = secao?.querySelector('.content-row');
         const card = fileira?.children[focusedItem] as HTMLElement | undefined;
-        card?.scrollIntoView({ block: 'nearest', inline: 'center' });
+        const trocouDeSecao = secaoRoladaRef.current !== focusedSectionId;
+        secaoRoladaRef.current = focusedSectionId;
+        if (trocouDeSecao) {
+            (card ?? secao)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        } else {
+            card?.scrollIntoView({ block: 'nearest', inline: 'center' });
+        }
     }, [focusedSectionId, focusedItem]);
 
     // A carga por partes põe fileiras ACIMA do card focado: o foco segue o card
@@ -1143,6 +1176,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     title={playingMovie.name}
                     poster={playingMovie.poster}
                     container={playingMovie.container}
+                    // O provedor pode ter tirado a versão em que a pessoa parou:
+                    // sem ela na lista, toca o id do grupo em vez de um id morto
+                    streamId={versaoQueSumiu(playingMovie.id)}
                     onClose={() => {
                         setPlayingMovie(null);
                         refreshContinue();

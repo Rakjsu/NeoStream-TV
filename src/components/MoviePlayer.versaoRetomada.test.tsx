@@ -6,11 +6,11 @@
 // O progresso é do GRUPO (movieId); agora grava também qual stream tocou.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { render, cleanup, act } from '@testing-library/react';
 
-let ultimo: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void } | null = null;
+let ultimo: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void; onStreamFailed?: () => void } | null = null;
 vi.mock('./VideoPlayer', () => ({
-    VideoPlayer: (props: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void }) => {
+    VideoPlayer: (props: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void; onStreamFailed?: () => void }) => {
         ultimo = props;
         return <div className="player-de-teste" />;
     },
@@ -83,5 +83,27 @@ describe('MoviePlayer — retoma na versão em que a pessoa parou', () => {
         rerender(<MoviePlayer movieId="10" title="Duna" container="mp4" onClose={() => {}} />);
         expect(progressService.getMovie('10')?.completed).toBe(true);
         expect(ultimo!.src).toBe(antes);
+    });
+
+    // O provedor pode tirar a versão em que a pessoa parou. Minha Lista e
+    // Favoritos não têm o catálogo à mão: a versão salva falha uma vez e a
+    // reprodução cai no id do grupo, em vez de repetir o id morto no "Tentar de novo"
+    it('a versão salva falhou: cai uma vez no id do grupo, com o nome e o container do card', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna HD [LEG]', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna 4K [DUB]" container="mp4" onClose={() => {}} />);
+        expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
+
+        act(() => { ultimo!.onStreamFailed!(); });
+        expect(ultimo!.src).toBe('http://painel/movie/10.mp4');
+        expect(ultimo!.title).toBe('Duna 4K [DUB]');
+        expect(ultimo!.onStreamFailed).toBeUndefined(); // só cai uma vez
+        ultimo!.onTimeUpdate(950, 7200);
+        expect(progressService.getMovie('10')?.streamId).toBeUndefined();
+    });
+
+    it('escolha explícita de versão que falha não é trocada pelo player', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna" container="mp4" streamId={22} onClose={() => {}} />);
+        expect(ultimo!.onStreamFailed).toBeUndefined();
     });
 });

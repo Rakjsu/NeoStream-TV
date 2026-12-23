@@ -277,7 +277,7 @@ describe('TV ao vivo — a grade de canais tem teto de cards montados (T080)', (
         const desmontados = antes.filter(indice => !depois.has(indice));
         expect(desmontados, 'o scroll do próprio D-pad desmontou cards que o ↓ tinha acabado de montar').toEqual([]);
         conferir(fileira * COLUNAS, 'depois do scroll do D-pad');
-    });
+    }, LONGO);
 
     it('rolar com o mouse até o fundo e depois buscar mostra o resultado, não uma grade vazia', async () => {
         await montar();

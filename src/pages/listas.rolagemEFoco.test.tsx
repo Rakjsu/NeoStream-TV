@@ -192,11 +192,33 @@ describe.each(TELAS)('$nome — setas na grade (bordas)', ({ guardar, montar }) 
         apertar(DIREITA, 7); // Titulo 8, último
         tecla(VERMELHO);
         await waitFor(() => expect(cards()).toHaveLength(7));
-        // o anel foi reancorado no Titulo 7, 1º da 2ª fileira: ← sai para o menu.
-        // Pelo índice cru (7) a tecla "andava" um card que não existe e não fazia nada.
+        // o anel foi reancorado no Titulo 7, 1º da 2ª fileira: ← sai para o menu
+        // (a remoção já reancora o índice; o caso das setas partirem do índice
+        // cru, que só aparece com dois 🔴 seguidos, é o teste seguinte)
         expect(titulo(focado())).toBe('Titulo 7');
         tecla(ESQUERDA);
         expect(setFocusZone).toHaveBeenCalledWith('sidebar');
+    });
+
+    // As setas partem do índice SANEADO (o que o anel mostra), não do cru: a
+    // remoção é adiada 300 ms e, com dois 🔴 seguidos, o cru fica além do fim
+    // da lista que a tela já mostra. Do cru, ← "andava" a partir de um card
+    // que não existe e o anel parava um card antes do certo.
+    it('← depois de dois 🔴 seguidos parte do card que o anel mostra', async () => {
+        const setFocusZone = vi.fn();
+        montar(setFocusZone);
+        apertar(DIREITA, 7); // Titulo 8
+        tecla(VERMELHO);
+        tecla(ESQUERDA);
+        tecla(VERMELHO);
+        await waitFor(() => expect(cards()).toHaveLength(6));
+        const aposRemover = titulo(focado());
+        tecla(ESQUERDA);
+        const esperado = cards().map(c => titulo(c));
+        expect(esperado).toHaveLength(6);
+        expect(titulo(focado()), `anel em ${aposRemover} e ← não o levou ao card anterior`)
+            .toBe(esperado[esperado.indexOf(aposRemover) - 1]);
+        expect(setFocusZone).not.toHaveBeenCalled();
     });
 
     it('↑ na primeira fileira vai para as abas, e ↓ volta ao primeiro card', () => {

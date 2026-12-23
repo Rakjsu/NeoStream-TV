@@ -35,11 +35,17 @@ export function MoviePlayer({ movieId, title: tituloPedido, poster, container, s
         const salvo = progressService.getMovie(movieId);
         return salvo?.streamId != null ? salvo : null;
     });
-    const streamTocado = streamId ?? versaoSalva?.streamId ?? Number(movieId);
+    // O provedor pode ter tirado a versão salva do catálogo (Minha Lista e
+    // Favoritos não têm a lista à mão para conferir): ela falha uma vez e a
+    // reprodução cai no próprio id do grupo, que continua existindo. Sem isto
+    // o "Tentar de novo" repetia para sempre o id morto.
+    const [versaoMorta, setVersaoMorta] = useState(false);
+    const versaoUsada = versaoMorta ? null : versaoSalva;
+    const streamTocado = streamId ?? versaoUsada?.streamId ?? Number(movieId);
     // O nome também é o da versão que toca: senão o card de Continuar Assistindo
     // diz "4K [DUB]" para um arquivo legendado
-    const title = versaoSalva?.name || tituloPedido;
-    const containerTocado = versaoSalva ? (versaoSalva.container || container) : container;
+    const title = versaoUsada?.name || tituloPedido;
+    const containerTocado = versaoUsada ? (versaoUsada.container || container) : container;
     useWatchSession('movie', title);
 
     return (
@@ -62,6 +68,7 @@ export function MoviePlayer({ movieId, title: tituloPedido, poster, container, s
                     ...(streamTocado !== Number(movieId) ? { streamId: streamTocado } : {}),
                 });
             }}
+            onStreamFailed={versaoSalva && !versaoMorta ? () => setVersaoMorta(true) : undefined}
             onClose={onClose}
         />
     );

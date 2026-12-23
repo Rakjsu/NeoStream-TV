@@ -151,4 +151,11 @@ describe.each([
             document.body.innerHTML = html;
             expect(el(seletor).paddingLeft).toBe('0px');
         });
+
+    // O `.card-title` das listas tinha peso próprio (negrito) e entrava no nome
+    // do card da Home; a Home declara o peso 600 no seletor escopado dela
+    it('Home: o nome do card tem peso 600, não o das listas', () => {
+        document.body.innerHTML = '<div class="home-page"><div class="card-title">Título</div></div>';
+        expect(el('.home-page .card-title').fontWeight).toBe('600');
+    });
 });

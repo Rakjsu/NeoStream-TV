@@ -7,7 +7,7 @@
 //   Voltar cancela: a lista que chega depois não abre um 2º player.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, act, waitFor } from '@testing-library/react';
+import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
 
 vi.mock('../components/SeriesQueuePlayer', () => ({
     SeriesQueuePlayer: ({ queue }: {
@@ -17,6 +17,9 @@ vi.mock('../components/SeriesQueuePlayer', () => ({
             T{queue.episodes[queue.index].season}E{queue.episodes[queue.index].episode}
         </div>
     ),
+}));
+vi.mock('../components/ContentDetailModal', () => ({
+    ContentDetailModal: () => <div className="ficha-de-teste" />,
 }));
 vi.mock('../components/MoviePlayer', () => ({
     MoviePlayer: ({ title }: { title: string }) => <div className="player-do-filme-de-teste">{title}</div>,
@@ -201,6 +204,28 @@ describe('Continuar Assistindo — a espera da lista de episódios', () => {
         tecla(OK);
         expect(textoDaTela()).toMatch(/Abrindo/);
         tecla(VOLTAR);
+        expect(textoDaTela()).toBe('');
+
+        resolver(painel);
+        await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+        expect(player()).toBeNull();
+    });
+
+    // Abrir a ficha de outro título na espera cancela a abertura da série: sem
+    // isso a lista chegava e o player da série abria POR CIMA da ficha do filme
+    it('abrir a ficha de um filme na espera cancela a série: a lista que chega não abre player', async () => {
+        salvarEpisodio(3, false);
+        vi.spyOn(api, 'getVODStreams').mockResolvedValue([
+            { stream_id: 1, name: 'Filme Recente', stream_icon: 'f.jpg', category_id: '1', added: '10' },
+        ] as never);
+        const resolver = segurarLista();
+        await montarHome();
+        await waitFor(() => expect(document.querySelector('#home-movies .content-card')).not.toBeNull());
+
+        fireEvent.click(cardDaSerie()!);
+        expect(textoDaTela()).toMatch(/Abrindo Série Nova/);
+        fireEvent.click(document.querySelector('#home-movies .content-card')!);
+        expect(document.querySelector('.ficha-de-teste')).not.toBeNull();
         expect(textoDaTela()).toBe('');
 
         resolver(painel);

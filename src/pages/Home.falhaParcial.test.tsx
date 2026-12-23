@@ -86,4 +86,35 @@ describe('Home — seção desligada', () => {
         expect(document.querySelector('#home-movies')).toBeNull();
         expect(document.querySelector('.home-load-error-text')?.textContent).toContain('Filmes');
     });
+
+    // O filtro é o do perfil que PEDIU a lista: se o perfil muda enquanto ela
+    // baixa, o `apply` sem `forcar` consultaria o perfil de agora (adulto) e
+    // deixaria o título adulto passar para a tela de um perfil que era Kids.
+    it('perfil Kids que vira adulto durante a carga: o título adulto não aparece nem é gravado', async () => {
+        const perfil = vi.spyOn(profileService, 'getActiveProfile').mockReturnValue({ id: 'k', name: 'K', isKids: true } as never);
+        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([{ category_id: '1', category_name: 'Abertos', parent_id: 0 }]);
+        vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([{ category_id: '2', category_name: 'Infantil', parent_id: 0 }]);
+        vi.spyOn(api, 'getVodCategories').mockResolvedValue([
+            { category_id: '8', category_name: 'Desenhos', parent_id: 0 },
+            { category_id: '9', category_name: 'ADULTOS', parent_id: 0 },
+        ]);
+        let chegou!: (lista: VODStream[]) => void;
+        vi.spyOn(api, 'getVODStreams').mockReturnValue(new Promise<VODStream[]>(res => { chegou = res; }));
+        montar();
+        await waitFor(() => expect(valores()[0]).toBe('4'));
+
+        perfil.mockReturnValue({ id: 'a', name: 'A', isKids: false } as never);
+        await act(async () => {
+            chegou([
+                { stream_id: 5, name: 'PROIBIDO', stream_icon: 'p.jpg', category_id: '9', added: '20' },
+                { stream_id: 6, name: 'Filme Seguro', stream_icon: 's.jpg', category_id: '8', added: '10' },
+            ] as unknown as VODStream[]);
+            await new Promise(r => setTimeout(r, 0));
+        });
+
+        await waitFor(() => expect(document.body.textContent).toContain('Filme Seguro'));
+        expect(document.body.textContent).not.toContain('PROIBIDO');
+        const guardado = Array.from({ length: localStorage.length }, (_, k) => localStorage.getItem(localStorage.key(k)!)).join('');
+        expect(guardado).not.toContain('PROIBIDO');
+    });
 });
