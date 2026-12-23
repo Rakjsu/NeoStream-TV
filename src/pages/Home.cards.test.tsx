@@ -103,4 +103,10 @@ describe('Home — cards', () => {
         const sombra = getComputedStyle(document.querySelector('.stat-card-live.tv-focused')!).boxShadow;
         expect(sombra).toMatch(/0 0 0 4px/);
     });
+
+    it('não repete a margem do menu lateral (o App já a dá): sem faixa preta entre o menu e a Home', async () => {
+        await montar();
+        const margem = getComputedStyle(document.querySelector('.home-page')!).marginLeft;
+        expect(['', '0', '0px']).toContain(margem);
+    });
 });

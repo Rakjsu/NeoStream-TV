@@ -7,8 +7,8 @@
     padding: 40px;
     padding-left: 52px;
     /* Extra padding for zoomed items not to be cut */
-    margin-left: 80px;
-    /* Clear the sidebar */
+    /* O espaço do menu lateral (80px) já vem da margem do contêiner no
+       App.css: repeti-la aqui deixava uma faixa preta entre o menu e a Home */
     position: relative;
     overflow-y: auto;
     overflow-x: hidden;
