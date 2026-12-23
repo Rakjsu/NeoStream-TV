@@ -227,29 +227,45 @@ interface PinRecoveryProps {
     /** Voltar: devolve ao teclado do PIN, com a trava de pé. */
     onCancel: () => void;
     enabled?: boolean;
+    /**
+     * Quem confere a senha. Sem isto vale o resgate do PIN PARENTAL; o PIN de
+     * um perfil passa a conferência dele (item 54). Devolve true se removeu o PIN.
+     */
+    conferirSenha?: (senha: string) => Promise<boolean> | boolean;
+    /** A trava que a conferência acima alimenta (mostra a espera). */
+    trava?: TravaVisivel;
+    /** Texto de apoio; o padrão fala do PIN parental. */
+    descricao?: string;
 }
 
+const DESCRICAO_PARENTAL = 'Digite a senha da sua conta IPTV — a mesma do login. Se ela conferir, o PIN parental é removido e nada mais é apagado.';
+
 /**
- * Resgate do PIN parental esquecido (T073): a senha da conta IPTV — a mesma
- * do login — remove o PIN e nada mais. Campo de texto comum com máscara por
- * CSS, como no Login: o Tizen tem bugs com type="password".
+ * Resgate do PIN esquecido (T073): a senha da conta IPTV — a mesma do login —
+ * remove o PIN e nada mais. Campo de texto comum com máscara por CSS, como no
+ * Login: o Tizen tem bugs com type="password".
  */
-export function PinRecovery({ onRecovered, onCancel, enabled = true }: PinRecoveryProps) {
+export function PinRecovery({
+    onRecovered, onCancel, enabled = true,
+    conferirSenha = (valor) => parentalService.resgatarComSenhaDaConta(valor),
+    trava = TRAVA_PARENTAL,
+    descricao = DESCRICAO_PARENTAL,
+}: PinRecoveryProps) {
     const [senha, setSenha] = useState('');
     const inputRef = useRef<HTMLInputElement>(null);
     // Quem chega aqui depois de errar o PIN demais já encontra a espera
     const [erro, setErro] = useState(() => {
-        const espera = Math.ceil(parentalService.travaRestanteMs() / 1000);
+        const espera = Math.ceil(trava.restanteMs() / 1000);
         return espera > 0 ? `Muitas tentativas. Tente de novo em ${formatarEspera(espera)}.` : '';
     });
 
-    const conferir = (valor: string) => {
-        if (parentalService.resgatarComSenhaDaConta(valor)) {
+    const conferir = async (valor: string) => {
+        if (await conferirSenha(valor)) {
             onRecovered();
             return;
         }
         setSenha('');
-        const espera = Math.ceil(parentalService.travaRestanteMs() / 1000);
+        const espera = Math.ceil(trava.restanteMs() / 1000);
         setErro(espera > 0
             ? `Muitas tentativas. Tente de novo em ${formatarEspera(espera)}.`
             : 'A senha não confere com a da conta.');
@@ -261,7 +277,7 @@ export function PinRecovery({ onRecovered, onCancel, enabled = true }: PinRecove
             // o React refazer este ouvinte com o texto novo
             const valor = inputRef.current?.value ?? senha;
             if (valor) {
-                conferir(valor);
+                void conferir(valor);
                 return;
             }
             // Campo vazio: OK abre o teclado. Vindo DE DENTRO do campo, não
@@ -276,10 +292,7 @@ export function PinRecovery({ onRecovered, onCancel, enabled = true }: PinRecove
         <div className="pin-overlay">
             <div className="pin-panel">
                 <div className="pin-title">🔑 Esqueci o PIN</div>
-                <div className="pin-hint">
-                    Digite a senha da sua conta IPTV — a mesma do login. Se ela conferir, o PIN
-                    parental é removido e nada mais é apagado.
-                </div>
+                <div className="pin-hint">{descricao}</div>
 
                 <input
                     ref={inputRef}
