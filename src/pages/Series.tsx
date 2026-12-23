@@ -773,7 +773,7 @@ export function Series() {
             )}
 
             {/* Series Grid */}
-            <div ref={scrollContainerRef} className="series-content">
+            <div ref={scrollContainerRef} className={`series-content ${letrasDaBarra ? 'com-az' : ''}`}>
                 {filteredSeries.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">📺</div>
