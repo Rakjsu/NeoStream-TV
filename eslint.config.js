@@ -17,7 +17,7 @@ export default defineConfig([
       reactHooks.configs.flat.recommended,
       reactRefresh.configs.vite,
       // API de navegador nova demais pra TV. O build já cuida da SINTAXE
-      // (build.target chrome69) e dos polyfills de LINGUAGEM (modernPolyfills
+      // (modernTargets chrome >= 69 no vite.tizen.config.ts) e dos polyfills de LINGUAGEM (modernPolyfills
       // do plugin-legacy); o que ninguém cobria era API de DOM/BOM, que
       // core-js não polifila. `structuredClone`, `Element.replaceChildren` e
       // `navigator.clipboard` compilam, passam no navegador e explodem na TV.
