@@ -59,6 +59,8 @@ let prender: Set<number>;
 let soltarComErro: Map<number, () => void>;
 /** Canais cujos pedidos ficam SEMPRE pendurados (os 15 s do timeout). */
 let penduram: Set<number>;
+/** Quanto o relógio andou além do real (o teste "passa" o tempo sem esperar). */
+let adiantado = 0;
 
 beforeEach(() => {
     epgService.clearCache();
@@ -67,6 +69,9 @@ beforeEach(() => {
     prender = new Set();
     soltarComErro = new Map();
     penduram = new Set();
+    adiantado = 0;
+    const agoraReal = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => agoraReal() + adiantado);
     vi.spyOn(api, 'getSimpleDataTable').mockImplementation(async (streamId: number) => {
         if (prender.has(streamId)) {
             prender.delete(streamId);
@@ -91,11 +96,15 @@ afterEach(async () => {
     epgService.clearCache();
 });
 
-function montar(lista: LiveStream[], onPlay: (canal: LiveStream) => void = () => { /* não interessa */ }) {
+function montar(
+    lista: LiveStream[],
+    onPlay: (canal: LiveStream) => void = () => { /* não interessa */ },
+    inicial: LiveStream = lista[0]
+) {
     return render(
         <EpgGrid
             channels={lista}
-            initialChannelId={lista[0].stream_id}
+            initialChannelId={inicial.stream_id}
             onClose={() => { /* não interessa */ }}
             onPlay={onPlay}
             onPlayArchive={() => { /* não interessa */ }}
@@ -110,6 +119,15 @@ function ok() {
     act(() => {
         window.dispatchEvent(new KeyboardEvent('keydown', {
             key: 'Unidentified', keyCode: 13, bubbles: true, cancelable: true,
+        }));
+    });
+}
+
+/** OK segurado: o controle repete o keydown com repeat=true. */
+function okSegurado() {
+    act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Unidentified', keyCode: 13, repeat: true, bubbles: true, cancelable: true,
         }));
     });
 }
@@ -210,6 +228,7 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         expect(textoDa(1)).not.toContain('Falhou');
         expect(onPlay).not.toHaveBeenCalled();
 
+        adiantado += 1000; // passou o instante do toque duplo
         ok();
         expect(onPlay).toHaveBeenCalledWith(lista[0]);
         expect(pedidos().filter(id => id === 1)).toHaveLength(2);
@@ -293,8 +312,78 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         expect(onPlay).not.toHaveBeenCalled();
         expect(pedidos().filter(id => id === 1)).toHaveLength(2);
 
+        adiantado += 1000; // passou o instante do toque duplo
         ok();
         expect(onPlay).toHaveBeenCalledWith(lista[0]);
+    });
+
+    it('nova tentativa AUTOMÁTICA em voo (30 s depois) não engole o OK: a linha só diz Carregando e o OK assiste', async () => {
+        for (let n = 1; n <= 30; n++) falham.add(n);
+        const onPlay = vi.fn();
+        const lista = canais(30);
+        montar(lista, onPlay, lista[9]);
+        await waitFor(() => expect(textoDa(10)).toContain('Falhou ao carregar'));
+        await waitFor(() => expect(textoDa(11)).toContain('Falhou ao carregar'));
+
+        // Passa a espera e o provedor passa a pendurar (os 15 s do timeout)
+        adiantado += 31_000;
+        falham.clear();
+        for (let n = 1; n <= 30; n++) if (n !== 17) penduram.add(n);
+        tecla('ArrowDown', 40); // Canal 11 focado; a faixa anda e pede os falhos de novo
+        await waitFor(() => expect(textoDa(11)).toContain('Carregando…'));
+
+        ok();
+        expect(onPlay).toHaveBeenCalledWith(lista[10]);
+    });
+
+    it('canais que falharam voltam depois de 30 s, no fim da fila, sem segurar as linhas novas', async () => {
+        falham.add(4);
+        falham.add(5);
+        falham.add(6);
+        falham.add(7);
+        montar(canais(30));
+        await waitFor(() => expect(textoDa(7)).toContain('Falhou ao carregar'));
+        expect(pedidos().filter(id => id === 4)).toHaveLength(1);
+
+        adiantado += 31_000;
+        [4, 5, 6, 7].forEach(n => { falham.delete(n); penduram.add(n); });
+        for (let i = 0; i < 9; i++) tecla('ArrowDown', 40);
+
+        await waitFor(() => expect(textoDa(10)).toContain('Programa 10'));
+        for (const n of [11, 12, 13]) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+        // E os que falharam FORAM pedidos de novo (a rede pode ter voltado)
+        expect(pedidos().filter(id => id === 4).length).toBeGreaterThanOrEqual(2);
+    });
+
+    it('OK segurado logo depois de a nova tentativa falhar não abre o canal', async () => {
+        falham.add(1);
+        const onPlay = vi.fn();
+        montar(canais(20), onPlay);
+        await esperarVizinhos();
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+
+        ok(); // tenta de novo; o provedor responde erro na hora
+        await waitFor(() => expect(textoDa(1)).toContain('Sem resposta do provedor'));
+        okSegurado(); // o repeat da mesma tecla, ainda no mesmo toque
+        expect(onPlay).not.toHaveBeenCalled();
+    });
+
+    it('OK segurado logo depois de a nova tentativa dar certo não abre o canal', async () => {
+        falham.add(1);
+        const onPlay = vi.fn();
+        montar(canais(20), onPlay);
+        await esperarVizinhos();
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+
+        falham.delete(1);
+        ok();
+        await waitFor(() => expect(textoDa(1)).toContain('Programa 1'));
+        okSegurado();
+        expect(onPlay).not.toHaveBeenCalled();
+
+        adiantado += 1000; // um OK de verdade, depois, assiste
+        ok();
+        expect(onPlay).toHaveBeenCalledTimes(1);
     });
 
     it('a falha ATRASADA de uma rodada cancelada não marca como falho o canal que já respondeu', async () => {
@@ -353,7 +442,7 @@ describe('ChannelAgendaOverlay — a agenda não fica presa em "Carregando" quan
         );
         await waitFor(() => expect(container.textContent).not.toContain('Carregando programação'));
         // Falha de rede não é canal sem agenda: texto próprio, com a saída
-        expect(container.textContent).toContain('Falhou ao carregar a programação · OK tenta de novo');
+        expect(container.textContent).toContain('Falhou ao carregar · OK tenta de novo');
         expect(container.textContent).not.toContain('Sem programação disponível');
     });
 
@@ -370,6 +459,23 @@ describe('ChannelAgendaOverlay — a agenda não fica presa em "Carregando" quan
         await waitFor(() => expect(container.textContent).toContain('Programa 1'));
         expect(container.textContent).not.toContain('Falhou');
         expect(pedidos()).toEqual([1, 1]);
+    });
+
+    it('OK segurado logo depois de a nova tentativa dar certo não abre o arquivo do programa', async () => {
+        falham.add(1);
+        const semAcao = () => { /* não interessa */ };
+        const onPlayArchive = vi.fn();
+        const canal = { ...canais(1)[0], tv_archive: 1 } as unknown as LiveStream;
+        const { container } = render(
+            <ChannelAgendaOverlay channel={canal} onClose={semAcao} onPlayArchive={onPlayArchive} />
+        );
+        await waitFor(() => expect(container.textContent).toContain('Falhou ao carregar'));
+
+        falham.delete(1);
+        ok();
+        await waitFor(() => expect(container.textContent).toContain('Programa 1'));
+        okSegurado();
+        expect(onPlayArchive).not.toHaveBeenCalled();
     });
 
     it('canal que responde SEM programa continua "Sem programação disponível"', async () => {

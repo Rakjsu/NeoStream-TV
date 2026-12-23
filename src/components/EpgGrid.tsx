@@ -36,6 +36,7 @@ const PASSO_MS = 30 * 60 * 1000;
 const PARALELAS = 3;
 /** Quanto tempo o canal que falhou espera antes de a faixa pedi-lo sozinha de novo. */
 const ESPERA_APOS_FALHA_MS = 30_000;
+const GRACA_APOS_TENTATIVA_MS = 700;
 
 function relogio(ms: number): string {
     const d = new Date(ms);
@@ -56,6 +57,17 @@ interface EpgGridProps {
     /** Canal que começa em foco (o que estava selecionado na página) */
     initialChannelId?: number;
 }
+
+// Função fora do componente: Date.now() direto no render viola react-hooks/purity
+const naGraca = (fim = 0) => Date.now() - fim < GRACA_APOS_TENTATIVA_MS;
+
+/** Atualizador de Set que tira o canal (devolve o mesmo Set se ele não está). */
+const sem = (id: number) => (prev: Set<number>) => {
+    if (!prev.has(id)) return prev;
+    const proximo = new Set(prev);
+    proximo.delete(id);
+    return proximo;
+};
 
 export function EpgGrid({
     channels, onClose, onPlay, onPlayArchive, onToggleReminder, isReminded, initialChannelId,
@@ -94,8 +106,10 @@ export function EpgGrid({
     // que acabou de falhar (painel fora = rajada de pedidos a cada seta, e os
     // falhos de cima passavam na frente das linhas novas)
     const falhasRef = useRef<Map<number, number>>(new Map());
-    // Canais cuja nova tentativa foi pedida pelo OK
-    const manualRef = useRef<Set<number>>(new Set());
+    // Canais cuja nova tentativa foi pedida pelo OK: Infinity enquanto a
+    // tentativa está em voo, depois a hora em que ela terminou (o toque duplo
+    // ou a tecla segurada ainda chegam por um instante e abririam o canal)
+    const manualRef = useRef<Map<number, number>>(new Map());
 
     useEffect(() => {
         const timer = setInterval(() => setNowMs(Date.now()), 30_000);
@@ -123,12 +137,10 @@ export function EpgGrid({
         const agora = Date.now();
         // Canal novo primeiro; quem falhou só volta depois da espera e no FIM
         // da fila, senão ocupa as vagas e as linhas novas ficam em "Carregando…"
+        const falhouEm = (canal: LiveStream) => falhasRef.current.get(canal.stream_id);
         const pendentes = [
-            ...naFaixa.filter(canal => !falhasRef.current.has(canal.stream_id)),
-            ...naFaixa.filter(canal => {
-                const quando = falhasRef.current.get(canal.stream_id);
-                return quando !== undefined && agora - quando >= ESPERA_APOS_FALHA_MS;
-            }),
+            ...naFaixa.filter(canal => falhouEm(canal) === undefined),
+            ...naFaixa.filter(canal => agora - (falhouEm(canal) ?? agora) >= ESPERA_APOS_FALHA_MS),
         ];
         if (pendentes.length === 0) return;
 
@@ -138,6 +150,12 @@ export function EpgGrid({
             pendentes.forEach(canal => proximo.add(canal.stream_id));
             return proximo;
         });
+
+        const terminouManual = (id: number) => {
+            if (manualRef.current.get(id) !== Infinity) return false;
+            manualRef.current.set(id, Date.now());
+            return true;
+        };
 
         // Fila com concorrência limitada: disparar 10 requisições de uma vez
         // faz painel Xtream devolver 521 e a grade nasce vazia
@@ -154,32 +172,18 @@ export function EpgGrid({
                     // Fica FORA do buscadosRef: a próxima rodada (faixa que
                     // anda ou OK na linha) pede de novo
                     falhasRef.current.set(canal.stream_id, Date.now());
-                    if (manualRef.current.delete(canal.stream_id)) {
+                    if (terminouManual(canal.stream_id)) {
                         setDesistiu(prev => new Set(prev).add(canal.stream_id));
                     }
                     setFalhou(prev => new Set(prev).add(canal.stream_id));
-                    setCarregando(prev => {
-                        const proximo = new Set(prev);
-                        proximo.delete(canal.stream_id);
-                        return proximo;
-                    });
+                    setCarregando(sem(canal.stream_id));
                     continue;
                 }
                 if (cancelado) return;
                 falhasRef.current.delete(canal.stream_id);
-                manualRef.current.delete(canal.stream_id);
-                setDesistiu(prev => {
-                    if (!prev.has(canal.stream_id)) return prev;
-                    const proximo = new Set(prev);
-                    proximo.delete(canal.stream_id);
-                    return proximo;
-                });
-                setFalhou(prev => {
-                    if (!prev.has(canal.stream_id)) return prev;
-                    const proximo = new Set(prev);
-                    proximo.delete(canal.stream_id);
-                    return proximo;
-                });
+                terminouManual(canal.stream_id);
+                setDesistiu(sem(canal.stream_id));
+                setFalhou(sem(canal.stream_id));
                 // "Buscado" = ENTREGUE. Marcar no pedido deixava a fila
                 // cancelada (a faixa andou, o StrictMode remontou) marcada
                 // como buscada sem nunca ter chegado: a linha ficava em
@@ -190,11 +194,7 @@ export function EpgGrid({
                     new Map(prev).set(canal.stream_id, programas),
                     channels, inicio, fim, buscadosRef.current
                 ));
-                setCarregando(prev => {
-                    const proximo = new Set(prev);
-                    proximo.delete(canal.stream_id);
-                    return proximo;
-                });
+                setCarregando(sem(canal.stream_id));
             }
         };
         void Promise.all(Array.from({ length: PARALELAS }, trabalhador));
@@ -272,19 +272,22 @@ export function EpgGrid({
 
     const confirmar = () => {
         if (!canalAtual) return;
+        if (naGraca(manualRef.current.get(canalAtual.stream_id))) return;
         if (!focado) {
             // Linha que FALHOU (rede): OK tenta de novo — 🔵 continua
-            // assistindo direto. Com a tentativa em voo o OK é engolido (tecla
-            // segurada não pode abrir o canal sem a pessoa pedir). Se a nova
-            // tentativa também falhou, o provedor não responde: OK assiste.
+            // assistindo direto. A tentativa pedida pelo OK em voo engole o OK
+            // (tecla segurada não pode abrir o canal sem a pessoa pedir); a
+            // automática (faixa, 30 s depois) não: a linha só diz "Carregando…"
+            // e o OK assiste, como nas vizinhas. Se a nova tentativa também
+            // falhou, o provedor não responde: OK assiste.
             const id = canalAtual.stream_id;
             if (falhou.has(id) && !desistiu.has(id)) {
                 if (!carregando.has(id)) {
                     falhasRef.current.delete(id);
-                    manualRef.current.add(id);
+                    manualRef.current.set(id, Infinity);
                     setTentativa(t => t + 1);
+                    return;
                 }
-                return;
             }
             // Linha sem EPG: OK ainda assim assiste ao canal — é o que a
             // pessoa queria de qualquer jeito

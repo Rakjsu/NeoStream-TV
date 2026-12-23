@@ -33,6 +33,9 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
     const [tentativa, setTentativa] = useState(0);
     const [focusedIndex, setFocusedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
+    // Quando a nova tentativa (pedida pelo OK) terminou: a tecla segurada ainda
+    // chega por um instante e abriria o arquivo do programa sem a pessoa pedir
+    const fimTentativaRef = useRef(0);
     // Date.now() no render viola react-hooks/purity — congelado em state
     // e atualizado por tick de 30s (o NO AR acompanha o relógio)
     const [nowMs, setNowMs] = useState(() => Date.now());
@@ -47,8 +50,10 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
 
     useEffect(() => {
         let cancelled = false;
+        const terminou = () => { if (tentativa > 0) fimTentativaRef.current = Date.now(); };
         epgService.getDayEpg(channel.stream_id).then(list => {
             if (cancelled) return;
+            terminou();
             setFalhou(false);
             setPrograms(list);
             // Foco inicial no programa NO AR (ou no último passado)
@@ -61,6 +66,7 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
             // em "Carregando programação..." pra sempre. Vazio seria mentira
             // ("sem programação"): marca a falha e o OK tenta de novo.
             if (cancelled) return;
+            terminou();
             setPrograms([]);
             setFalhou(true);
         });
@@ -93,9 +99,9 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
         },
         onEnter: () => {
             if (!programs) return;
+            if (Date.now() - fimTentativaRef.current < 700) return;
             if (falhou) {
                 setPrograms(null);
-                setFalhou(false);
                 setTentativa(t => t + 1);
                 return;
             }
@@ -127,7 +133,7 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
                         <div className="agenda-empty">Carregando programação...</div>
                     )}
                     {programs !== null && programs.length === 0 && falhou && (
-                        <div className="agenda-empty">Falhou ao carregar a programação · OK tenta de novo</div>
+                        <div className="agenda-empty">Falhou ao carregar · OK tenta de novo</div>
                     )}
                     {programs !== null && programs.length === 0 && !falhou && (
                         <div className="agenda-empty">Sem programação disponível para este canal.</div>
