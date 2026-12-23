@@ -13,7 +13,7 @@ import {
     measureProviderLatency,
     type LoggedError,
 } from '../services/diagnostics';
-import { measureProviderSpeed, speedVerdict } from '../services/speedTest';
+import { measureProviderSpeed, descreverVelocidade } from '../services/speedTest';
 import { accountService } from '../services/accountService';
 import { backupSize, MAX_PAYLOAD_BYTES } from '../services/backupService';
 import './SystemOverlays.css';
@@ -83,9 +83,7 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
         speedAbortRef.current = controller;
         const result = await measureProviderSpeed(speedTestStreamId, { signal: controller.signal });
         speedAbortRef.current = null;
-        setSpeed(result.mbps != null
-            ? `${result.minimo ? 'mais de ' : ''}${result.mbps.toFixed(1)} Mbps — ${speedVerdict(result.mbps)}`
-            : (result.error || 'falhou'));
+        setSpeed(descreverVelocidade(result));
         setBusy(false);
     }, [speedTestStreamId]);
 

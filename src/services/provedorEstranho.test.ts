@@ -83,6 +83,80 @@ describe('listagem com resposta fora do contrato (item 42)', () => {
     });
 });
 
+describe('corpo que não é JSON (item 42, Response de verdade)', () => {
+    const resposta = (corpo: string) => async () => new Response(corpo, { status: 200 });
+
+    it('corpo vazio vira lista vazia', async () => {
+        await entrar();
+        respostas.get_series = resposta('');
+        await expect(api.getSeries()).resolves.toEqual([]);
+    });
+
+    it('página HTML com status 200 vira erro em português', async () => {
+        await entrar();
+        respostas.get_series = resposta('<html>erro</html>');
+        await expect(api.getSeries()).rejects.toThrow('Resposta inválida do provedor.');
+    });
+});
+
+describe('prazo da listagem (item 48, corpo em pedaços)', () => {
+    /** Corpo que entrega um pedaço a cada `cada` ms, `vezes` vezes, e respeita o abort. */
+    function corpoLento(init: RequestInit | undefined, cada: number, vezes: number, fim: string): Response {
+        const enc = new TextEncoder();
+        let n = 0;
+        const stream = new ReadableStream<Uint8Array>({
+            pull: (c) => new Promise<void>((resolve, rejeitar) => {
+                const t = setTimeout(() => {
+                    n++;
+                    if (n > vezes) { c.close(); } else if (n === vezes) { c.enqueue(enc.encode(fim)); } else { c.enqueue(enc.encode(n === 1 ? '[' : ' ')); }
+                    resolve();
+                }, cada);
+                init?.signal?.addEventListener('abort', () => {
+                    clearTimeout(t);
+                    rejeitar(new DOMException('abort', 'AbortError'));
+                });
+            }),
+        });
+        return new Response(stream, { status: 200 });
+    }
+
+    it('servidor que só manda os cabeçalhos aos 25 s ainda é aceito', async () => {
+        vi.useFakeTimers();
+        await entrar();
+        fetchFalso.mockImplementation((url: string) => {
+            if (!url.includes('get_vod_streams')) return Promise.resolve(ok(AUTH_OK));
+            return new Promise(resolve => setTimeout(() => resolve(new Response('[{"stream_id":1,"name":"A"}]')), 25000));
+        });
+        const pedido = api.getVODStreams();
+        await vi.advanceTimersByTimeAsync(25000);
+        await expect(pedido).resolves.toHaveLength(1);
+    });
+
+    it('corpo parado no meio do download aborta no prazo curto, não em 3 min', async () => {
+        vi.useFakeTimers();
+        await entrar();
+        fetchFalso.mockImplementation(async (url: string, init?: RequestInit) =>
+            url.includes('get_vod_streams') ? corpoLento(init, 100000, 5, ']') : ok(AUTH_OK));
+        const pedido = api.getVODStreams();
+        const falha = expect(pedido).rejects.toThrow(/Tempo esgotado/);
+        await vi.advanceTimersByTimeAsync(21000);
+        await falha;
+    });
+
+    it('corpo que anda por mais de 60 s passa', async () => {
+        vi.useFakeTimers();
+        await entrar();
+        fetchFalso.mockImplementation(async (url: string, init?: RequestInit) =>
+            url.includes('get_vod_streams') ? corpoLento(init, 10000, 7, '{"x":1}]') : ok(AUTH_OK));
+        const pedido = api.getVODStreams();
+        // '[' + espaços + objeto: lista com um item
+        const resolvido = pedido.then(l => l, e => e);
+        await vi.advanceTimersByTimeAsync(80000);
+        const r = await resolvido;
+        expect(r).toBeInstanceOf(Array);
+    });
+});
+
 describe('prazo da listagem (item 48)', () => {
     it('baixar devagar depois dos cabeçalhos NÃO é cortado aos 30 s', async () => {
         vi.useFakeTimers();
@@ -114,7 +188,7 @@ describe('prazo da listagem (item 48)', () => {
         }));
         const pedido = api.getVODStreams();
         const falha = expect(pedido).rejects.toThrow(/Tempo esgotado/);
-        await vi.advanceTimersByTimeAsync(21000);
+        await vi.advanceTimersByTimeAsync(31000);
         await falha;
     });
 });
@@ -145,7 +219,7 @@ describe('memória das listagens (item 96)', () => {
 });
 
 describe('endereço de vídeo com senha esquisita (item 66)', () => {
-    const senhas = ['Casa#2024', 'a?b', 'a%b', 'com espaço', 'a/b'];
+    const senhas = ['Casa#2024', 'a?b', 'a%b', 'com espaço', 'a/b', 'a\\b'];
 
     it.each(senhas)('os quatro geradores mantêm "%s" no caminho', async (senha) => {
         await entrar('user', senha);

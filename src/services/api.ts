@@ -123,9 +123,11 @@ function buildApiUrl(
  * coisa, serve pro boot instantâneo e tem poda e teto próprios.
  */
 const CATALOG_TTL_MS = 5 * 60 * 1000;
-/** Catálogo grande em rede lenta: o servidor tem pouco tempo para COMEÇAR a
- *  responder, mas o download, andando, ganha um teto folgado. */
-const PRAZO_CABECALHO_LISTAGEM_MS = 20000;
+/** Catálogo grande em rede lenta: o servidor tem o prazo de sempre (30 s) para
+ *  COMEÇAR a responder; o download, andando, ganha um teto folgado, mas parado
+ *  por PRAZO_OCIOSO_LISTAGEM_MS sem receber nada é conexão morta. */
+const PRAZO_CABECALHO_LISTAGEM_MS = 30000;
+const PRAZO_OCIOSO_LISTAGEM_MS = 20000;
 const PRAZO_TOTAL_LISTAGEM_MS = 3 * 60 * 1000;
 const catalogoMemoria = new Map<string, { at: number; data: unknown; relogio: ReturnType<typeof setTimeout> }>();
 /** Requisições em voo: dois pedidos iguais ao mesmo tempo viram um só. */
@@ -194,11 +196,11 @@ function garantirNomes<T>(lista: T[]): T[] {
 
 /**
  * Trecho de conta (usuário/senha) para o CAMINHO de um endereço de vídeo.
- * Só codifica o que quebra o endereço (% # ? / e espaço): usuário que é
+ * Só codifica o que quebra o endereço (% # ? / \\ e espaço): usuário que é
  * e-mail continua com o @ cru, como toca hoje.
  */
 function trechoDaConta(valor: string): string {
-    return valor.replace(/[%#?/ ]/g, caractere => encodeURIComponent(caractere));
+    return valor.replace(/[%#?/\\ ]/g, caractere => encodeURIComponent(caractere));
 }
 
 /** Mensagem do erro de `authenticate` cancelado por quem chamou. */
@@ -230,7 +232,7 @@ class XtreamAPI {
         const jaPedido = emVoo.get(chave);
         if (jaPedido) return jaPedido as Promise<T[]>;
 
-        const pedido = this.makeRequest<unknown>(action, {}, PRAZO_CABECALHO_LISTAGEM_MS, PRAZO_TOTAL_LISTAGEM_MS)
+        const pedido = this.makeRequest<unknown>(action, {}, PRAZO_CABECALHO_LISTAGEM_MS, PRAZO_TOTAL_LISTAGEM_MS, true)
             .then(bruto => {
                 // Só entra na memória o que passou na conferência
                 const data = normalizarListagem<T>(bruto);
@@ -251,12 +253,14 @@ class XtreamAPI {
      * @param timeoutMs prazo para o servidor começar a responder (cabeçalhos)
      * @param tetoMs prazo para o corpo terminar de chegar, contado a partir dos
      * cabeçalhos; sem ele vale o mesmo `timeoutMs` (pedido pequeno).
+     * @param listagem corpo lido com prazo por pedaço e corpo vazio = null
      */
-    private async makeRequest<T>(action: string, params: Record<string, string> = {}, timeoutMs = 30000, tetoMs = timeoutMs): Promise<T> {
+    private async makeRequest<T>(action: string, params: Record<string, string> = {}, timeoutMs = 30000, tetoMs = timeoutMs, listagem = false): Promise<T> {
         const url = buildApiUrl(this.baseUrl, this.username, this.password, action, params);
 
         const controller = new AbortController();
         let timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        let tetoId: ReturnType<typeof setTimeout> | undefined;
 
         try {
             const response = await fetch(url.toString(), {
@@ -270,13 +274,48 @@ class XtreamAPI {
             // Cabeçalhos chegaram: o servidor respondeu. O que falta é baixar,
             // que numa rede lenta leva mais que o prazo de resposta.
             clearTimeout(timeoutId);
-            timeoutId = setTimeout(() => controller.abort(), tetoMs);
-
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}: ${response.statusText}`);
             }
 
-            return await response.json();
+            if (!listagem || !response.body) {
+                timeoutId = setTimeout(() => controller.abort(), tetoMs);
+                return await response.json();
+            }
+
+            // Listagem grande: o teto vale pro todo, mas conexão que morreu no
+            // meio do download não pode segurar a tela por 3 min. O fluxo só
+            // repassa os pedaços (não ficam guardados em JavaScript) e
+            // reinicia o cronômetro a cada um.
+            tetoId = setTimeout(() => controller.abort(), tetoMs);
+            const reiniciar = () => {
+                clearTimeout(timeoutId);
+                timeoutId = setTimeout(() => controller.abort(), PRAZO_OCIOSO_LISTAGEM_MS);
+            };
+            reiniciar();
+            const leitor = response.body.getReader();
+            const fluxo = new ReadableStream<Uint8Array>({
+                pull(destino) {
+                    return leitor.read().then(({ done, value }) => {
+                        if (done) destino.close();
+                        else {
+                            reiniciar();
+                            destino.enqueue(value);
+                        }
+                    });
+                },
+                cancel() {
+                    return leitor.cancel();
+                },
+            });
+            try {
+                return await new Response(fluxo).json();
+            } catch (erro) {
+                if (!(erro instanceof SyntaxError)) throw erro;
+                // Painel sem aquele conteúdo responde 200 com corpo vazio
+                if (/end of JSON|Unexpected end/i.test(erro.message)) return null as T;
+                throw new Error('Resposta inválida do provedor.');
+            }
         } catch (error: unknown) {
             if (error instanceof Error && error.name === 'AbortError') {
                 throw new Error('Tempo esgotado. O servidor demorou muito para responder.');
@@ -284,6 +323,7 @@ class XtreamAPI {
             throw error;
         } finally {
             clearTimeout(timeoutId);
+            clearTimeout(tetoId);
         }
     }
 

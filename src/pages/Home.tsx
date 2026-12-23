@@ -102,11 +102,20 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         async function fetchData() {
             try {
                 setLoading(true);
+                // Uma lista que falha não derruba as outras duas fileiras; a
+                // tela de erro só aparece se as três falharem.
+                const falhas: unknown[] = [];
+                const tolerar = <T,>(pedido: Promise<T[]>): Promise<T[]> =>
+                    pedido.catch(erro => {
+                        falhas.push(erro);
+                        return [] as T[];
+                    });
                 let [streams, movies, series] = await Promise.all([
-                    api.getLiveStreams(),
-                    api.getVODStreams(),
-                    api.getSeries()
+                    tolerar(api.getLiveStreams()),
+                    tolerar(api.getVODStreams()),
+                    tolerar(api.getSeries())
                 ]);
+                if (falhas.length === 3) throw falhas[0];
 
                 // Gate do perfil Kids: precisa dos nomes das categorias
                 if (kidsFilter.isKidsActive()) {

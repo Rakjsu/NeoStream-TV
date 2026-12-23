@@ -90,10 +90,13 @@ export async function measureProviderSpeed(
     let total = 0;
     let measured = 0;
     let startedAt = 0;
+    // Só o segmento que terminou de verdade vale como piso; fluxo que caiu no
+    // começo é erro de rede, não "conexão rápida".
+    let terminou = false;
 
     const finish = (): SpeedResult => {
         const seconds = startedAt ? (Date.now() - startedAt) / 1000 : 0;
-        if (measured > 0 && seconds < MIN_SECONDS) {
+        if (terminou && measured > 0 && seconds < MIN_SECONDS) {
             // Conexão boa baixa o segmento antes do tempo mínimo: dizer "tente
             // de novo" dava o mesmo erro sempre. Calcula com o piso do tempo.
             return { mbps: (measured * 8) / MIN_SECONDS / 1_000_000, bytes: total, seconds, minimo: true };
@@ -128,14 +131,20 @@ export async function measureProviderSpeed(
         try {
             for (;;) {
                 const { done, value } = await reader.read();
-                if (done || !value) break;
+                if (done || !value) {
+                    terminou = true;
+                    break;
+                }
                 total += value.length;
                 if (startedAt === 0 && total >= WARMUP_BYTES) {
                     startedAt = Date.now(); // só agora a conexão está quente
                 } else if (startedAt !== 0) {
                     measured += value.length;
                 }
-                if (total >= MAX_BYTES) break;
+                if (total >= MAX_BYTES) {
+                    terminou = true;
+                    break;
+                }
             }
         } finally {
             clearTimeout(sampleDeadline);
@@ -150,7 +159,7 @@ export async function measureProviderSpeed(
         return finish();
     } catch (error) {
         // Abortado com amostra útil na mão = medição válida, não falha
-        if (measured > 0 && startedAt !== 0) return finish();
+        if (measured > 0 && startedAt !== 0 && (Date.now() - startedAt) / 1000 >= MIN_SECONDS) return finish();
         const message = error instanceof Error ? error.message : 'Falhou';
         const aborted = message.toLowerCase().includes('abort');
         return {
@@ -175,4 +184,12 @@ export function speedVerdict(mbps: number): string {
     if (mbps >= 6) return 'Dá conta de HD';
     if (mbps >= 3) return 'Só SD com conforto';
     return 'Apertado — espere travadas';
+}
+
+/** Texto do resultado na tela. Piso (`minimo`) não é medida: só ganha veredito quando já é folgado. */
+export function descreverVelocidade(result: SpeedResult): string {
+    if (result.mbps == null) return result.error || 'falhou';
+    const mbps = result.mbps.toFixed(1);
+    if (!result.minimo) return `${mbps} Mbps — ${speedVerdict(result.mbps)}`;
+    return `mais de ${mbps} Mbps${result.mbps >= 25 ? ` — ${speedVerdict(result.mbps)}` : ''}`;
 }

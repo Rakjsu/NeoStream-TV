@@ -49,6 +49,11 @@ export const kidsFilter = {
         categories: Category[]
     ): { items: T[]; categories: Category[] } {
         if (!this.isKidsActive()) return { items, categories };
+        // O filtro só sabe o que é adulto pelo nome da categoria: sem categorias
+        // nada seria bloqueado. Falha fechado, como o resto das telas já trata.
+        if (items.length > 0 && categories.length === 0) {
+            throw new Error('Não deu para conferir as categorias deste perfil.');
+        }
         const blocked = this.getBlockedCategoryIds(categories);
         if (blocked.size === 0) return { items, categories };
         return {
