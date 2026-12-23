@@ -57,6 +57,8 @@ let vazios: Set<number>;
 /** Canais cujo PRÓXIMO pedido fica pendurado até o teste soltar com erro. */
 let prender: Set<number>;
 let soltarComErro: Map<number, () => void>;
+/** Canais cujos pedidos ficam SEMPRE pendurados (os 15 s do timeout). */
+let penduram: Set<number>;
 
 beforeEach(() => {
     epgService.clearCache();
@@ -64,6 +66,7 @@ beforeEach(() => {
     vazios = new Set();
     prender = new Set();
     soltarComErro = new Map();
+    penduram = new Set();
     vi.spyOn(api, 'getSimpleDataTable').mockImplementation(async (streamId: number) => {
         if (prender.has(streamId)) {
             prender.delete(streamId);
@@ -71,6 +74,7 @@ beforeEach(() => {
                 soltarComErro.set(streamId, () => rejeitar(new Error('Tempo esgotado. O servidor demorou muito para responder.')));
             });
         }
+        if (penduram.has(streamId)) return new Promise<never>(() => { /* nunca assenta */ });
         if (falham.has(streamId)) {
             throw new Error('Tempo esgotado. O servidor demorou muito para responder.');
         }
@@ -223,9 +227,10 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         for (let n = 1; n <= 3; n++) expect(textoDa(n), `Canal ${n}`).toContain('Falhou ao carregar');
     });
 
-    it('OK de novo com a nova tentativa ainda em voo não dispara outro pedido', async () => {
+    it('OK de novo com a nova tentativa ainda em voo não dispara outro pedido nem abre o canal', async () => {
         falham.add(1);
-        montar(canais(20));
+        const onPlay = vi.fn();
+        montar(canais(20), onPlay);
         await esperarVizinhos();
         await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
 
@@ -236,7 +241,60 @@ describe('EpgGrid — falha de rede não é "sem programação"', () => {
         expect(textoDa(1)).toContain('Carregando…');
 
         ok();
+        act(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', {
+                key: 'Unidentified', keyCode: 13, repeat: true, bubbles: true, cancelable: true,
+            }));
+        });
         expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+        expect(textoDa(1)).toContain('Carregando…');
+        expect(onPlay).not.toHaveBeenCalled();
+    });
+
+    it('canais que falharam e ficaram pendurados não seguram as linhas novas ao descer', async () => {
+        falham.add(4);
+        falham.add(5);
+        falham.add(6);
+        falham.add(7);
+        montar(canais(30));
+        await waitFor(() => expect(textoDa(7)).toContain('Falhou ao carregar'));
+        // Daqui pra frente o provedor pendura (os 15 s do timeout)
+        [4, 5, 6, 7].forEach(n => { falham.delete(n); penduram.add(n); });
+        for (let i = 0; i < 9; i++) tecla('ArrowDown', 40);
+        // Linha 10 focada: a faixa vai de 7 a 13 (+ margem)
+        await waitFor(() => expect(textoDa(10)).toContain('Programa 10'));
+        for (const n of [11, 12, 13]) expect(textoDa(n), `Canal ${n}`).toContain(`Programa ${n}`);
+    });
+
+    it('provedor fora: descer a lista não repete os pedidos dos canais que já falharam', async () => {
+        for (let n = 1; n <= 60; n++) falham.add(n);
+        montar(canais(60));
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+        const naAbertura = pedidos().length;
+        for (let i = 0; i < 20; i++) {
+            tecla('ArrowDown', 40);
+            await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+        }
+        // No máximo um canal novo por seta (mais a folga da margem)
+        expect(pedidos().length - naAbertura).toBeLessThanOrEqual(20);
+        expect(new Set(pedidos()).size).toBe(pedidos().length);
+    });
+
+    it('se a nova tentativa também falha, a linha avisa e o OK passa a assistir', async () => {
+        falham.add(1);
+        const onPlay = vi.fn();
+        const lista = canais(20);
+        montar(lista, onPlay);
+        await esperarVizinhos();
+        await waitFor(() => expect(textoDa(1)).toContain('Falhou ao carregar'));
+
+        ok(); // 1º OK: tenta de novo (e o provedor continua sem responder)
+        await waitFor(() => expect(textoDa(1)).toContain('Sem resposta do provedor · OK assiste'));
+        expect(onPlay).not.toHaveBeenCalled();
+        expect(pedidos().filter(id => id === 1)).toHaveLength(2);
+
+        ok();
+        expect(onPlay).toHaveBeenCalledWith(lista[0]);
     });
 
     it('a falha ATRASADA de uma rodada cancelada não marca como falho o canal que já respondeu', async () => {
