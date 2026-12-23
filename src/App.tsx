@@ -22,7 +22,7 @@ import { setupWizard } from './services/wizardState';
 import { playlistService, type PlaylistEntry } from './services/playlistService';
 import type { Credentials } from './types';
 import { parentalService } from './services/parentalService';
-import { PinPrompt } from './components/PinPrompt';
+import { PinPrompt, PinRecovery } from './components/PinPrompt';
 import { profileService } from './services/profileService';
 import { migrateScopeOnce, migrateHiddenScope } from './services/profileScope';
 import { storageSchema } from './services/storageSchema';
@@ -146,6 +146,9 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
   const [aviso, setAviso] = useState('');
   // A playlist a trocar, ou 'login' (usar outro login): os dois pedem o mesmo PIN
   const [pedindoPin, setPedindoPin] = useState<PlaylistEntry | 'login' | null>(null);
+  // "Esqueci o PIN": quem perdeu o provedor não chega às Configurações, onde
+  // ficava o resgate. Sem esta saída, "Usar outro login" virava beco sem saída.
+  const [resgatandoPin, setResgatandoPin] = useState(false);
   const outras = useMemo(() => {
     const ativa = playlistService.getActiveId();
     return playlistService.list().filter(p => p.id !== ativa);
@@ -235,9 +238,23 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
       {aviso && <p className="app-offline-hint" role="alert">{aviso}</p>}
     </div>
     {/* Fora do .app-loading: filho dele pegava a margem do fallback de gap e o véu descia */}
-    {pedindoPin && (
+    {pedindoPin && resgatandoPin && (
+      <PinRecovery
+        onRecovered={() => {
+          // A senha da conta conferiu e o PIN saiu: segue o que foi pedido
+          const alvo = pedindoPin;
+          setResgatandoPin(false);
+          setPedindoPin(null);
+          if (alvo === 'login') onOtherLogin();
+          else trocarPara(alvo);
+        }}
+        onCancel={() => setResgatandoPin(false)}
+      />
+    )}
+    {pedindoPin && !resgatandoPin && (
       <PinPrompt
         title={pedindoPin === 'login' ? 'Usar outro login' : 'Trocar de playlist'}
+        onForgot={parentalService.podeResgatar() ? () => setResgatandoPin(true) : undefined}
         hint={pedindoPin === 'login'
           ? 'Digite o PIN parental para entrar com outra conta.'
           : 'Digite o PIN parental para usar outra playlist.'}
@@ -528,6 +545,7 @@ function App() {
   // Sair apaga a conta e as playlists, e a senha da conta é o que resgata um PIN
   // esquecido: com PIN definido, só quem o sabe sai (em qualquer perfil)
   const [pedindoPinSair, setPedindoPinSair] = useState(false);
+  const [resgatandoSair, setResgatandoSair] = useState(false);
 
   const pedirLogout = () => {
     if (!parentalService.isSet()) {
@@ -660,6 +678,8 @@ function App() {
               // o player rodando embaixo dele
               setShowProfileManager(false);
               setShowGlobalSearch(false);
+              setPedindoPinSair(false);
+              setResgatandoSair(false);
               setFocusZone('content');
             }}
             onDismiss={hideReminderToast}
@@ -668,11 +688,28 @@ function App() {
 
         {showWizard && <SetupWizard onFinish={closeWizard} />}
 
-        {pedindoPinSair && (
+        {pedindoPinSair && resgatandoSair && (
+          <PinRecovery
+            enabled={!activeReminder}
+            onRecovered={() => {
+              // A senha da conta conferiu e o PIN saiu: o Sair já foi confirmado
+              setPedindoPinSair(false);
+              setResgatandoSair(false);
+              setFocusZone('sidebar');
+              handleLogout();
+            }}
+            onCancel={() => setResgatandoSair(false)}
+          />
+        )}
+
+        {pedindoPinSair && !resgatandoSair && (
           <PinPrompt
             title="Sair da conta"
             hint="Digite o PIN parental para sair. Isso apaga a conta e as playlists desta TV."
             parental
+            // O aviso de lembrete é o dono das teclas enquanto está na tela
+            enabled={!activeReminder}
+            onForgot={parentalService.podeResgatar() ? () => setResgatandoSair(true) : undefined}
             onSubmit={async (pin) => {
               const ok = await parentalService.verify(pin);
               if (!ok) return false;

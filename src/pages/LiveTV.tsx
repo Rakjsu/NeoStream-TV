@@ -613,16 +613,18 @@ export function LiveTV() {
 
     // Lembrete de programa (item 3)
     const toggleReminder = useCallback((channel: LiveStream, program: { title: string; start: number }) => {
-        const active = reminderService.toggle({
+        const estado = reminderService.toggle({
             streamId: channel.stream_id,
             channelName: channel.name,
             programTitle: program.title,
             startMs: program.start,
         });
-        setToast(active
+        setToast(estado === 'criado'
             ? `🔔 Lembrete criado: ${program.title}`
-            : `🔕 Lembrete removido: ${program.title}`);
-        return active;
+            : estado === 'cheio'
+                ? 'Não foi possível criar o lembrete: a memória da TV está cheia'
+                : `🔕 Lembrete removido: ${program.title}`);
+        return estado === 'criado';
     }, []);
 
     // Reordenar favoritos (item 17)

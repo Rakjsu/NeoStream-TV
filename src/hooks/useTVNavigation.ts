@@ -182,6 +182,13 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
             if (onPage) { event.preventDefault(); onPage('down'); }
         }
         // Actions
+        else if (event.repeat && (matchKey(event, TV_KEYS.ENTER) || matchKey(event, TV_KEYS.RED)
+            || matchKey(event, TV_KEYS.GREEN) || matchKey(event, TV_KEYS.YELLOW) || matchKey(event, TV_KEYS.BLUE))) {
+            // Segurar OK ou uma tecla colorida repete o keydown: cada repetição
+            // valia como um novo toque e confirmava sozinha o "aperte de novo"
+            // de ações sem volta (🔴 remover playlist, restaurar ponto, Sair)
+            if (onEnter || onAction) event.preventDefault();
+        }
         else if (matchKey(event, TV_KEYS.ENTER)) {
             if (onEnter || onAction) {
                 event.preventDefault();

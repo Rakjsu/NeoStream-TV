@@ -10,9 +10,10 @@
 //
 // Monta o App de verdade (Sidebar incluída) e dirige pelo teclado.
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { render, cleanup, act, screen } from '@testing-library/react';
+import { render, cleanup, act, screen, fireEvent } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { api } from './services/api';
+import { reminderService } from './services/reminderService';
 import { parentalService } from './services/parentalService';
 import type { AuthResponse } from './types';
 import App from './App';
@@ -95,6 +96,28 @@ afterEach(() => {
     sessionStorage.clear();
 });
 
+async function irParaEsqueci(): Promise<void> {
+    // O teclado do PIN tem 12 teclas em 3 colunas; "Esqueci o PIN" fica abaixo
+    for (let i = 0; i < 6; i++) tecla('ArrowDown');
+    await esvaziarEfeitos();
+    expect(document.querySelector('.pin-forgot.tv-focused')).toBeTruthy();
+    tecla('Enter');
+    await esvaziarEfeitos();
+    expect(screen.getByText(/senha da sua conta IPTV/)).toBeTruthy();
+}
+async function digitarSenhaDaConta(senha: string): Promise<void> {
+    tecla('Enter'); // campo vazio: abre o teclado do campo
+    const campo = screen.getByLabelText('Senha da conta IPTV') as HTMLInputElement;
+    await act(async () => {
+        campo.focus();
+        fireEvent.change(campo, { target: { value: senha } });
+    });
+    await act(async () => {
+        campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await esvaziarEfeitos();
+}
+
 describe('Sair da conta com PIN parental', () => {
     it('com PIN definido, dois OK em Sair NÃO apagam nada: pedem o PIN', async () => {
         contaSalva();
@@ -138,6 +161,40 @@ describe('Sair da conta com PIN parental', () => {
         expect(localStorage.getItem('neostream_credentials')).toContain('ua');
     });
 
+    it('Esqueci o PIN: a senha da conta remove o PIN e a saída segue', async () => {
+        contaSalva();
+        vi.spyOn(api, 'authenticate').mockResolvedValue(OK);
+        await parentalService.set('1234');
+        render(<App />);
+        await sairDaConta();
+
+        await irParaEsqueci();
+        await digitarSenhaDaConta('pa');
+        await screen.findByTestId('pagina-boas-vindas');
+        expect(localStorage.getItem('neostream_credentials')).toBeNull();
+        expect(parentalService.isSet()).toBe(false);
+    });
+
+    it('lembrete que dispara com o PIN aberto: Assistir fecha o PIN e o OK não digita nele', async () => {
+        contaSalva();
+        vi.spyOn(api, 'authenticate').mockResolvedValue(OK);
+        await parentalService.set('1234');
+        render(<App />);
+        await sairDaConta();
+        expect(screen.getByText(/PIN parental para sair/)).toBeTruthy();
+
+        act(() => {
+            reminderService.toggle({ streamId: 1, channelName: 'Canal 1', programTitle: 'Jogo', startMs: Date.now() + 1000 });
+        });
+        await screen.findByText(/começa já em/);
+        // O OK do aviso não pode virar o dígito 1 do PIN por baixo
+        expect(document.querySelectorAll('.pin-dot.filled, .pin-dot-filled').length).toBe(0);
+        tecla('Enter');
+        await esvaziarEfeitos();
+        expect(screen.queryByText(/PIN parental para sair/)).toBeNull();
+        expect(localStorage.getItem('neostream_credentials')).toContain('ua');
+    });
+
     it('sem PIN, continua saindo com os dois OK', async () => {
         contaSalva();
         vi.spyOn(api, 'authenticate').mockResolvedValue(OK);
@@ -169,6 +226,17 @@ describe('"Usar outro login" da tela sem conexão com PIN parental', () => {
 
         await digitar('1234');
         await screen.findByTestId('pagina-login');
+    });
+
+    it('Esqueci o PIN: sem provedor, a senha salva da conta leva ao Login (sem beco sem saída)', async () => {
+        await parentalService.set('1234');
+        await telaSemConexao();
+        expect(screen.queryByTestId('pagina-login')).toBeNull();
+
+        await irParaEsqueci();
+        await digitarSenhaDaConta('pa');
+        await screen.findByTestId('pagina-login');
+        expect(parentalService.isSet()).toBe(false);
     });
 
     it('sem PIN, abre o Login direto', async () => {

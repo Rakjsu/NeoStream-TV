@@ -28,15 +28,19 @@ function read(): ConfigSnapshot[] {
     }
 }
 
-function write(list: ConfigSnapshot[]): void {
+/** true se o retrato mais novo (o primeiro da lista) ficou guardado. */
+function write(list: ConfigSnapshot[]): boolean {
     try {
         localStorage.setItem(KEY, JSON.stringify(list));
+        return true;
     } catch {
         // Quota: um snapshot a menos é melhor que quebrar o app
         try {
             localStorage.setItem(KEY, JSON.stringify(list.slice(0, 1)));
+            return true;
         } catch {
             // desiste em silêncio
+            return false;
         }
     }
 }
@@ -63,8 +67,7 @@ export const configSnapshot = {
         const size = JSON.stringify(data).length * 2;
         if (size > MAX_SNAPSHOT_BYTES) return false;
         const list = [{ at: Date.now(), data }, ...read()].slice(0, MAX_SNAPSHOTS);
-        write(list);
-        return true;
+        return write(list);
     },
 
     /** Chamado no boot: tira um retrato se o último já tem uma semana. */
@@ -79,13 +82,13 @@ export const configSnapshot = {
      * apagada: restaurar tem que devolver o estado daquele dia, não mesclar
      * com o que veio depois. O estado de antes fica como o retrato mais novo.
      */
-    restore(index: number): boolean {
+    restore(index: number): false | { guardado: boolean } {
         // Ler o escolhido ANTES do take(): ele põe o retrato novo na frente e a
         // lista (máx. 3) desloca os índices
         const snapshot = read()[index];
         if (!snapshot) return false;
         // Guarda o estado de agora, para dar para voltar de um OK por engano
-        this.take();
+        const guardado = this.take();
         for (const key of keysOfGroup('preferencias')) {
             if (!(key in snapshot.data)) {
                 try {
@@ -102,7 +105,9 @@ export const configSnapshot = {
                 // segue
             }
         }
-        return true;
+        // guardado=false: com a memória cheia o estado de antes se perdeu, e a
+        // tela não pode prometer a volta
+        return { guardado };
     },
 
     clear(): void {

@@ -79,6 +79,8 @@ function clearTimer(id: string): void {
     }
 }
 
+export type EstadoLembrete = 'criado' | 'removido' | 'cheio';
+
 export const reminderService = {
     reminderId(streamId: number, startMs: number): string {
         return `${streamId}|${startMs}`;
@@ -111,8 +113,12 @@ export const reminderService = {
         return read().some(r => r.id === id);
     },
 
-    /** Liga/desliga o lembrete; devolve true se ficou ATIVO. */
-    toggle(input: Omit<Reminder, 'id'>): boolean {
+    /**
+     * Liga/desliga o lembrete. 'cheio' = não coube na memória nem depois da
+     * poda do cache: nada foi guardado nem armado, e quem chama não pode dizer
+     * que criou (nem que removeu).
+     */
+    toggle(input: Omit<Reminder, 'id'>): EstadoLembrete {
         const id = this.reminderId(input.streamId, input.startMs);
         const list = read();
         const index = list.findIndex(r => r.id === id);
@@ -120,15 +126,15 @@ export const reminderService = {
             list.splice(index, 1);
             write(list);
             clearTimer(id);
-            return false;
+            return 'removido';
         }
         const reminder: Reminder = { ...input, id };
         list.push(reminder);
         // Não coube nem depois da poda: sem lembrete guardado, não diz que criou
         // (o aviso ficaria armado só até a TV desligar, e o OK de novo criaria outro)
-        if (!write(list)) return false;
+        if (!write(list)) return 'cheio';
         schedule(reminder);
-        return true;
+        return 'criado';
     },
 
     remove(id: string): void {

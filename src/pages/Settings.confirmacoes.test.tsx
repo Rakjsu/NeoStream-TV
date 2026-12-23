@@ -21,8 +21,13 @@ import { setPerfilAtivo } from '../testing/fakeStorage';
 if (!globalThis.crypto?.subtle) {
     Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
 }
+// Seção onde a rolagem caiu, e o bloco pedido ao navegador
 const rolagens: string[] = [];
-Element.prototype.scrollIntoView = function (this: Element) { rolagens.push(this.id); };
+const blocos: (string | undefined)[] = [];
+Element.prototype.scrollIntoView = function (this: Element, arg?: boolean | ScrollIntoViewOptions) {
+    rolagens.push((this.closest('[id^="sec-"]') ?? this).id);
+    blocos.push(typeof arg === 'object' ? arg.block : undefined);
+};
 
 function tecla(key: string): void {
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
@@ -55,6 +60,7 @@ const irParaPlaylists = () => descerAte(() => !!document.querySelector('.setting
 beforeEach(() => {
     localStorage.clear();
     rolagens.length = 0;
+    blocos.length = 0;
 });
 afterEach(() => {
     cleanup();
@@ -180,7 +186,7 @@ describe('restore() com o retrato escolhido', () => {
         }
         // lista: [a3, a2, a1]; restaura o ÚLTIMO (a1) com a lista já nos 3
         localStorage.setItem('neostream_theme_accent', 'agora');
-        expect(configSnapshot.restore(2)).toBe(true);
+        expect(configSnapshot.restore(2)).toBeTruthy();
         expect(localStorage.getItem('neostream_theme_accent')).toBe('a1');
         expect(configSnapshot.list()[0].data['neostream_theme_accent']).toBe('agora');
     });
@@ -236,5 +242,100 @@ describe('Ligado e Desligado se distinguem, e o foco acende a linha', () => {
     it('trava parental sem PIN diz que não tem efeito, sem trocar o "Ligado"', () => {
         render(<Settings />);
         expect(screen.getAllByText('sem efeito até criar o PIN')).toHaveLength(2);
+    });
+});
+
+describe('segurar a tecla não confirma sozinho', () => {
+    /** keydown repetido: o controle manda um por ~50 ms enquanto o botão está apertado. */
+    const repetida = (key: string) => act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true }));
+    });
+
+    it('🔴 segurado arma e para: não remove nenhuma playlist', () => {
+        localStorage.setItem('neostream_playlists', JSON.stringify({
+            activeId: 'a',
+            playlists: ['a', 'b', 'c', 'd'].map((id, i) => ({
+                id, alias: id.toUpperCase(), url: `http://${id}.invalid`, username: 'u', password: 'p', addedAt: i,
+            })),
+        }));
+        render(<Settings />);
+        irParaPlaylists();
+        tecla('ArrowRight'); // B
+        vermelho();
+        for (let i = 0; i < 5; i++) repetida('ColorF0Red');
+        expect(playlistService.list()).toHaveLength(4);
+        vermelho(); // o segundo TOQUE de verdade confirma
+        expect(playlistService.list().map(p => p.id)).toEqual(['a', 'c', 'd']);
+    });
+
+    it('OK segurado em Restaurar ponto só arma', () => {
+        localStorage.setItem('neostream_theme_accent', 'azul');
+        configSnapshot.take();
+        localStorage.setItem('neostream_theme_accent', 'verde');
+        render(<Settings />);
+        descerAte(naLinha(/^Ponto de restauração/));
+        tecla('Enter');
+        for (let i = 0; i < 5; i++) repetida('Enter');
+        expect(localStorage.getItem('neostream_theme_accent')).toBe('verde');
+    });
+});
+
+describe('depois de restaurar, mais OK não desfazem', () => {
+    it('quatro OK antes do reload deixam o retrato restaurado', () => {
+        localStorage.setItem('neostream_theme_accent', 'azul');
+        configSnapshot.take();
+        localStorage.setItem('neostream_theme_accent', 'verde');
+        Object.defineProperty(window, 'location', { value: { ...window.location, reload: vi.fn() }, configurable: true });
+        vi.useFakeTimers();
+        render(<Settings />);
+        descerAte(naLinha(/^Ponto de restauração/));
+        tecla('Enter'); tecla('Enter'); // restaura: azul
+        tecla('Enter'); tecla('Enter'); // antes eram um novo par: voltava a verde
+        expect(localStorage.getItem('neostream_theme_accent')).toBe('azul');
+    });
+
+    it('com a memória cheia não promete a volta do estado de antes', () => {
+        localStorage.setItem('neostream_theme_accent', 'azul');
+        configSnapshot.take();
+        localStorage.setItem('neostream_theme_accent', 'verde');
+        const setItem = Storage.prototype.setItem;
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, chave: string, valor: string) {
+            if (chave === 'neostream_config_snapshots') throw new DOMException('cheio', 'QuotaExceededError');
+            return setItem.call(this, chave, valor);
+        });
+        vi.useFakeTimers();
+        render(<Settings />);
+        descerAte(naLinha(/^Ponto de restauração/));
+        tecla('Enter'); tecla('Enter');
+        expect(screen.getByRole('status').textContent).toBe('Preferências restauradas. Recarregando…');
+        vi.restoreAllMocks();
+    });
+});
+
+describe('o aviso não contradiz a linha', () => {
+    it('Apagar dados armado não solta aviso fixo em cima da própria linha', () => {
+        render(<Settings />);
+        descerAte(naLinha(/^Apagar dados/));
+        tecla('Enter');
+        expect(screen.getByText(/Pressione OK de novo para apagar/)).toBeTruthy();
+        expect(screen.queryByRole('status')).toBeNull();
+    });
+
+    it('mexer no foco apaga o aviso da linha anterior', () => {
+        duasPlaylists();
+        render(<Settings />);
+        irParaPlaylists(); // a ativa
+        vermelho();
+        expect(screen.getByRole('status').textContent).toContain('ativa não pode');
+        tecla('ArrowRight');
+        expect(screen.queryByRole('status')).toBeNull();
+    });
+});
+
+describe('a linha focada é rolada para o meio da tela', () => {
+    it('Buffer: o aviso do OK não cai em cima do valor novo', () => {
+        render(<Settings />);
+        descerAte(naLinha(/^Buffer \(/));
+        expect(blocos[blocos.length - 1]).toBe('center');
     });
 });

@@ -30,7 +30,7 @@ const lembrete = { streamId: 7, channelName: 'Canal', programTitle: 'Jogo', star
 describe('memória cheia de cache', () => {
     it('o lembrete é gravado (poda o cache) e fica guardado', () => {
         encherDeCache();
-        expect(reminderService.toggle(lembrete)).toBe(true);
+        expect(reminderService.toggle(lembrete)).toBe('criado');
         expect(reminderService.list()).toHaveLength(1);
         expect(fake.store.has('tmdb_550')).toBe(false);
         reminderService.remove(reminderService.list()[0].id);
@@ -53,9 +53,9 @@ describe('memória cheia de cache', () => {
 });
 
 describe('memória cheia de dado do usuário (nada a podar)', () => {
-    it('não diz que criou o lembrete: nem guardado nem armado', () => {
+    it('diz cheio (nem criou nem removeu): nem guardado nem armado', () => {
         encherDeDadoDoUsuario();
-        expect(reminderService.toggle(lembrete)).toBe(false);
+        expect(reminderService.toggle(lembrete)).toBe('cheio');
         expect(reminderService.list()).toHaveLength(0);
         // E o OK de novo tenta criar outra vez, em vez de "remover" um fantasma
         expect(reminderService.has(lembrete.streamId, lembrete.startMs)).toBe(false);

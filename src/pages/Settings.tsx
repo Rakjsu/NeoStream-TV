@@ -248,11 +248,20 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const playlistSlots = playlists.length + 1;
     const safePlaylistIndex = Math.min(playlistIndex, playlistSlots - 1);
 
+    // Nos 0,9 s entre restaurar/apagar e recarregar, OK segurado ou repetido
+    // refaria a ação: restaurar de novo voltava ao estado de antes (guardado como
+    // o retrato mais novo) e a tela alternava entre os dois até recarregar.
+    const recarregando = useRef(false);
+
     const restaurarPonto = () => {
-        if (configSnapshot.restore(snapshotIndex)) {
+        const resultado = configSnapshot.restore(snapshotIndex);
+        if (resultado) {
+            recarregando.current = true;
             themeService.apply();
             a11yService.apply();
-            setMessage('Preferências restauradas (as de antes ficaram guardadas como o ponto mais novo). Recarregando…');
+            setMessage(resultado.guardado
+                ? 'Preferências restauradas (as de antes ficaram guardadas como o ponto mais novo). Recarregando…'
+                : 'Preferências restauradas. Recarregando…');
             setTimeout(() => window.location.reload(), 900);
         }
     };
@@ -272,6 +281,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             // Qualquer movimento cancela o "OK de novo": o alvo pode ter mudado
             remocao.desarmar();
             restauracao.desarmar();
+            // E o aviso de antes fala da linha ou do item anterior
+            setMessage('');
             if (direction === 'up' || direction === 'down') {
                 setResetArmed(false); // sair da linha cancela a confirmação
                 setFocusZone((current) => {
@@ -382,6 +393,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             }
         },
         onEnter: () => {
+            if (recarregando.current) return;
             if (focusZone === 'bg') applyBackground(BACKGROUND_IDS[bgIndex]);
             else if (focusZone === 'accent') applyAccent(ACCENT_IDS[accentIndex]);
             else if (focusZone === 'lang') applyLanguage(LANGUAGES[langIndex].id);
@@ -495,11 +507,13 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     setPinMode('unlock');
                     return;
                 }
+                // Armado, a própria linha já diz "OK de novo apaga" e de quem: o
+                // aviso fixo cairia em cima dela
                 if (!resetArmed) {
                     setResetArmed(true);
-                    setMessage(`OK de novo apaga: ${DATA_GROUPS[group].label}${quemApaga(group) && ` (${quemApaga(group)})`}.`);
                 } else {
                     const result = resetGroup(group);
+                    recarregando.current = true;
                     setResetArmed(false);
                     setMessage(`${result.removed} registro(s) apagados. Recarregando…`);
                     setTimeout(() => window.location.reload(), 900);
@@ -520,6 +534,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             setAppFocusZone('sidebar');
         },
         onAction: (action) => {
+            if (recarregando.current) return;
             // 🔴 remove a playlist focada (não-ativa), no segundo toque
             if (action === 'red' && focusZone === 'playlists' && safePlaylistIndex < playlists.length) {
                 const entry = playlists[safePlaylistIndex];
@@ -563,7 +578,12 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             save: 'sec-tmdb',
             clear: 'sec-tmdb',
         };
-        document.getElementById(sectionIds[focusZone])?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        const secao = document.getElementById(sectionIds[focusZone]);
+        // A linha focada no CENTRO: com a seção encostada no pé da tela o aviso
+        // fixo do rodapé cobria justamente a linha em que se acabou de apertar OK
+        // (scroll-margin não existe no Chromium 69)
+        const alvo = secao?.querySelector('.focused') ?? secao;
+        alvo?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     // pinMode: o PinPrompt troca a página inteira e a rolagem voltava ao topo ao fechar
     }, [focusZone, pinMode]);
 
@@ -654,7 +674,6 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     } else if (action?.kind === 'resetconta') {
                         // PIN provado: o usuário ainda precisa confirmar
                         setResetArmed(true);
-                        setMessage('OK de novo apaga: Conta e perfis.');
                     } else if (action?.kind === 'gate') {
                         if (parentalService.setGates({ [action.gate]: action.value })) {
                             setGates(prev => ({ ...prev, [action.gate]: action.value }));
