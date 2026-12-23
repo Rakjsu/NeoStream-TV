@@ -69,6 +69,10 @@ export function Movies() {
     const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
+    // Id do filme em foco, para o fetch (efeito de deps vazias, que não enxerga o
+    // foco atual) saber quem acompanhar quando a lista de hoje trocar a de ontem
+    const focoIdRef = useRef<number | null>(null);
+    const [ancoraId, setAncoraId] = useState<number | null>(null);
 
     // Fetch data
     useEffect(() => {
@@ -120,6 +124,10 @@ export function Movies() {
                 const gated = kidsFilter.apply(streamsData, categoriesData);
                 setStreams(gated.items);
                 setCategories(gated.categories);
+                // O foco é um número: com título novo no topo da lista de hoje, o
+                // mesmo número passaria a apontar para OUTRO filme. Anota quem
+                // estava em foco; a posição dele na lista nova sai no render.
+                if (servedFromCache) setAncoraId(focoIdRef.current);
                 // Ficha aberta sobre um item do cache: troca pelo completo, senão
                 // ela ficaria sem sinopse, elenco e trailer
                 if (servedFromCache) {
@@ -272,6 +280,28 @@ export function Movies() {
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeMovieIndex = Math.min(focusedMovieIndex, Math.max(0, filteredStreams.length - 1));
 
+    // A lista de hoje chegou por baixo do foco: procura o filme que estava em
+    // foco NA LISTA JÁ FILTRADA E AGRUPADA. O representante do grupo de versões
+    // pode ter mudado, então vale também quem o tem como versão. Sumiu: a posição
+    // antiga fica, limitada ao fim pelo safeMovieIndex. Ajuste durante o render
+    // (como o lastFilterKey acima): setState em effect é proibido pelo lint.
+    // Só reancora quem já andou na grade: com o foco nos filtros ou no 1º card
+    // a grade fica onde está (senão os títulos novos do topo somem para cima).
+    if (ancoraId !== null) {
+        setAncoraId(null);
+        const naGrade = focusArea === 'movies' && focusZone === 'content' && focusedMovieIndex > 0;
+        const pos = filteredStreams.findIndex(stream =>
+            stream.stream_id === ancoraId ||
+            (versionsOf.get(String(stream.stream_id)) ?? []).some(v => v.stream_id === ancoraId));
+        if (naGrade) {
+            if (pos >= 0) {
+                if (pos !== focusedMovieIndex) setFocusedMovieIndex(pos);
+            } else if (safeMovieIndex !== focusedMovieIndex) {
+                setFocusedMovieIndex(safeMovieIndex);
+            }
+        }
+    }
+
     // Cards MONTADOS: uma janela de fileiras que anda com o foco e com a
     // rolagem, com teto (T020). A "fatia crescente" (`visibleCount`) ganhava
     // 24 cards a cada ↓ e nunca encolhia: descer até o item 6 mil montava 6
@@ -283,6 +313,10 @@ export function Movies() {
         foco: safeMovieIndex,
         colunas: 6, // .movies-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
         rolagemRef: scrollContainerRef,
+    });
+
+    useEffect(() => {
+        focoIdRef.current = filteredStreams[safeMovieIndex]?.stream_id ?? null;
     });
 
     // Reset on filter change
@@ -329,10 +363,16 @@ export function Movies() {
                     setFocusedMovieIndex(prev => Math.max(0, prev - 1));
                 }
             } else if (direction === 'right') {
-                // Última coluna + barra A-Z visível → entra na barra
-                if (currentCol === cols - 1 && alphabetIndex && alphabetIndex.size > 1) {
+                // Último card da fileira + barra A-Z visível → entra na barra. Fileira
+                // incompleta (letra com 1 a 5 títulos, ou a última da lista) não tem
+                // 6ª coluna: o último item da lista também vale, senão a barra ficava
+                // na tela sem caminho até ela.
+                const fimDaFileira = currentCol === cols - 1 || safeMovieIndex === totalMovies - 1;
+                if (fimDaFileira && alphabetIndex && alphabetIndex.size > 1) {
                     setFocusArea('alphabet');
-                    setAlphabetIndexFocus(0);
+                    // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
+                    const ativa = letterFilter ? [...alphabetIndex.keys()].indexOf(letterFilter) : -1;
+                    setAlphabetIndexFocus(Math.max(0, ativa));
                     return;
                 }
                 setFocusedMovieIndex(prev => Math.min(totalMovies - 1, prev + 1));
@@ -352,20 +392,29 @@ export function Movies() {
             const focusedItem = container?.querySelector('.movie-card.tv-focused') as HTMLElement;
             
             if (container && focusedItem) {
+                // 1ª fileira: volta a rolagem ao zero, onde sobram os 30px de
+                // respiro do topo. Pelo cálculo abaixo o card parava uns px
+                // abaixo disso e o anel de foco perdia 1px no alto.
+                if (safeMovieIndex < 6) {
+                    container.scrollTop = 0;
+                    return;
+                }
                 const containerRect = container.getBoundingClientRect();
                 const itemRect = focusedItem.getBoundingClientRect();
+                // getBoundingClientRect já vem com o zoom do texto; scrollTop não
+                const escala = containerRect.height / container.offsetHeight || 1;
                 
                 // If item is below the view
                 if (itemRect.bottom > containerRect.bottom) {
-                    container.scrollTop += (itemRect.bottom - containerRect.bottom) + 20;
+                    container.scrollTop += (itemRect.bottom - containerRect.bottom) / escala + 28;
                 }
                 // If item is above the view
                 else if (itemRect.top < containerRect.top) {
-                    container.scrollTop -= (containerRect.top - itemRect.top) + 20;
+                    container.scrollTop -= (containerRect.top - itemRect.top) / escala + 28;
                 }
             }
         }
-    }, [focusedMovieIndex, focusArea, focusZone]);
+    }, [focusedMovieIndex, safeMovieIndex, focusArea, focusZone]);
 
     const cycleSort = () => {
         setSortMode(prev => {
@@ -532,9 +581,17 @@ export function Movies() {
         // So os filtros MOMENTANEOS saem aqui. Decada e nota minima ficam:
         // sao preferencia gravada (catalogFilters.set) e apagar preferencia
         // com a tecla Voltar seria surpresa ruim.
-        if (searchQuery || letterFilter || genero || activeTags.length > 0 || selectedCategory !== 'all') {
-            setSearchQuery('');
+        // A letra sai SOZINHA no primeiro Voltar (era a única coisa que a pessoa
+        // tinha acabado de escolher na barra); o foco fica no mesmo título.
+        if (letterFilter) {
+            const atual = filteredStreams[safeMovieIndex];
+            const pos = atual ? ordenado.indexOf(atual) : -1;
             setLetterFilter(null);
+            setFocusedMovieIndex(Math.max(0, pos));
+            return;
+        }
+        if (searchQuery || genero || activeTags.length > 0 || selectedCategory !== 'all') {
+            setSearchQuery('');
             setGenero(null);
             setActiveTags([]);
             setSelectedCategory('all');
@@ -544,10 +601,24 @@ export function Movies() {
         setFocusZone('sidebar');
     };
 
+    // CH+/CH- pulam uma página inteira da grade (item 25). Vai pelo onPage do
+    // useTVNavigation, como em Séries: o ouvinte é o do hook (some junto com ele)
+    // e a tecla é reconhecida pelo keyCode quando a TV manda `key` 'Unidentified'.
+    const paginar = (direction: 'up' | 'down') => {
+        if (focusArea !== 'movies') return;
+        const pageSize = 6 * 3;
+        const total = filteredStreams.length;
+        if (total === 0) return;
+        setFocusedMovieIndex(direction === 'up'
+            ? Math.max(0, safeMovieIndex - pageSize)
+            : Math.min(total - 1, safeMovieIndex + pageSize));
+    };
+
     useTVNavigation({
         onNavigate: handleNavigate,
         onEnter: handleEnter,
         onBack: handleBack,
+        onPage: paginar,
         onAction: (action) => {
             if (action === 'yellow' && focusArea === 'movies') openContextMenu();
             // 🔵 = o ✕ da busca no controle (T043). Só a busca: VOLTAR na grade
@@ -582,26 +653,6 @@ export function Movies() {
         onBack: () => setContextItem(null),
     });
 
-    // CH+/CH- pulam uma página inteira da grade (item 25)
-    useEffect(() => {
-        if (!navEnabled || focusArea !== 'movies') return;
-        const cols = 6;
-        const pageSize = cols * 3;
-        const handlePageKeys = (event: KeyboardEvent) => {
-            const key = event.key || String(event.keyCode);
-            const code = event.keyCode;
-            const isUp = key === 'MediaChannelUp' || code === 427 || key === 'PageUp' || code === 33;
-            const isDown = key === 'MediaChannelDown' || code === 428 || key === 'PageDown' || code === 34;
-            if (!isUp && !isDown) return;
-            event.preventDefault();
-            setFocusedMovieIndex(prev => isUp
-                ? Math.max(0, prev - pageSize)
-                : Math.min(filteredStreams.length - 1, prev + pageSize));
-        };
-        window.addEventListener('keydown', handlePageKeys);
-        return () => window.removeEventListener('keydown', handlePageKeys);
-    }, [navEnabled, focusArea, filteredStreams.length]);
-
     const handleImageError = (streamId: number) => {
         setBrokenImages(prev => new Set(prev).add(streamId));
     };
@@ -612,6 +663,15 @@ export function Movies() {
             <div className="movies-page">
                 <div className="movies-bg-gradient" />
                 <div className="movies-loading">
+                    {/* Esqueleto mudo numa TV não se distingue de tela quebrada */}
+                    <div className="catalog-loading-text" role="status">
+                        <span>Carregando filmes</span>
+                        <div className="loading-dots">
+                            {[0, 1, 2].map(i => (
+                                <span key={i} className="loading-dot" style={{ animationDelay: `${i * 0.2}s` }} />
+                            ))}
+                        </div>
+                    </div>
                     <div className="loading-grid">
                         {Array.from({ length: 15 }).map((_, i) => (
                             <div key={i} className="skeleton-card" style={{ animationDelay: `${i * 0.05}s` }}>
@@ -682,7 +742,8 @@ export function Movies() {
                     onClick={toggleHideWatched}
                     title="Esconder assistidos"
                 >
-                    🙈
+                    {/* O title nunca aparece na TV: o nome e o estado vão no texto */}
+                    🙈 Vistos{hideWatchedOn ? ': ocultos' : ''}
                 </button>
                 <button
                     className={`toolbar-btn ${activeTags.length > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('tags') ? 'tv-focused' : ''}`}

@@ -21,11 +21,13 @@ import { ChannelAgendaOverlay } from '../components/ChannelAgendaOverlay';
 import { EpgGrid } from '../components/EpgGrid';
 import { FavoritesNowPanel, SportsPanel } from '../components/LivePanels';
 import { RemindersPanel } from '../components/RemindersPanel';
+import { quandoPorExtenso } from '../services/diaDoPrograma';
 import { reminderService } from '../services/reminderService';
 import { dentroDoArquivo } from '../services/janelaDeArquivo';
-import { favoriteOrder, isRadioChannel, isSportsCategory, type SportsEvent } from '../services/liveDiscovery';
+import { favoriteOrder, isRadioChannel, isSportsCategory, umCanalPorChave, type SportsEvent } from '../services/liveDiscovery';
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
-import { VideoPlayer, type PlayerChannel } from '../components/VideoPlayer';
+import { VideoPlayer } from '../components/VideoPlayer';
+import { COLUNAS_DA_GRADE } from './liveTvGrade';
 import './LiveTV.css';
 import { readCatalog, writeCatalog, dropCatalog, trimLive, trimCategory, type CachedLiveStream } from '../services/catalogCache';
 import { ErrorScreen } from '../components/ErrorScreen';
@@ -64,6 +66,10 @@ const TEXTO_GRADE_VAZIA: Record<MotivoGradeVazia, [string, string]> = {
     categoriaVazia: ['Esta categoria está sem canais', 'Escolha outra no menu de categorias'],
     busca: ['Nenhum canal encontrado', 'Tente buscar por outro termo'],
 };
+
+/** Botões da barra do cabeçalho, na ordem do JSX (o foco anda por esta lista). */
+type ItemDaBarra = 'variants' | 'onlyepg' | 'guide' | 'random' | 'hidden' | 'favpanel' | 'sports' | 'reminders';
+type ItemDoCabecalho = 'search' | 'menu' | ItemDaBarra;
 
 export function LiveTV() {
     const { focusZone, setFocusZone } = useFocusZone();
@@ -131,13 +137,24 @@ export function LiveTV() {
     // 'preview' = botões da ficha do canal (Assistir/⭐/🙈/variantes)
     // 'categories' = header: 0 busca, 1 menu, 2+ botões da toolbar
     const [focusArea, setFocusArea] = useState<'categories' | 'channels' | 'preview'>('channels');
-    const [focusedCategoryIndex, setFocusedCategoryIndex] = useState(0);
+    // O foco do cabeçalho guarda o NOME do item, não a posição: a barra ganha e
+    // perde botões (🙈, ⭐ Agora, ⚽ Jogos) e um índice cru passava a apontar
+    // para outro botão. `indice` é só a posição de antes, para cair no vizinho
+    // quando o item some (T017).
+    const [focoDoCabecalho, setFocoDoCabecalho] = useState<{ nome: ItemDoCabecalho; indice: number }>({ nome: 'search', indice: 0 });
     const [focusedChannelIndex, setFocusedChannelIndex] = useState(0);
     /** Canal a focar quando a lista renderizada existir (ver o efeito abaixo). */
     const canalPraFocar = useRef<number | null>(null);
     // Foco da ficha pelo NOME do botão ('play', 'agenda', 'v:<stream_id>'), não
     // pela posição: o EPG chega depois e o botão Reiniciar entra no meio
     const [previewFocus, setPreviewFocus] = useState('play');
+    /** focusArea lido dentro de efeitos que não podem reexecutar a cada tecla. */
+    const focusAreaRef = useRef(focusArea);
+    focusAreaRef.current = focusArea;
+    /** Id do canal sob o anel agora: o fetch (efeito de deps vazias) não enxerga o foco. */
+    const canalEmFoco = useRef<number | null>(null);
+    /** A categoria acabou de ser escolhida no menu: o foco vai para a grade (T-39). */
+    const focarGradeAoEscolher = useRef(false);
     const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
@@ -145,10 +162,21 @@ export function LiveTV() {
     // Reset on filter change
     useEffect(() => {
         setSelectedChannel(null);
+        // A Agenda só aparece com a ficha: sem fechá-la aqui o showAgenda ficava
+        // true com a Agenda invisível e o D-pad da página ficava desligado
+        setShowAgenda(false);
         setFocusedChannelIndex(0);
         setFocusArea(prev => (prev === 'preview' ? 'channels' : prev));
     }, [searchQuery, selectedCategory, onlyWithEpg, showOnlyHidden]);
 
+    // Escolher categoria no menu leva o foco para a grade — mas só se houver
+    // canal nela: com a lista vazia o anel sumiria da tela (item 39)
+    const escolherCategoria = (id: string) => {
+        if (id !== selectedCategory) focarGradeAoEscolher.current = true;
+        // A escolha da pessoa vale mais que a reancoragem pendente do fetch
+        canalPraFocar.current = null;
+        setSelectedCategory(id);
+    };
     // Fetch data
     useEffect(() => {
         async function fetchData() {
@@ -229,6 +257,11 @@ export function LiveTV() {
                 }
                 // Gate do perfil Kids (remove categorias adultas e seus canais)
                 const gated = kidsFilter.apply(streamsData, categoriesData);
+                // A lista de hoje pode ter títulos novos no topo: o foco é um
+                // número, e sem isto o anel passava para o canal que ocupa a
+                // posição de antes (OK/🟡/🔵 agiam no canal errado). O efeito
+                // do canalPraFocar acha o mesmo canal na lista nova (item 90)
+                if (canalEmFoco.current !== null) canalPraFocar.current = canalEmFoco.current;
                 setStreams(gated.items);
                 setCategories(gated.categories);
                 // Só restaura aqui se o cache não deu conta: repetir abriria o
@@ -340,11 +373,16 @@ export function LiveTV() {
     // Canais de esporte pro painel "Jogos de hoje" (item 12)
     const sportsChannels = useMemo(() => {
         const sportsCategoryIds = new Set(
-            categories.filter(c => isSportsCategory(c.category_name)).map(c => c.category_id)
+            categories
+                .filter(c => isSportsCategory(c.category_name) && !hiddenCatIds.has(c.category_id))
+                .map(c => c.category_id)
         );
         if (sportsCategoryIds.size === 0) return [];
-        return streams.filter(s => sportsCategoryIds.has(s.category_id));
-    }, [streams, categories]);
+        // Sem os ocultos e uma vez por canal: FHD/HD/SD do mesmo canal gastavam
+        // o teto de consultas do painel e o mesmo jogo saía repetido
+        const visiveis = streams.filter(s => sportsCategoryIds.has(s.category_id) && !hiddenIds.has(s.stream_id));
+        return umCanalPorChave(groupChannelVariants(visiveis).groups);
+    }, [streams, categories, hiddenIds, hiddenCatIds]);
 
     // Nome da categoria por id (detecção de rádio — item 13)
     const categoryNameById = useMemo(() => {
@@ -352,17 +390,6 @@ export function LiveTV() {
         for (const category of categories) map.set(category.category_id, category.category_name);
         return map;
     }, [categories]);
-
-    // Lista de canais pro player (zapping)
-    const playerChannelList = useMemo<PlayerChannel[]>(
-        () => filteredStreams.map(s => ({
-            stream_id: s.stream_id,
-            name: s.name,
-            num: s.num,
-            stream_icon: s.stream_icon,
-        })),
-        [filteredStreams]
-    );
 
     // Variante tocando → representante do grupo (senão o CH± e o overlay
     // do player não acham o canal atual na lista agrupada)
@@ -392,7 +419,7 @@ export function LiveTV() {
     const janela = useJanelaDaGrade({
         total: filteredStreams.length,
         foco: safeChannelIndex,
-        colunas: 6, // .channels-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
+        colunas: COLUNAS_DA_GRADE,
         rolagemRef: scrollContainerRef,
         fileiras: FILEIRAS_DE_CANAL,
     });
@@ -406,9 +433,40 @@ export function LiveTV() {
         if (alvo === null || filteredStreams.length === 0) return;
         canalPraFocar.current = null;
         const representante = representativeOf.get(alvo) ?? alvo;
+        // No cabeçalho o ↓ sempre vai para o canal 0: mover o índice levaria a
+        // janela da grade ao canal, com a grade fora de vista e sem quem role
+        if (focusAreaRef.current === 'categories') return;
         const indice = filteredStreams.findIndex(stream => stream.stream_id === representante);
         if (indice >= 0) setFocusedChannelIndex(indice);
     }, [filteredStreams, representativeOf]);
+
+    useEffect(() => {
+        // No cabeçalho o ↓ sempre vai para o canal 0: reancorar ali só faria
+        // a janela da grade pular para o fim da lista com a grade fora de vista
+        canalEmFoco.current = focusArea === 'categories'
+            ? null
+            : filteredStreams[safeChannelIndex]?.stream_id ?? null;
+    }, [filteredStreams, safeChannelIndex, focusArea]);
+
+    // Sem nome (categorias de hoje vazias) não há título: ele começaria no separador
+    const nomeDaCategoria = selectedCategory === 'all' ? ''
+        : selectedCategory === 'FAVORITES' ? 'Favoritos'
+        : categoryNameById.get(selectedCategory) ?? '';
+
+    // A categoria aberta sumiu da lista de hoje (aberta pela lista guardada):
+    // volta para Todos, em vez de uma grade vazia sem foco
+    useEffect(() => {
+        if (selectedCategory === 'all' || selectedCategory === 'FAVORITES') return;
+        if (categories.length === 0 || categoryNameById.has(selectedCategory)) return;
+        canalPraFocar.current = null;
+        setSelectedCategory('all');
+    }, [categories, categoryNameById, selectedCategory]);
+
+    useEffect(() => {
+        if (!focarGradeAoEscolher.current) return;
+        focarGradeAoEscolher.current = false;
+        if (filteredStreams.length > 0) setFocusArea('channels');
+    }, [selectedCategory, filteredStreams.length]);
 
     // Variantes de qualidade do canal selecionado (botões da ficha)
     // (a variante tocada vira o selectedChannel, mas o mapa só conhece o
@@ -425,7 +483,7 @@ export function LiveTV() {
 
     // Botões da toolbar na ordem do JSX — vira a extensão da zona do header
     // (sem isso, ⭐ Agora e ⚽ Jogos só abriam por mouse)
-    const toolbarItems: Array<'variants' | 'onlyepg' | 'guide' | 'random' | 'hidden' | 'favpanel' | 'sports' | 'reminders'> = [
+    const toolbarItems: ItemDaBarra[] = [
         'variants',
         'onlyepg',
         'guide',
@@ -440,8 +498,29 @@ export function LiveTV() {
         // e um botão que some deixaria o índice focado apontando pro nada
         'reminders',
     ];
-    const HEADER_BASE = 2; // 0 = busca, 1 = menu de categorias
-    const toolbarFocusIndex = (item: string) => HEADER_BASE + toolbarItems.indexOf(item as typeof toolbarItems[number]);
+    // Zona do cabeçalho: busca, menu de categorias e depois a barra
+    const headerItems: ItemDoCabecalho[] = ['search', 'menu', ...toolbarItems];
+    const achadoNoCabecalho = headerItems.indexOf(focoDoCabecalho.nome);
+    // Item que sumiu (o último favorito foi desfavoritado, o 🙈 zerou): o foco
+    // cai no vizinho que ocupa o lugar dele, nunca fora da lista
+    const headerIndex = achadoNoCabecalho >= 0
+        ? achadoNoCabecalho
+        : Math.min(focoDoCabecalho.indice, headerItems.length - 1);
+    const focarCabecalho = (indice: number) => setFocoDoCabecalho({ nome: headerItems[indice], indice });
+    const cabecalhoFocado = (item: ItemDoCabecalho) => focusArea === 'categories' && headerItems[headerIndex] === item;
+    const itemDaBarraFocado = focusArea === 'categories' ? headerItems[headerIndex] : null;
+    // Nome do botão focado, com o estado: os botões são só desenho e o title
+    // é dica de mouse (item 38)
+    const etiquetaDaBarra: Partial<Record<ItemDoCabecalho, string>> = {
+        variants: `Agrupar qualidades: ${groupVariantsOn ? 'ligado' : 'desligado'}`,
+        onlyepg: `Só canais com guia: ${onlyWithEpg ? 'ligado' : 'desligado'}`,
+        guide: 'Guia de programação',
+        random: 'Canal aleatório',
+        hidden: showOnlyHidden ? 'Voltar à lista normal' : 'Ver canais ocultos',
+        favpanel: 'Agora nos favoritos',
+        sports: 'Jogos de hoje',
+        reminders: 'Meus lembretes',
+    };
 
     // Ações da ficha (ordem dos botões navegáveis por D-pad; variantes depois).
     // O foco vai pelo NOME do botão, então o guia que chega e acrescenta o
@@ -736,9 +815,11 @@ export function LiveTV() {
             programTitle: program.title,
             startMs: program.start,
         });
+        // O dia vai na mensagem: a agenda tem vários dias e só o título não diz qual
+        const quando = quandoPorExtenso(program.start, Date.now());
         setToast(active
-            ? `🔔 Lembrete criado: ${program.title}`
-            : `🔕 Lembrete removido: ${program.title}`);
+            ? `🔔 Lembrete criado: ${program.title} · ${quando}`
+            : `🔕 Lembrete removido: ${program.title} · ${quando}`);
         return active;
     }, []);
 
@@ -781,15 +862,14 @@ export function LiveTV() {
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
         if (focusArea === 'categories') {
-            // Header: 0 = busca, 1 = menu de categorias
             if (direction === 'left') {
-                if (focusedCategoryIndex === 0) {
+                if (headerIndex === 0) {
                     setFocusZone('sidebar');
                 } else {
-                    setFocusedCategoryIndex(prev => prev - 1);
+                    focarCabecalho(headerIndex - 1);
                 }
             } else if (direction === 'right') {
-                setFocusedCategoryIndex(prev => Math.min(HEADER_BASE + toolbarItems.length - 1, prev + 1));
+                focarCabecalho(Math.min(headerItems.length - 1, headerIndex + 1));
             } else if (direction === 'down') {
                 setFocusArea('channels');
                 setFocusedChannelIndex(0);
@@ -804,7 +884,7 @@ export function LiveTV() {
                 setFocusArea('channels');
             }
         } else if (focusArea === 'channels') {
-            const cols = 6;
+            const cols = COLUNAS_DA_GRADE;
             const totalChannels = filteredStreams.length;
             // ← e ↑ partem do MESMO número que o anel mostra: 🔵/🟡 tiram o
             // card focado da lista sem passar pelo reset, e o índice cru fica
@@ -834,11 +914,23 @@ export function LiveTV() {
         }
     };
 
+    // CH+/CH− pulam 3 fileiras (uma página). A janela da grade segue o foco
+    const paginar = (direction: 'up' | 'down') => {
+        if (focusArea !== 'channels' || filteredStreams.length === 0) return;
+        const passo = COLUNAS_DA_GRADE * 3;
+        setFocusedChannelIndex(direction === 'up'
+            ? Math.max(0, safeChannelIndex - passo)
+            : Math.min(filteredStreams.length - 1, safeChannelIndex + passo));
+    };
+
     // Scroll selected item into view securely
     useEffect(() => {
-        if (focusArea === 'channels') {
+        if (focusArea === 'channels' || focusArea === 'preview') {
             const container = scrollContainerRef.current;
-            const focusedItem = container?.querySelector('.channel-card.tv-focused') as HTMLElement;
+            // Na ficha nenhum card tem tv-focused: acha-se pelo índice na janela
+            const focusedItem = (focusArea === 'channels'
+                ? container?.querySelector('.channel-card.tv-focused')
+                : container?.querySelectorAll('.channel-card')[safeChannelIndex - janela.inicio]) as HTMLElement | undefined;
 
             if (container && focusedItem) {
                 const containerRect = container.getBoundingClientRect();
@@ -852,6 +944,8 @@ export function LiveTV() {
                 }
             }
         }
+    // A janela fica fora das deps: a rolagem do mouse a move e não pode puxar a grade de volta ao foco
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [focusedChannelIndex, focusArea]);
 
     const handleEnter = (fromInput?: boolean) => {
@@ -859,12 +953,12 @@ export function LiveTV() {
         // aqui faria o IME do Tizen piscar sem parar
         if (fromInput) return;
         if (focusArea === 'categories') {
-            if (focusedCategoryIndex === 0) {
+            const item = headerItems[headerIndex];
+            if (item === 'search') {
                 searchRef.current?.open();
-            } else if (focusedCategoryIndex === 1) {
+            } else if (item === 'menu') {
                 categoryMenuRef.current?.open();
             } else {
-                const item = toolbarItems[focusedCategoryIndex - HEADER_BASE];
                 if (item === 'variants') toggleGroupVariants();
                 else if (item === 'onlyepg') toggleOnlyEpg();
                 else if (item === 'guide') setShowGuide(true);
@@ -938,6 +1032,7 @@ export function LiveTV() {
 
     useTVNavigation({
         onNavigate: handleNavigate,
+        onPage: paginar,
         onEnter: handleEnter,
         onBack: handleBack,
         onAction: handleAction,
@@ -1038,10 +1133,10 @@ export function LiveTV() {
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Buscar canais..."
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                tvFocused={cabecalhoFocado('search')}
                 onInputFocus={() => {
                     setFocusArea('categories');
-                    setFocusedCategoryIndex(0);
+                    setFocoDoCabecalho({ nome: 'search', indice: 0 });
                 }}
             />
 
@@ -1050,40 +1145,53 @@ export function LiveTV() {
                 ref={categoryMenuRef}
                 categories={categories}
                 selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
+                onSelectCategory={escolherCategoria}
                 type="live"
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 1}
+                tvFocused={cabecalhoFocado('menu')}
                 onOpenChange={setCategoryMenuOpen}
                 extraCategories={[{ category_id: 'FAVORITES', category_name: '⭐ Favoritos', parent_id: 0 }]}
                 hiddenCategoryIds={hiddenCatIds}
                 onToggleHideCategory={(id) => setHiddenCatIds(new Set(hiddenCategories.toggle(id)))}
             />
 
+            {/* Qual categoria está aberta: sem isto a grade filtrada não diz o que é */}
+            {nomeDaCategoria && (
+                <div className="livetv-categoria-titulo">
+                    {nomeDaCategoria}
+                    {' · '}{filteredStreams.length} {filteredStreams.length === 1 ? 'canal' : 'canais'}
+                </div>
+            )}
+
+            {/* Nome do botão da barra que está com o foco (item 38) */}
+            {itemDaBarraFocado && etiquetaDaBarra[itemDaBarraFocado] && (
+                <div className="livetv-toolbar-etiqueta">{etiquetaDaBarra[itemDaBarraFocado]}</div>
+            )}
+
             {/* Toolbar de filtros */}
             <div className="livetv-toolbar">
                 <button
-                    className={`toolbar-btn ${groupVariantsOn ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('variants') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${groupVariantsOn ? 'active' : ''} ${cabecalhoFocado('variants') ? 'tv-focused' : ''}`}
                     onClick={toggleGroupVariants}
                     title="Agrupar variantes de qualidade (FHD/HD/SD)"
                 >
                     🧬
                 </button>
                 <button
-                    className={`toolbar-btn ${onlyWithEpg ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('onlyepg') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${onlyWithEpg ? 'active' : ''} ${cabecalhoFocado('onlyepg') ? 'tv-focused' : ''}`}
                     onClick={toggleOnlyEpg}
                     title="Só canais com EPG (🔴)"
                 >
                     📅
                 </button>
                 <button
-                    className={`toolbar-btn ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('guide') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${cabecalhoFocado('guide') ? 'tv-focused' : ''}`}
                     onClick={() => setShowGuide(true)}
                     title="Guia de programação (grade multi-canal)"
                 >
-                    📊
+                    📊 Guia
                 </button>
                 <button
-                    className={`toolbar-btn ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('random') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${cabecalhoFocado('random') ? 'tv-focused' : ''}`}
                     onClick={randomZap}
                     title="Canal aleatório (🟢)"
                 >
@@ -1091,7 +1199,7 @@ export function LiveTV() {
                 </button>
                 {(hiddenIds.size > 0 || showOnlyHidden) && (
                     <button
-                        className={`toolbar-btn ${showOnlyHidden ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidden') ? 'tv-focused' : ''}`}
+                        className={`toolbar-btn ${showOnlyHidden ? 'active' : ''} ${cabecalhoFocado('hidden') ? 'tv-focused' : ''}`}
                         onClick={() => setShowOnlyHidden(prev => !prev)}
                         title="Ver canais ocultos"
                     >
@@ -1100,7 +1208,7 @@ export function LiveTV() {
                 )}
                 {favoriteChannels.length > 0 && (
                     <button
-                        className={`toolbar-btn ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('favpanel') ? 'tv-focused' : ''}`}
+                        className={`toolbar-btn ${cabecalhoFocado('favpanel') ? 'tv-focused' : ''}`}
                         onClick={() => setShowFavoritesPanel(true)}
                         title="Agora nos favoritos"
                     >
@@ -1109,7 +1217,7 @@ export function LiveTV() {
                 )}
                 {sportsChannels.length > 0 && (
                     <button
-                        className={`toolbar-btn ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sports') ? 'tv-focused' : ''}`}
+                        className={`toolbar-btn ${cabecalhoFocado('sports') ? 'tv-focused' : ''}`}
                         onClick={() => setShowSportsPanel(true)}
                         title="Jogos de hoje"
                     >
@@ -1117,7 +1225,7 @@ export function LiveTV() {
                     </button>
                 )}
                 <button
-                    className={`toolbar-btn ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('reminders') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${cabecalhoFocado('reminders') ? 'tv-focused' : ''}`}
                     onClick={() => setShowRemindersPanel(true)}
                     title="Meus lembretes"
                 >
@@ -1300,6 +1408,7 @@ export function LiveTV() {
             {/* Footer Hints */}
             <div className="livetv-hints">
                 <span>↑↓←→ Navegar</span>
+                <span>CH± Página</span>
                 <span>OK Ficha / Assistir</span>
                 <span>{voltarLimpaBusca ? '← Limpar busca' : '← Voltar'}</span>
                 <span className="hint-red">🔴 Só EPG</span>
@@ -1313,6 +1422,10 @@ export function LiveTV() {
                 <ChannelAgendaOverlay
                     channel={selectedChannel}
                     onClose={() => setShowAgenda(false)}
+                    onPlay={() => {
+                        setShowAgenda(false);
+                        playChannel(selectedChannel);
+                    }}
                     onPlayArchive={(programs, index) => {
                         if (selectedChannel) playArchive(selectedChannel, programs, index);
                     }}
@@ -1434,7 +1547,7 @@ export function LiveTV() {
                     autoPlay
                     contentType="live"
                     liveEpg={playerEpgFor === playingChannel.stream_id ? playerEpg : null}
-                    channelList={playerChannelList}
+                    channelList={filteredStreams}
                     currentChannelId={playerCurrentChannelId}
                     onSwitchChannel={handleSwitchChannel}
                     contentKey={`live-${playingChannel.stream_id}`}

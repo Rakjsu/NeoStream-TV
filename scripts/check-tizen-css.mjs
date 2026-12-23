@@ -22,11 +22,13 @@
 //   node scripts/check-tizen-css.mjs
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const srcDir = join(root, 'src');
+// Um argumento troca a pasta conferida (o teste da própria guarda usa uma
+// pasta de mentira, com um CSS ruim de propósito)
+const srcDir = process.argv[2] ? resolve(process.argv[2]) : join(root, 'src');
 
 /** Versão do Chromium que a TV mais velha suportada roda. */
 const CHROMIUM_ALVO = 69;
@@ -136,6 +138,16 @@ const PROIBIDOS = [
     },
 ];
 
+/**
+ * Grades de CARDS (filmes, séries, canais). `repeat(N, 1fr)` vale
+ * `minmax(auto, 1fr)`: a coluna nunca fica menor que o conteúdo, e o título
+ * `nowrap` de um card alarga a dele — capas de alturas diferentes e a 6ª
+ * coluna fora da tela, no Chromium de qualquer idade. Outras grades (.quick-grid,
+ * .home-stats) usam `1fr` de propósito e ficam de fora.
+ */
+const GRADE_DE_CARDS = /\.(movies|series|channels|cards)-grid\b/;
+const COLUNAS_SEM_PISO = /grid-template-columns\s*:\s*repeat\(\s*\d+\s*,\s*1fr\s*\)/;
+
 /** Arquivos que EXISTEM para compensar a falta de suporte. */
 const FALLBACKS = {
     gap: 'flex-gap-fallback.css',
@@ -205,6 +217,13 @@ for (const caminho of lista) {
                     );
                 }
             }
+        }
+
+        if (!ehFallback && COLUNAS_SEM_PISO.test(texto) && GRADE_DE_CARDS.test(seletor)) {
+            erros.push(
+                `${curto}:${num}  repeat(N, 1fr) em grade de cards: a coluna cresce até caber o título\n`
+                + `      → use repeat(N, minmax(0, 1fr)); as reticências do título passam a funcionar\n      ${linha.trim()}`
+            );
         }
 
         // ---- rastreio de regra, pros compensáveis ----
