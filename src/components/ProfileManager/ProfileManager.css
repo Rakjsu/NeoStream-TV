@@ -66,10 +66,6 @@
     letter-spacing: -0.02em;
 }
 
-.pm-title-icon {
-    font-size: 40px;
-}
-
 .pm-close-btn {
     width: 48px;
     height: 48px;
@@ -161,8 +157,12 @@
     background: linear-gradient(145deg, rgba(16, 185, 129, 0.15), rgba(16, 185, 129, 0.05));
 }
 
+/* Ativo E focado: o anel é o da cor de destaque, igual ao dos outros cartões;
+   o verde fica só no selo "Ativo" e no fundo. Sem isto a borda verde do ativo
+   (que vem depois) vencia a do foco e os dois estados pareciam um só. */
 .pm-profile-card.active.focused {
-    box-shadow: 0 20px 40px rgba(16, 185, 129, 0.3);
+    border-color: var(--ns-accent);
+    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.85), 0 20px 40px rgba(16, 185, 129, 0.3);
 }
 
 /* Active Badge */
@@ -205,6 +205,7 @@
 
 /* Profile Name */
 .pm-profile-name {
+    text-align: center;
     color: white;
     font-size: 18px;
     font-weight: 600;
@@ -356,14 +357,6 @@
     margin-bottom: 24px;
 }
 
-.pm-modal-icon {
-    font-size: 32px;
-}
-
-.pm-modal-icon.danger {
-    filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.5));
-}
-
 .pm-modal-header h2 {
     color: white;
     font-size: 24px;
@@ -413,6 +406,7 @@
 }
 
 .pm-avatar-option {
+    color: #fff;
     width: 48px;
     height: 48px;
     border-radius: 12px;
@@ -433,6 +427,41 @@
     border-color: #10b981;
     background: rgba(16, 185, 129, 0.2);
     box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+}
+
+/* Escolhido E com o foco em cima: anel da cor de destaque (o verde ficaria
+   igual ao do escolhido sem foco e esconderia onde o controle está). */
+.pm-avatar-option.selected.focused {
+    border-color: var(--ns-accent);
+    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.85);
+}
+
+/* PIN de perfil digitado na sala: bolinhas, como no Login e no PinPrompt */
+.pm-input-secreto {
+    -webkit-text-security: disc;
+}
+
+/* "Perfil infantil": uma linha Sim/Não, ←→ ou OK alternam */
+.pm-kids-toggle {
+    width: 100%;
+    padding: 14px 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    color: white;
+    font-size: 16px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pm-kids-toggle.on {
+    background: rgba(245, 158, 11, 0.2);
+    border-color: #f59e0b;
+}
+
+.pm-kids-toggle.tv-focused {
+    border-color: var(--ns-accent);
+    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.6);
 }
 
 /* Modal Buttons */
