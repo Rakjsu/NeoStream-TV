@@ -30,7 +30,7 @@ export const GENEROS: readonly Genero[] = [
     { id: 'acao', rotulo: 'Ação', pistas: ['acao', 'action'] },
     { id: 'aventura', rotulo: 'Aventura', pistas: ['aventura', 'adventure'] },
     { id: 'anime', rotulo: 'Anime', pistas: ['anime'] },
-    { id: 'animacao', rotulo: 'Animação', pistas: ['animacao', 'animacoes', 'animation', 'desenho'] },
+    { id: 'animacao', rotulo: 'Animação', pistas: ['animacao', 'animacoes', 'animation', 'animated', 'animado', 'animacion', 'desenho', 'dibujos', 'cartoon', 'toons'] },
     { id: 'comedia', rotulo: 'Comédia', pistas: ['comedia', 'comedy'] },
     { id: 'crime', rotulo: 'Crime', pistas: ['crime', 'policial', 'policia'] },
     { id: 'documentario', rotulo: 'Documentário', pistas: ['documentario', 'documentary', 'docs'] },
@@ -41,7 +41,16 @@ export const GENEROS: readonly Genero[] = [
     // Wars" é nome de coleção, não gênero. Categoria em inglês de guerra é
     // rara em painel brasileiro; um gênero a menos é melhor que um errado.
     { id: 'guerra', rotulo: 'Guerra', pistas: ['guerra', 'belico'] },
-    { id: 'infantil', rotulo: 'Infantil', pistas: ['infantil', 'kids', 'crianca'] },
+    // Pistas de canais e coleções infantis de listas IPTV do Brasil, de Portugal,
+    // em espanhol e em inglês. O Kids libera POR ESTA LISTA, então o que faltar
+    // aqui o adulto precisa liberar à mão em Configurações. 'infantis' e
+    // 'kid' não casam por flexão com 'infantil'/'kids', por isso entram à parte.
+    { id: 'infantil', rotulo: 'Infantil', pistas: [
+        'infantil', 'infantis', 'infantiles', 'kids', 'kid', 'crianca', 'ninos', 'children', 'miudos', 'baby', 'bebe', 'junior',
+        'disney', 'pixar', 'dreamworks', 'nickelodeon', 'nick jr', 'cartoonito', 'cartoon network', 'discovery kids', 'gloob', 'gloobinho',
+        'boomerang', 'zoo moo', 'zoomoo', 'tooncast', 'clan', 'baby tv', 'babytv', 'mundo bita', 'turma da monica', 'galinha pintadinha',
+        'peppa', 'patrulha canina', 'paw patrol', 'familia',
+    ] },
     // Nem 'show' nem 'shows': "REALITY SHOWS" e "TALK SHOWS" viravam Música
     { id: 'musica', rotulo: 'Música', pistas: ['musica', 'music'] },
     { id: 'romance', rotulo: 'Romance', pistas: ['romance', 'romantico'] },

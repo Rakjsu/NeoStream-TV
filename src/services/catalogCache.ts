@@ -241,6 +241,16 @@ export function clearCatalogCache(): void {
     }
 }
 
+/** Campos que o filtro Kids lê. Só entram quando o provedor mandou: com o
+ *  cache inteiro cheio de `is_adult: undefined` a quota apertava à toa. */
+type MarcaDeAdulto = { is_adult?: number | string | boolean; category_ids?: Array<number | string> };
+function marcaDeAdulto(item: MarcaDeAdulto): MarcaDeAdulto {
+    const marca: MarcaDeAdulto = {};
+    if (item.is_adult !== undefined && item.is_adult !== null) marca.is_adult = item.is_adult;
+    if (Array.isArray(item.category_ids) && item.category_ids.length > 0) marca.category_ids = item.category_ids;
+    return marca;
+}
+
 // ---- Podas por tipo ----
 // Só os campos que a grade e a navegação usam. O resto (plot, cast, backdrop)
 // vem do fetch real, que chega logo atrás.
@@ -251,8 +261,10 @@ export type CachedLiveStream = ReturnType<typeof trimLive>;
 export function trimLive(stream: {
     num: number; name: string; stream_id: number; stream_icon: string;
     category_id: string; epg_channel_id: string; tv_archive: number;
+    is_adult?: number | string | boolean; category_ids?: Array<number | string>;
 }) {
     return {
+        ...marcaDeAdulto(stream),
         num: stream.num,
         name: stream.name,
         stream_id: stream.stream_id,
@@ -277,8 +289,10 @@ export function trimVod(stream: {
     num: number; name: string; stream_id: number; stream_icon: string; category_id: string;
     rating: string; rating_5based: number; added: string; container_extension: string;
     release_date?: string; tmdb_id?: string;
+    is_adult?: number | string | boolean; category_ids?: Array<number | string>;
 }) {
     return {
+        ...marcaDeAdulto(stream),
         num: stream.num,
         name: stream.name,
         stream_id: stream.stream_id,
@@ -302,8 +316,10 @@ export function trimSeries(series: {
     num: number; name: string; series_id: number; cover: string; category_id: string;
     rating: string; rating_5based: number; last_modified: string;
     release_date?: string; tmdb_id?: string;
+    is_adult?: number | string | boolean; category_ids?: Array<number | string>;
 }) {
     return {
+        ...marcaDeAdulto(series),
         num: series.num,
         name: series.name,
         series_id: series.series_id,

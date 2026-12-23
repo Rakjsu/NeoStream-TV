@@ -10,6 +10,7 @@ import { storage } from '../services/storage';
 import { epgService, type ChannelEpg, type EpgProgram } from '../services/epgService';
 import { zapHistory, hiddenChannels, hiddenCategories, liveToggles } from '../services/liveExtras';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
 import { useWatchSession } from '../hooks/useWatchSession';
 import { groupChannelVariants, qualityLabel, variantFailoverIndex, nextFailoverVariant } from '../services/channelVariants';
 import type { LiveStream, Category } from '../types';
@@ -1247,6 +1248,7 @@ export function LiveTV() {
                             parecer o provedor perdendo os canais (T128) */}
                         <p>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0]}</p>
                         <span>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1]}</span>
+                        <KidsSemCategoriaAviso tipo="live" />
                     </div>
                 ) : (
                     <div className="channels-grid" ref={janela.gradeRef}>

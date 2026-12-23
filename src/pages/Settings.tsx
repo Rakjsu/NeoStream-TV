@@ -18,6 +18,7 @@ import { PinPrompt, PinRecovery } from '../components/PinPrompt';
 import { RemoteGuide } from '../components/RemoteGuide';
 import { DiagnosticsOverlay, QrBackupOverlay } from '../components/SystemOverlays';
 import { WrappedOverlay } from '../components/WrappedOverlay';
+import { KidsCategoriasEditor } from '../components/KidsCategoriasEditor';
 import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
 import './Settings.css';
@@ -29,7 +30,7 @@ type FocusZone =
     | 'qualitycap' | 'autonext' | 'resume' | 'buffer'
     | 'contrast' | 'textscale' | 'motion' | 'burnin'
     | 'account'
-    | 'parentalpin' | 'gatesettings' | 'gatekids'
+    | 'parentalpin' | 'gatesettings' | 'gatekids' | 'kidscats'
     | 'guide' | 'diag' | 'qrbackup' | 'snapshot' | 'reset'
     | 'wrapped' | 'input' | 'save' | 'clear';
 
@@ -41,7 +42,7 @@ const ZONES: FocusZone[] = [
     'qualitycap', 'autonext', 'resume', 'buffer',
     'contrast', 'textscale', 'motion', 'burnin',
     'account',
-    'parentalpin', 'gatesettings', 'gatekids',
+    'parentalpin', 'gatesettings', 'gatekids', 'kidscats',
     'guide', 'diag', 'qrbackup', 'snapshot', 'reset',
     'wrapped', 'input', 'save', 'clear',
 ];
@@ -129,6 +130,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         | null
         | { kind: 'removepin' }
         | { kind: 'resetconta' }
+        | { kind: 'kidscats' }
         | { kind: 'gate'; gate: 'settings' | 'leaveKids'; value: boolean }
     >(null);
     // Mexer nas travas exige ter provado o PIN nesta visita. Sem PIN definido,
@@ -147,6 +149,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     // Estatísticas (lidas 1x ao abrir a página) + Wrapped
     const [usage] = useState<UsageSummary>(() => usageStats.summary());
     const [showWrapped, setShowWrapped] = useState(false);
+    const [showKidsCats, setShowKidsCats] = useState(false);
 
     // Zonas ativas: 'wrapped' só existe quando há estatística (o botão só
     // renderiza nesse caso — zona invisível virava parada morta do D-pad)
@@ -239,7 +242,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const safePlaylistIndex = Math.min(playlistIndex, playlistSlots - 1);
 
     useTVNavigation({
-        enabled: appFocusZone === 'content' && !editing && !showWrapped
+        enabled: appFocusZone === 'content' && !editing && !showWrapped && !showKidsCats
             && pinMode === 'none' && !showGuide && !showDiag && !showQr,
         onNavigate: (direction) => {
             if (direction === 'up' || direction === 'down') {
@@ -449,6 +452,15 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     setPinMode('define');
                 }
             }
+            else if (focusZone === 'kidscats') {
+                // Mexer no que o Kids vê exige o PIN, como as travas
+                if (!parentalUnlocked) {
+                    setAfterUnlock({ kind: 'kidscats' });
+                    setPinMode('unlock');
+                    return;
+                }
+                setShowKidsCats(true);
+            }
             else if (focusZone === 'guide') setShowGuide(true);
             else if (focusZone === 'diag') setShowDiag(true);
             else if (focusZone === 'qrbackup') setShowQr(true);
@@ -525,6 +537,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             parentalpin: 'sec-parental',
             gatesettings: 'sec-parental',
             gatekids: 'sec-parental',
+            kidscats: 'sec-parental',
             guide: 'sec-sistema',
             diag: 'sec-sistema',
             qrbackup: 'sec-sistema',
@@ -609,6 +622,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     ? 'Digite o PIN atual para removê-lo.'
                     : afterUnlock?.kind === 'resetconta'
                         ? 'Apagar "Conta e perfis" remove o PIN junto. Digite-o para continuar.'
+                    : afterUnlock?.kind === 'kidscats'
+                        ? 'Digite o PIN para escolher as categorias do Kids.'
                     : 'Digite o PIN para mudar as travas do controle parental.'}
                 onSubmit={async (pin) => {
                     const ok = await parentalService.verify(pin);
@@ -626,6 +641,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         // PIN provado: o usuário ainda precisa confirmar
                         setResetArmed(true);
                         setMessage('OK de novo apaga: Conta e perfis.');
+                    } else if (action?.kind === 'kidscats') {
+                        setShowKidsCats(true);
                     } else if (action?.kind === 'gate') {
                         if (parentalService.setGates({ [action.gate]: action.value })) {
                             setGates(prev => ({ ...prev, [action.gate]: action.value }));
@@ -964,6 +981,11 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                             {gates.leaveKids ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
+
+                    <div className="settings-row">
+                        <span className="settings-label">Categorias que o Kids pode ver</span>
+                        <span className={`settings-value ${focusZone === 'kidscats' ? 'focused' : ''}`}>OK abre</span>
+                    </div>
                     <p className="settings-muted">
                         {pinSet
                             ? 'Sem o PIN não dá pra sair do modo Kids nem mexer aqui.'
@@ -1128,6 +1150,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     {message && <p className="settings-message">{message}</p>}
                 </section>
             </div>
+
+            {showKidsCats && <KidsCategoriasEditor onClose={() => setShowKidsCats(false)} />}
 
             {/* Retrospectiva (Wrapped) */}
             {showWrapped && (

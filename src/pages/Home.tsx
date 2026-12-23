@@ -11,6 +11,7 @@ import { categoryAffinity, scoreRecommendations, spinRoulette, newEpisodes, norm
 import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
@@ -621,6 +622,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     <div className="stat-label">Séries</div>
                 </button>
             </section>
+            {!loading && <KidsSemCategoriaAviso tipo="todos" />}
 
             {/* Content Rows - Matching Original App */}
             <section className="home-content">
