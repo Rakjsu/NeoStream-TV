@@ -18,7 +18,7 @@ import { PinPrompt, PinRecovery } from '../components/PinPrompt';
 import { RemoteGuide } from '../components/RemoteGuide';
 import { DiagnosticsOverlay, QrBackupOverlay } from '../components/SystemOverlays';
 import { WrappedOverlay } from '../components/WrappedOverlay';
-import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
 import './Settings.css';
 
@@ -1091,6 +1091,15 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                             setEditing(true);
                         }}
                         onBlur={() => setEditing(false)}
+                        // O hook da página fica desligado durante a edição (religá-lo
+                        // faria o OK reabrir o teclado em laço), então OK, Concluído,
+                        // Cancelar e Voltar fecham o campo por aqui
+                        onKeyDown={(event) => {
+                            if (!teclaFechaCampo(event)) return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            inputRef.current?.blur();
+                        }}
                         placeholder="Cole sua chave TMDB aqui"
                         autoComplete="off"
                         spellCheck={false}

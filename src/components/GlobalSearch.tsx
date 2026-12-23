@@ -3,7 +3,7 @@
 // ficha. Acessível pela sidebar (🔍) — a página atrás fica com foco 'overlay'.
 
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { loadSearchCatalog, searchIn, type SearchCatalogData } from '../services/searchCatalog';
+import { loadSearchCatalog, searchIn, searchTypo, type SearchCatalogData } from '../services/searchCatalog';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useWatchSession } from '../hooks/useWatchSession';
 import { api } from '../services/api';
@@ -63,10 +63,15 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
 
     const results = useMemo<ResultItem[]>(() => {
         if (!catalog || query.trim().length < 2) return [];
+        const canais = searchIn(catalog.channels, query, GROUP_LIMIT);
+        const filmes = searchIn(catalog.movies, query, GROUP_LIMIT);
+        const series = searchIn(catalog.series, query, GROUP_LIMIT);
+        // Erro de digitação só se as três listas voltaram vazias.
+        const vazio = canais.length + filmes.length + series.length === 0;
         return [
-            ...searchIn(catalog.channels, query, GROUP_LIMIT).map(channel => ({ kind: 'channel' as const, channel })),
-            ...searchIn(catalog.movies, query, GROUP_LIMIT).map(movie => ({ kind: 'movie' as const, movie })),
-            ...searchIn(catalog.series, query, GROUP_LIMIT).map(series => ({ kind: 'series' as const, series })),
+            ...(vazio ? searchTypo(catalog.channels, query, GROUP_LIMIT) : canais).map(channel => ({ kind: 'channel' as const, channel })),
+            ...(vazio ? searchTypo(catalog.movies, query, GROUP_LIMIT) : filmes).map(movie => ({ kind: 'movie' as const, movie })),
+            ...(vazio ? searchTypo(catalog.series, query, GROUP_LIMIT) : series).map(series => ({ kind: 'series' as const, series })),
         ];
     }, [catalog, query]);
 
@@ -123,13 +128,15 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
                 onClose();
             }
         },
-        onEnter: () => {
+        onEnter: (fromInput) => {
             if (safeIndex < 0) {
                 // OK no input: com resultados, desce pra lista (refocar o
                 // input criava um loop — resultados inalcançáveis por D-pad)
                 if (results.length > 0) {
                     setFocusedIndex(0);
-                } else {
+                } else if (!fromInput) {
+                    // Vindo do campo (OK ou Concluído) o hook acabou de fechar o
+                    // teclado: refocar aqui o reabriria na hora, em laço
                     inputRef.current?.focus();
                 }
                 return;
@@ -150,7 +157,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
     const resultLabel = (item: ResultItem): { icon: string; name: string; type: string } => {
         if (item.kind === 'channel') return { icon: '📺', name: item.channel.name, type: 'Canal' };
         if (item.kind === 'movie') return { icon: '🎬', name: item.movie.name, type: 'Filme' };
-        return { icon: '🎞', name: item.series.name, type: 'Série' };
+        return { icon: '🍿', name: item.series.name, type: 'Série' };
     };
 
     return (

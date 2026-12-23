@@ -138,6 +138,21 @@ const FICHA = `
   </div>
 </div></div></div>`;
 
+const LOGIN = `
+<div class="login-container"><div class="login-content">
+  <div class="login-logo"><h1 class="login-title">NeoStream</h1><div class="login-badge"><span>IPTV LOGIN</span></div></div>
+  <div class="login-main">
+    <form class="login-form">
+      <div class="login-error"><span>Usuário ou senha incorretos</span></div>
+      <div class="login-field"><label>Servidor</label>
+        <div class="login-input-wrap focused"><input /><span class="login-input-hint">OK para editar</span></div></div>
+      <div class="login-checkboxes"><div class="login-checkbox"><span class="login-checkbox-mark"></span><span>Incluir TV</span></div></div>
+      <div class="login-buttons"><button class="login-btn login-btn-primary"><span>Entrar</span></button></div>
+    </form>
+    <div class="login-hint"><span>Setas navegam</span></div>
+  </div>
+</div></div>`;
+
 /** [tela, seletor dentro da tela, piso em px] */
 const PISOS: Array<[string, string, number]> = [
     ['home', '.home-page .content-card .card-title', LEITURA],
@@ -171,9 +186,16 @@ const PISOS: Array<[string, string, number]> = [
     ['ficha', '.modal-content .season-tab', SELO],
     ['ficha', '.modal-content .episode-number', SELO],
     ['ficha', '.modal-content .cast-character', SELO],
+    ['login', '.login-container .login-field label', LEITURA],
+    ['login', '.login-container .login-input-hint', SELO],
+    ['login', '.login-container .login-badge', SELO],
+    ['login', '.login-container .login-error', LEITURA],
+    ['login', '.login-container .login-checkbox', LEITURA],
+    ['login', '.login-container .login-btn', LEITURA],
+    ['login', '.login-container .login-hint', LEITURA],
 ];
 
-const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA };
+const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN };
 
 let estilos: HTMLStyleElement[] = [];
 

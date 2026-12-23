@@ -68,12 +68,28 @@ interface UseTVNavigationOptions {
 // Backspace esta na lista do BACK).
 const ehNumero = (codigo: string) => /^\d+$/.test(codigo);
 
-const matchKey = (event: KeyboardEvent, codes: string[]): boolean => {
+const matchKey = (event: Pick<KeyboardEvent, 'key' | 'keyCode'>, codes: string[]): boolean => {
     const nome = event.key;
     if (nome && nome !== 'Unidentified' && codes.some(c => !ehNumero(c) && c === nome)) return true;
     const numero = String(event.keyCode);
     return event.keyCode > 0 && codes.some(c => ehNumero(c) && c === numero);
 };
+
+// Teclado nativo da TV (IME): "Concluído" manda keyCode 65376 e "Cancelar"
+// 65385 (documentação Samsung, Keyboard/IME), com event.key 'Unidentified'.
+// O app é quem tem de tirar o foco do campo; sem isto as setas ficavam mortas.
+const TECLA_CONCLUIDO = ['65376'];
+const TECLA_CANCELAR = ['65385'];
+
+/**
+ * Tecla que, DENTRO de um campo de texto, fecha o teclado: OK, Concluído,
+ * Cancelar e as de Voltar. Para os onKeyDown próprios dos campos (Login e
+ * chave TMDB), onde o hook está desligado ou não pode decidir sozinho.
+ */
+export function teclaFechaCampo(event: Pick<KeyboardEvent, 'key' | 'keyCode'>): boolean {
+    return event.key === 'Done' || event.key === 'Go' || event.key === 'Escape' ||
+        matchKey(event, ['Enter', '13', '29443', 'Select', '10009', '461', 'XF86Back', ...TECLA_CONCLUIDO, ...TECLA_CANCELAR]);
+}
 
 /** Quanto tempo o elemento focado fica "apertado" depois do OK. */
 const PRESSIONADO_MS = 140;
@@ -111,7 +127,14 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
             // Dentro de input, espaço (32) é TEXTO — só Enter/OK de verdade
             // fecha o teclado (buscar "ESPN 2" precisa do espaço)
-            if (matchKey(event, ['Enter', '13', '29443', 'Select'])) {
+            if (matchKey(event, TECLA_CANCELAR)) {
+                // Cancelar do teclado: só fecha, não é pedido de Voltar da tela
+                event.preventDefault();
+                event.stopPropagation();
+                target.blur();
+                return;
+            }
+            if (matchKey(event, ['Enter', '13', '29443', 'Select', ...TECLA_CONCLUIDO])) {
                 event.preventDefault();
                 event.stopPropagation();
                 target.blur();

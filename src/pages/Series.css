@@ -275,6 +275,13 @@
     scrollbar-color: rgba(var(--ns-accent-rgb), 0.4) transparent;
 }
 
+/* A barra A-Z é fixa e a grade não a enxergava: a última coluna ficava atrás
+   das letras. Com a barra na tela, a grade reserva a faixa dela (mesma conta
+   de Filmes, T024). */
+.series-content.com-az {
+    padding-right: 56px;
+}
+
 .series-content::-webkit-scrollbar {
     width: 6px;
 }
@@ -291,7 +298,7 @@
 /* Series Grid - Poster Cards */
 .series-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 16px;
 }
 
