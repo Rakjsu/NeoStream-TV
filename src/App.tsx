@@ -144,7 +144,8 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
   // playlists já salvas na TV (sem isto era redigitar tudo no D-pad)
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [aviso, setAviso] = useState('');
-  const [pedindoPin, setPedindoPin] = useState<PlaylistEntry | null>(null);
+  // A playlist a trocar, ou 'login' (usar outro login): os dois pedem o mesmo PIN
+  const [pedindoPin, setPedindoPin] = useState<PlaylistEntry | 'login' | null>(null);
   const outras = useMemo(() => {
     const ativa = playlistService.getActiveId();
     return playlistService.list().filter(p => p.id !== ativa);
@@ -170,13 +171,20 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
     },
     onEnter: () => {
       if (focusedIndex === 0) onRetry();
-      else if (focusedIndex === 1) onOtherLogin();
+      else if (focusedIndex === 1) pedirOutroLogin();
       else escolherPlaylist(outras[focusedIndex - 2]);
     },
     // Voltar aqui fecha o app (certificação Samsung), como nas boas-vindas;
     // "Usar outro login" é o botão
     onBack: onRequestExit,
   });
+
+  // Outro login troca a senha que resgata o PIN ("esqueci o PIN" compara com a
+  // conta atual): com PIN definido, qualquer um com o controle abriria a porta
+  function pedirOutroLogin() {
+    if (parentalService.isSet()) setPedindoPin('login');
+    else onOtherLogin();
+  }
 
   // Trocar de provedor aqui é o mesmo poder das Configurações: mesmo PIN
   function escolherPlaylist(entry: PlaylistEntry | undefined) {
@@ -206,7 +214,7 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
         </button>
         <button
           className={`app-offline-retry app-offline-secondary ${focusedIndex === 1 ? 'tv-focused' : ''}`}
-          onClick={onOtherLogin}
+          onClick={pedirOutroLogin}
         >
           👤 Usar outro login
         </button>
@@ -229,15 +237,18 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
     {/* Fora do .app-loading: filho dele pegava a margem do fallback de gap e o véu descia */}
     {pedindoPin && (
       <PinPrompt
-        title="Trocar de playlist"
-        hint="Digite o PIN parental para usar outra playlist."
+        title={pedindoPin === 'login' ? 'Usar outro login' : 'Trocar de playlist'}
+        hint={pedindoPin === 'login'
+          ? 'Digite o PIN parental para entrar com outra conta.'
+          : 'Digite o PIN parental para usar outra playlist.'}
         parental
         onSubmit={async (pin) => {
           const ok = await parentalService.verify(pin);
           if (!ok) return false;
-          const entry = pedindoPin;
+          const alvo = pedindoPin;
           setPedindoPin(null);
-          trocarPara(entry);
+          if (alvo === 'login') onOtherLogin();
+          else trocarPara(alvo);
           return true;
         }}
         onCancel={() => setPedindoPin(null)}
@@ -514,6 +525,20 @@ function App() {
     if (!setupWizard.isDone() && !addingPlaylist) openWizard();
   };
 
+  // Sair apaga a conta e as playlists, e a senha da conta é o que resgata um PIN
+  // esquecido: com PIN definido, só quem o sabe sai (em qualquer perfil)
+  const [pedindoPinSair, setPedindoPinSair] = useState(false);
+
+  const pedirLogout = () => {
+    if (!parentalService.isSet()) {
+      handleLogout();
+      return;
+    }
+    // O PIN tem D-pad próprio: a sidebar se cala enquanto ele está na tela
+    setPedindoPinSair(true);
+    setFocusZone('overlay');
+  };
+
   const handleLogout = () => {
     api.logout();
     storage.clearCredentials();
@@ -593,7 +618,7 @@ function App() {
         <Sidebar
           activeItem={currentPage}
           onItemSelect={handlePageChange}
-          onLogout={handleLogout}
+          onLogout={pedirLogout}
           onProfileClick={openProfileManager}
           onBack={() => {
             // Na sidebar, Voltar sobe um degrau: qualquer página → Home;
@@ -642,6 +667,26 @@ function App() {
         )}
 
         {showWizard && <SetupWizard onFinish={closeWizard} />}
+
+        {pedindoPinSair && (
+          <PinPrompt
+            title="Sair da conta"
+            hint="Digite o PIN parental para sair. Isso apaga a conta e as playlists desta TV."
+            parental
+            onSubmit={async (pin) => {
+              const ok = await parentalService.verify(pin);
+              if (!ok) return false;
+              setPedindoPinSair(false);
+              setFocusZone('sidebar'); // senão o próximo login abre com o D-pad mudo
+              handleLogout();
+              return true;
+            }}
+            onCancel={() => {
+              setPedindoPinSair(false);
+              setFocusZone('sidebar');
+            }}
+          />
+        )}
 
         {showGlobalSearch && (
           <GlobalSearch
