@@ -4,10 +4,14 @@ import pkg from './package.json'
 import react from '@vitejs/plugin-react'
 import legacy from '@vitejs/plugin-legacy'
 
-// Identifica O build que esta na TV (item T092): SHA curto do git + data.
+// Identifica O build que esta na TV (item T092): SHA curto do git + data e hora
+// LOCAIS de quem builda (UTC viraria 'amanha' a noite, e o checklist manda
+// conferir que e o de hoje). A hora separa dois builds do mesmo commit no dia.
 // Sem git (ZIP baixado, CI sem historico), cai em 'dev'.
 function buildId() {
-  const data = new Date().toISOString().slice(0, 10)
+  const d = new Date()
+  const dois = (n: number) => String(n).padStart(2, '0')
+  const data = `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())} ${dois(d.getHours())}:${dois(d.getMinutes())}`
   try {
     const sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()
@@ -47,7 +51,7 @@ export default defineConfig({
       // Sem os chunks legacy, os polyfills de BIBLIOTECA passam a ser
       // responsabilidade daqui: Object.fromEntries e do Chrome 73 e o codigo
       // usa (progressService). Sintaxe (?. e ?? sao do Chrome 80) quem resolve
-      // e o build.target abaixo.
+      // e o esbuild, pelo modernTargets acima.
       modernPolyfills: true,
     }),
   ],

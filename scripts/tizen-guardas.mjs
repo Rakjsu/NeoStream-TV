@@ -1,7 +1,8 @@
 // Conferências do empacotamento Tizen que não dependem do disco: ficam aqui,
 // separadas do build-tizen.mjs, para o vitest poder exercitá-las com texto.
 
-import { X509Certificate } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parse } from 'acorn';
 
 /** O Chromium 69 (Tizen 5.5) entende tudo do ES2019; ?. e ?? são do Chrome 80. */
@@ -35,41 +36,25 @@ export function scriptsInline(html) {
     return achados;
 }
 
-export const DIAS_DE_AVISO = 30;
-
 /**
- * Validade do certificado de AUTOR embutido numa assinatura do Tizen
- * (author-signature.xml). Devolve null se o arquivo não tem certificado legível.
+ * Sintaxe de TUDO o que irá para a TV: os .js de uma pasta (assets) e os
+ * <script> escritos à mão no index.html. Devolve uma mensagem por problema.
  */
-export function validadeDoCertificado(xmlDaAssinatura, agora = new Date()) {
-    const m = xmlDaAssinatura.match(/<X509Certificate>([\s\S]*?)<\/X509Certificate>/);
-    if (!m) return null;
-    let validoAte;
-    try {
-        const base64 = m[1].replace(/\s+/g, '');
-        validoAte = new Date(new X509Certificate(Buffer.from(base64, 'base64')).validTo);
-    } catch {
-        return null;
-    }
-    if (Number.isNaN(validoAte.getTime())) return null;
-    const dias = Math.floor((validoAte.getTime() - agora.getTime()) / 86400000);
-    const estado = validoAte <= agora ? 'vencido' : dias < DIAS_DE_AVISO ? 'vencendo' : 'ok';
-    return { validoAte, dias, estado };
-}
-
-/** Texto do aviso, ou null quando não há o que avisar. */
-export function avisoDeCertificado(validade) {
-    if (!validade || validade.estado === 'ok') return null;
-    const quando = validade.validoAte.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
-    const situacao =
-        validade.estado === 'vencido'
-            ? `VENCEU em ${quando}`
-            : `vence em ${quando} (faltam ${validade.dias} dia(s))`;
-    return (
-        `AVISO: o certificado de autor do ultimo pacote assinado ${situacao}.\n` +
-        '  Renove a partir do MESMO author.p12 (nunca crie um autor novo: a TV so aceita\n' +
-        '  atualizar por cima com a mesma chave). Passo a passo em docs/CHECKLIST_TIZEN.md.'
+export function errosDeSintaxeDoPacote(pastaAssets, html) {
+    const alvos = readdirSync(pastaAssets)
+        .filter(nome => nome.endsWith('.js'))
+        .map(nome => ({ nome: `tizen/assets/${nome}`, codigo: readFileSync(join(pastaAssets, nome), 'utf8'), linhaInicial: 1 }));
+    scriptsInline(html).forEach(({ codigo, linhaInicial }, i) =>
+        alvos.push({ nome: `tizen/index.html (script inline ${i + 1})`, codigo, linhaInicial })
     );
+    const erros = [];
+    for (const alvo of alvos) {
+        const erro = erroDeSintaxe(alvo.codigo);
+        if (erro) {
+            erros.push(`${alvo.nome} nao e JavaScript ES${ECMA_DA_TV}: ${erro.mensagem} (linha ${erro.linha + alvo.linhaInicial - 1}, coluna ${erro.coluna})`);
+        }
+    }
+    return { lidos: alvos.length, erros };
 }
 
 /** Linhas "arquivo  antes → depois (+delta)" para o que mudou em relação ao baseline. */

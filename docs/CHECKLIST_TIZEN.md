@@ -51,7 +51,7 @@ que o CI recusaria.
 - [ ] `tizen/config.xml` com `id`/`version` corretos para release
 - [ ] Empacotar só com `npm run package:tizen` (build, build-web e package numa
       receita que para no primeiro erro). Depois de instalar, a tela de
-      diagnóstico mostra o build (SHA + data): confira que é o de hoje
+      diagnóstico mostra o build (SHA + data e hora locais, linha "Build"): confira que é o de hoje
 - [ ] Certificado de assinatura dentro da validade (seção abaixo). O
       `npm run build:tizen` avisa quando o último pacote assinado está a menos
       de 30 dias do vencimento
@@ -65,7 +65,7 @@ que o CI recusaria.
 ## Certificado de assinatura (validade e renovação)
 O certificado de **autor** que assina o `.wgt` tem validade de um ano. O atual
 (perfil `NeoStreamTV`, CN=Rakjsu) vale de 23/12/2025 a **23/12/2026 03:48 UTC**
-(22:48 de 22/12 no horário de Brasília); o de **distribuidor** (CN=TizenSDK) vence
+(00:48 de 23/12 no horário de Brasília); o de **distribuidor** (CN=TizenSDK) vence
 25 segundos depois. Passada a hora, um pacote assinado com eles pode deixar de
 instalar na TV.
 

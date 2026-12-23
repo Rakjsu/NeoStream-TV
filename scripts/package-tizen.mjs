@@ -9,9 +9,10 @@
 // Assinar exige o certificado do dono: este script não o cria nem o toca.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { avisoDoUltimoPacote } from './tizen-pacote.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const perfil = process.argv[2] || process.env.TIZEN_PROFILE || 'NeoStreamTV';
@@ -33,6 +34,10 @@ function passo(titulo, comando, args) {
 
 const aspas = texto => `"${texto}"`;
 
+// Antes de tudo: se o build falhar, o .wgt de outro dia não pode ficar lá
+// esperando o `install`.
+rmSync(pacote, { force: true });
+
 passo('build do app (build-tizen.mjs)', 'node', ['scripts/build-tizen.mjs']);
 passo('tizen build-web', aspas(tizen), ['build-web', '--', aspas(join(root, 'tizen'))]);
 passo(
@@ -45,5 +50,8 @@ if (!existsSync(pacote)) {
     console.error(`\nO tizen package terminou sem erro, mas ${pacote} nao existe. Nao instale nada.`);
     process.exit(1);
 }
+// O tizen package acabou de gerar a assinatura: é agora que ela vale conferir.
+const aviso = avisoDoUltimoPacote(root);
+if (aviso) console.warn(`\n${aviso}`);
 console.log(`\nPronto: ${pacote}`);
-console.log(`Instalar: ${aspas(tizen)} install -n NeoStreamTV.wgt -s <IP_DA_TV>:26101 -- ${aspas(saida)}`);
+console.log(`Instalar: & ${aspas(tizen)} install -n NeoStreamTV.wgt -s <IP_DA_TV>:26101 -- ${aspas(saida)}`);
