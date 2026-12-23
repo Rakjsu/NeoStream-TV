@@ -209,6 +209,24 @@ async function escolherCategoria(descidas: number) {
 }
 
 describe('item 39 — qual categoria está aberta', () => {
+    it('a categoria aberta some da lista de hoje: volta para Todos, sem título "Favoritos" e com foco', async () => {
+        const antigos = [canal(1), canal(2), canal(3), canal(4, '2'), canal(5, '2')];
+        const entregar = await segundaVisita(antigos, [
+            CATEGORIAS[0],
+            { category_id: '20', category_name: 'Esportes', parent_id: 0 },
+            CATEGORIAS[2],
+        ]);
+        await escolherCategoria(3); // Esportes
+        expect(document.querySelector('.livetv-categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
+
+        // Hoje Esportes tem outro id e a lista guardada não casa mais
+        const hoje = antigos.map(c => c.category_id === '2' ? { ...c, category_id: '20' } : c);
+        await entregar(hoje);
+        await waitFor(() => expect(document.querySelector('.livetv-categoria-titulo')).toBeNull());
+        expect(document.querySelectorAll('.channel-card').length).toBe(5);
+        expect(anel(), 'primeiro canal, não o antigo').toBe('Canal n1');
+    });
+
     const CANAIS = [canal(1), canal(2), canal(3), canal(4, '2'), canal(5, '2')];
 
     it('o título diz a categoria e quantos canais ela tem, e o foco vai para o primeiro canal', async () => {
@@ -290,38 +308,95 @@ describe('item 37 — CH+/CH− pulam uma página na grade', () => {
     });
 });
 
+/**
+ * 1ª visita grava o catálogo; na 2ª ele aparece na hora e o de hoje fica
+ * pendente até `chegou(...)`.
+ */
+async function segundaVisita(antigos: LiveStream[], categoriasDeHoje: Category[] = CATEGORIAS) {
+    const primeira = await montar(antigos);
+    primeira.unmount();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    vi.restoreAllMocks();
+
+    let chegou!: (lista: LiveStream[]) => void;
+    vi.spyOn(api, 'getLiveStreams').mockReturnValue(new Promise(resolve => { chegou = resolve; }));
+    vi.spyOn(api, 'getLiveCategories').mockResolvedValue(categoriasDeHoje);
+    vi.spyOn(api, 'getLiveStreamUrl').mockImplementation(id => `http://provedor.invalid/live/${id}.ts`);
+    vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue({ now: null, next: null, programs: [] });
+    render(
+        <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
+            <LiveTV />
+        </FocusContext.Provider>,
+    );
+    await waitFor(() => expect(anel()).toBe(antigos[0].name));
+    return async (lista: LiveStream[]) => {
+        await act(async () => {
+            chegou(lista);
+            await Promise.resolve();
+        });
+    };
+}
+
+function nomesDosCards(): string[] {
+    return Array.from(document.querySelectorAll('.channel-card .channel-name')).map(n => n.textContent?.trim() ?? '');
+}
+
 describe('item 90 — a lista nova não troca o canal sob o anel', () => {
     it('lista guardada na tela, 3 setas, chegam 2 canais novos no topo: o anel segue no mesmo canal', async () => {
         const antigos = Array.from({ length: 30 }, (_, i) => canal(i + 1));
-        // 1ª visita: grava o catálogo guardado
-        const primeira = await montar(antigos);
-        primeira.unmount();
-        await new Promise(resolve => setTimeout(resolve, 0));
-        vi.restoreAllMocks();
-
-        // 2ª visita: a lista guardada aparece na hora; a de hoje demora
-        let chegou!: (lista: LiveStream[]) => void;
-        vi.spyOn(api, 'getLiveStreams').mockReturnValue(new Promise(resolve => { chegou = resolve; }));
-        vi.spyOn(api, 'getLiveCategories').mockResolvedValue(CATEGORIAS);
-        vi.spyOn(api, 'getLiveStreamUrl').mockImplementation(id => `http://provedor.invalid/live/${id}.ts`);
-        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue({ now: null, next: null, programs: [] });
-        render(
-            <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
-                <LiveTV />
-            </FocusContext.Provider>,
-        );
-        await waitFor(() => expect(anel()).toBe('Canal n1'));
+        const entregar = await segundaVisita(antigos);
         await tecla('ArrowRight');
         await tecla('ArrowRight');
         await tecla('ArrowRight');
         expect(anel()).toBe('Canal n4');
 
-        await act(async () => {
-            chegou([canal(101), canal(102), ...antigos]);
-            await Promise.resolve();
-        });
+        await entregar([canal(101), canal(102), ...antigos]);
         await waitFor(() => expect(document.querySelectorAll('.channel-card').length).toBe(32));
         expect(anel()).toBe('Canal n4');
+    });
+
+    it('com o foco na barra, 400 canais novos no topo não deixam a grade em branco', async () => {
+        const antigos = Array.from({ length: 30 }, (_, i) => canal(i + 1));
+        const entregar = await segundaVisita(antigos);
+        await tecla('ArrowUp'); // cabeçalho
+        expect(document.querySelector('.channel-card.tv-focused')).toBeNull();
+
+        const novos = Array.from({ length: 400 }, (_, i) => canal(1001 + i));
+        await entregar([...novos, ...antigos]);
+        // O ↓ da barra vai para o canal 0: a janela tem de começar nele
+        await waitFor(() => expect(nomesDosCards()).toContain('Canal n1001'));
+        await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+        expect(nomesDosCards()[0]).toBe('Canal n1001');
+        await tecla('ArrowDown');
+        expect(anel()).toBe('Canal n1001');
+    });
+
+    it('com a ficha aberta, 400 canais novos no topo: a grade rola até o canal da ficha', async () => {
+        const antigos = Array.from({ length: 30 }, (_, i) => canal(i + 1));
+        const entregar = await segundaVisita(antigos);
+        await tecla('Enter'); // abre a ficha do canal 1
+        await waitFor(() => expect(document.querySelector('.channel-preview')).not.toBeNull());
+
+        // O jsdom não faz layout: o card sob o foco fica "abaixo" da área visível
+        // e o scrollTop registra quem pediu para rolar
+        const container = document.querySelector('.livetv-content') as HTMLElement;
+        let rolou = 0;
+        Object.defineProperty(container, 'scrollTop', {
+            configurable: true,
+            get: () => rolou,
+            set: (valor: number) => { rolou = valor; },
+        });
+        const original = Element.prototype.getBoundingClientRect;
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+            if (this === container) return { top: 0, bottom: 1000, left: 0, right: 1000, width: 1000, height: 1000, x: 0, y: 0, toJSON: () => ({}) };
+            if (this.classList.contains('channel-card')) return { top: 1500, bottom: 1600, left: 0, right: 100, width: 100, height: 100, x: 0, y: 1500, toJSON: () => ({}) };
+            return original.call(this);
+        });
+
+        const novos = Array.from({ length: 400 }, (_, i) => canal(1001 + i));
+        await entregar([...novos, ...antigos]);
+        await waitFor(() => expect(nomesDosCards()).toContain('Canal n1'));
+        expect(rolou, 'a rolagem acompanhou o canal da ficha').toBeGreaterThan(0);
     });
 });
 

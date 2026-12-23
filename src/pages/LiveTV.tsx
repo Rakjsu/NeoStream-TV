@@ -154,6 +154,8 @@ export function LiveTV() {
     // canal nela: com a lista vazia o anel sumiria da tela (item 39)
     const escolherCategoria = (id: string) => {
         if (id !== selectedCategory) focarGradeAoEscolher.current = true;
+        // A escolha da pessoa vale mais que a reancoragem pendente do fetch
+        canalPraFocar.current = null;
         setSelectedCategory(id);
     };
     // Fetch data
@@ -410,8 +412,21 @@ export function LiveTV() {
     }, [filteredStreams, representativeOf]);
 
     useEffect(() => {
-        canalEmFoco.current = filteredStreams[safeChannelIndex]?.stream_id ?? null;
-    }, [filteredStreams, safeChannelIndex]);
+        // No cabeçalho o ↓ sempre vai para o canal 0: reancorar ali só faria
+        // a janela da grade pular para o fim da lista com a grade fora de vista
+        canalEmFoco.current = focusArea === 'categories'
+            ? null
+            : filteredStreams[safeChannelIndex]?.stream_id ?? null;
+    }, [filteredStreams, safeChannelIndex, focusArea]);
+
+    // A categoria aberta sumiu da lista de hoje (aberta pela lista guardada):
+    // volta para Todos, em vez de uma grade vazia sem foco
+    useEffect(() => {
+        if (selectedCategory === 'all' || selectedCategory === 'FAVORITES') return;
+        if (categories.length === 0 || categoryNameById.has(selectedCategory)) return;
+        canalPraFocar.current = null;
+        setSelectedCategory('all');
+    }, [categories, categoryNameById, selectedCategory]);
 
     useEffect(() => {
         if (!focarGradeAoEscolher.current) return;
@@ -771,9 +786,12 @@ export function LiveTV() {
 
     // Scroll selected item into view securely
     useEffect(() => {
-        if (focusArea === 'channels') {
+        if (focusArea === 'channels' || focusArea === 'preview') {
             const container = scrollContainerRef.current;
-            const focusedItem = container?.querySelector('.channel-card.tv-focused') as HTMLElement;
+            // Na ficha nenhum card tem tv-focused: acha-se pelo índice na janela
+            const focusedItem = (focusArea === 'channels'
+                ? container?.querySelector('.channel-card.tv-focused')
+                : container?.querySelectorAll('.channel-card')[safeChannelIndex - janela.inicio]) as HTMLElement | undefined;
 
             if (container && focusedItem) {
                 const containerRect = container.getBoundingClientRect();
@@ -787,6 +805,8 @@ export function LiveTV() {
                 }
             }
         }
+    // A janela fica fora das deps: a rolagem do mouse a move e não pode puxar a grade de volta ao foco
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [focusedChannelIndex, focusArea]);
 
     const handleEnter = (fromInput?: boolean) => {
@@ -998,7 +1018,7 @@ export function LiveTV() {
             {/* Qual categoria está aberta: sem isto a grade filtrada não diz o que é */}
             {selectedCategory !== 'all' && (
                 <div className="livetv-categoria-titulo">
-                    {categoryNameById.get(selectedCategory) ?? 'Favoritos'}
+                    {selectedCategory === 'FAVORITES' ? 'Favoritos' : categoryNameById.get(selectedCategory)}
                     {' · '}{filteredStreams.length} {filteredStreams.length === 1 ? 'canal' : 'canais'}
                 </div>
             )}

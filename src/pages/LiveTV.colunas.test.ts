@@ -51,31 +51,27 @@ describe('item 72 — a margem do menu lateral é só do .app-content', () => {
 });
 
 describe('check:css recusa repeat(N, 1fr) em grade de cards', () => {
-    const pastas: string[] = [];
-    afterEach(() => { for (const p of pastas.splice(0)) rmSync(p, { recursive: true, force: true }); });
+    let pasta = '';
+    afterEach(() => { if (pasta) rmSync(pasta, { recursive: true, force: true }); });
 
-    function rodar(css: string) {
-        const pasta = mkdtempSync(join(tmpdir(), 'check-css-'));
-        pastas.push(pasta);
+    // Um processo só, com os três casos lado a lado (dois spawnSync seguidos
+    // estouravam o prazo com a suíte inteira rodando em paralelo)
+    it('só o 1fr cru de .channels-grid é acusado; minmax(0, 1fr) e .quick-grid passam', () => {
+        pasta = mkdtempSync(join(tmpdir(), 'check-css-'));
         // O script lê os dois arquivos de fallback da pasta conferida
         for (const nome of ['flex-gap-fallback.css', 'aspect-ratio-fallback.css']) {
             copyFileSync(join(RAIZ, 'src', nome), join(pasta, nome));
         }
-        writeFileSync(join(pasta, 'grade.css'), css);
-        return spawnSync(process.execPath, [join(RAIZ, 'scripts', 'check-tizen-css.mjs'), pasta], { encoding: 'utf8' });
-    }
+        const grade = (seletor: string, coluna: string) =>
+            `${seletor} {\n    display: grid;\n    grid-template-columns: repeat(6, ${coluna});\n}\n`;
+        writeFileSync(join(pasta, 'ruim.css'), grade('.channels-grid', '1fr'));
+        writeFileSync(join(pasta, 'boa.css'), grade('.channels-grid', 'minmax(0, 1fr)'));
+        writeFileSync(join(pasta, 'proposital.css'), grade('.quick-grid', '1fr'));
 
-    it('reprova .channels-grid com 1fr cru e aprova com minmax(0, 1fr)', () => {
-        const ruim = rodar('.channels-grid {\n    display: grid;\n    grid-template-columns: repeat(6, 1fr);\n}\n');
-        expect(ruim.status).toBe(1);
-        expect(ruim.stderr).toContain('grade.css:3');
-
-        const boa = rodar('.channels-grid {\n    display: grid;\n    grid-template-columns: repeat(6, minmax(0, 1fr));\n}\n');
-        expect(boa.status).toBe(0);
-    });
-
-    it('não acusa grades que usam 1fr de propósito (.quick-grid)', () => {
-        const ok = rodar('.quick-grid {\n    display: grid;\n    grid-template-columns: repeat(4, 1fr);\n}\n');
-        expect(ok.status).toBe(0);
-    });
+        const r = spawnSync(process.execPath, [join(RAIZ, 'scripts', 'check-tizen-css.mjs'), pasta], { encoding: 'utf8' });
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain('ruim.css:3');
+        expect(r.stderr).not.toContain('boa.css');
+        expect(r.stderr).not.toContain('proposital.css');
+    }, 30_000);
 });

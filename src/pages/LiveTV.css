@@ -367,9 +367,14 @@
     font-size: 14px;
     font-weight: 600;
     color: white;
-    white-space: nowrap;
+    /* Até 2 linhas: com letra grande o que distingue um canal do outro
+       (FHD, H265, ⏮) ficava depois das reticências */
+    white-space: normal;
     overflow: hidden;
     text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 }
 
 .channel-live-indicator {
