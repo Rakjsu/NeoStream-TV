@@ -150,6 +150,11 @@ const VALIDADE_VOD_INFO_MS = 5 * 60 * 1000;
 // A chave é só o id do filme: outro provedor reaproveita o mesmo id
 aoLimparCacheDeCatalogo(() => vodInfoEmMemoria.clear());
 
+/** Painel que manda texto como lista, objeto ou número não pode derrubar a ficha. */
+function textoDe(v: unknown): string | undefined {
+    return typeof v === 'string' && v.trim() ? v : undefined;
+}
+
 function lerVodExtra(resposta: unknown): VodExtra {
     // `info` pode vir como lista vazia quando o painel não tem nada do filme
     const info = (resposta as { info?: unknown } | null)?.info;
@@ -292,7 +297,7 @@ export function ContentDetailModal({
     const versoesRef = useRef<HTMLDivElement>(null);
     const zonaAnteriorRef = useRef<FocusZone>('play');
     useEffect(() => {
-        const veioDaSinopse = zonaAnteriorRef.current === 'overview';
+        const veioDaSinopse = zonaAnteriorRef.current === 'overview' || zonaAnteriorRef.current === 'close';
         zonaAnteriorRef.current = focusZone;
         if (focusZone === 'close') conteudoRef.current?.scrollTo?.(0, 0);
         // Sem zona focável abaixo do elenco, descer da sinopse é a única forma
@@ -671,7 +676,7 @@ export function ContentDetailModal({
                 if (direction === 'right') setFocusZone('watchLater');
                 else if (direction === 'up' && seasons.length > 0) setFocusZone('season');
                 else if (direction === 'up' && temMaisSinopse) setFocusZone('overview');
-                else if (direction === 'down' && episodes.length > 0) setFocusZone('episode');
+                else if (direction === 'down' && episodes.length > 0 && !loading) setFocusZone('episode');
             } else if (focusZone === 'watchLater') {
                 if (direction === 'left') setFocusZone('play');
                 else if (direction === 'right') setFocusZone('favorite');
@@ -844,7 +849,7 @@ export function ContentDetailModal({
             setEpisodeFocusIndex(0);
         } else if (focusZone === 'episode') {
             const ep = episodes[episodeFocusIndex];
-            if (ep && !abrindo) {
+            if (ep && !abrindo && !loading) {
                 // OK no episódio TOCA. Antes só selecionava, e o usuário
                 // ainda tinha que achar o botão Assistir lá embaixo.
                 setSelectedEpisode(Number(ep.episode_num));
@@ -854,7 +859,7 @@ export function ContentDetailModal({
     }, [isOpen, focusZone, tocar, abrindo, selectedSeason, buildSavedItem, seasons,
         seasonFocusIndex, episodes, episodeFocusIndex, pedirPlay, handleClose, versions,
         versionFocusIndex, onSelectVersion, saga, collectionFocusIndex, onOpenRelated,
-        trailerKey, naTv, seriesInfo]);
+        trailerKey, naTv, seriesInfo, loading]);
 
     const handleBack = useCallback(() => {
         handleClose();
@@ -914,10 +919,10 @@ export function ContentDetailModal({
 
     // Use TMDB data if available, fallback to IPTV data
     const overview = tmdbData?.overview || contentData.plot || vodExtra?.plot
-        || infoDaSerie?.plot || 'Sem descrição disponível.';
+        || textoDe(infoDaSerie?.plot) || 'Sem descrição disponível.';
     const rating = tmdbData?.vote_average ? tmdbData.vote_average.toFixed(1) : contentData.rating;
     const genres = tmdbData?.genres ? formatGenres(tmdbData.genres)
-        : (contentData.genre || vodExtra?.genre || infoDaSerie?.genre);
+        : (contentData.genre || vodExtra?.genre || textoDe(infoDaSerie?.genre));
     const backdropUrl = tmdbData?.backdrop_path ? getImageUrl(tmdbData.backdrop_path, IMAGE_SIZE_FUNDO) : null;
     const posterUrl = tmdbData?.poster_path ? getImageUrl(tmdbData.poster_path, IMAGE_SIZE_FICHA) : contentData.cover;
 

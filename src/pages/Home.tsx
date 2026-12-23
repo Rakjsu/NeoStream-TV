@@ -686,9 +686,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                                 <div className="continue-progress-fill" style={{ width: `${pct}%` }} />
                                             </div>
                                         </div>
-                                        <div className="card-title">
-                                            {title}
-                                            {subtitle && <span className="continue-episode"> · {subtitle}</span>}
+                                        <div className={subtitle ? 'card-title continue-serie' : 'card-title'}>
+                                            {subtitle ? <span className="continue-nome">{title}</span> : title}
+                                            {subtitle && (
+                                                <span className="continue-episode">
+                                                    <span className="continue-sep"> · </span>{subtitle}
+                                                </span>
+                                            )}
                                         </div>
                                     </button>
                                 );

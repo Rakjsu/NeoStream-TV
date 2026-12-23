@@ -385,6 +385,26 @@
     background: var(--ns-accent);
 }
 
+/* Série: nome em uma linha com reticências e o episódio na linha de baixo,
+   para o "Próximo: T1 E6" nunca ser cortado junto com um nome longo */
+.home-page .card-title.continue-serie {
+    display: block;
+    overflow: hidden;
+}
+.continue-nome,
+.continue-episode {
+    display: block;
+    white-space: nowrap;
+}
+.continue-nome {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* O " · " fica no texto (leitor de tela, testes), mas não aparece: o episódio já tem linha própria */
+.continue-sep {
+    display: none;
+}
+
 .continue-episode {
     color: rgba(255, 255, 255, 0.6);
     /* px e não em: 0.85em do título dava 10–12px, conforme a folha que

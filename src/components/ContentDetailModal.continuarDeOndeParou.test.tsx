@@ -393,6 +393,69 @@ describe('item 43 — a ficha usa o que o provedor tem', () => {
     });
 });
 
+describe('reabrir com o painel ainda pendente', () => {
+    it('Carregando...: ↓ e OK não tocam o 1º episódio da lista antiga', async () => {
+        const info = vi.spyOn(api, 'getSeriesInfo').mockResolvedValue(serie({ '1': [1, 2, 3] }));
+        const onPlay = vi.fn();
+        const props = {
+            onClose: () => {}, contentId: '77', contentType: 'series' as const,
+            contentData: { name: 'Série de Teste', cover: '' }, onPlay,
+        };
+        const { rerender } = render(<ContentDetailModal isOpen {...props} />);
+        await waitFor(() => expect(botao()).toBe('Assistir T1 E1'));
+
+        rerender(<ContentDetailModal isOpen={false} {...props} />);
+        info.mockReturnValue(new Promise(() => {}));
+        rerender(<ContentDetailModal isOpen {...props} />);
+        await waitFor(() => expect(botao()).toBe('Carregando...'));
+
+        tecla(OK);
+        tecla(40);
+        tecla(OK);
+        expect(onPlay).not.toHaveBeenCalled();
+    });
+});
+
+describe('item 43 — campo estranho do get_series_info não derruba a ficha', () => {
+    it.each([
+        ['gênero em lista', { genre: ['Drama'], plot: 'Sinopse boa' }],
+        ['gênero número', { genre: 5, plot: 'Sinopse boa' }],
+        ['sinopse em objeto', { genre: 'Drama', plot: { a: 1 } }],
+    ])('%s', async (_nome, info) => {
+        vi.spyOn(api, 'getSeriesInfo').mockResolvedValue(serie({ '1': [1] }, info));
+        abrir();
+        await waitFor(() => expect(botao()).toBe('Assistir T1 E1'));
+        expect(document.querySelector('.modal-overview')).not.toBeNull();
+    });
+});
+
+describe('item 49 — sinopse curta: descer do X rola o miolo até o elenco', () => {
+    it('↑ (X) e ↓ rolam o miolo até o fim, mesmo sem a zona da sinopse', async () => {
+        const rolar = vi.fn();
+        Object.defineProperty(Element.prototype, 'scrollTo', { configurable: true, writable: true, value: rolar });
+        Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+            configurable: true,
+            // só o miolo tem altura: a sinopse não pode parecer cortada (isso criaria a zona da sinopse)
+            get(this: HTMLElement) { return this.classList.contains('modal-corpo') ? 777 : 0; },
+        });
+        try {
+            vi.spyOn(api, 'getVodInfo').mockResolvedValue({ info: {}, movie_data: {} } as never);
+            render(
+                <ContentDetailModal
+                    isOpen onClose={() => {}} contentId="900" contentType="movie"
+                    contentData={{ name: 'Filme Curto', cover: '', plot: 'Sinopse curta.' }} onPlay={() => {}}
+                />
+            );
+            tecla(38);
+            tecla(40);
+            expect(rolar).toHaveBeenLastCalledWith(0, 777);
+        } finally {
+            delete (HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+            delete (Element.prototype as unknown as Record<string, unknown>).scrollTo;
+        }
+    });
+});
+
 describe('cache do get_vod_info', () => {
     it('trocar de provedor (limparCacheDeCatalogo) não mostra o filme do provedor anterior', async () => {
         const vod = vi.spyOn(api, 'getVodInfo');

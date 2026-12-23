@@ -108,6 +108,9 @@ describe('Continuar Assistindo — episódio concluído aponta o próximo', () =
 
         const card = cardDaSerie();
         expect(card?.querySelector('.card-title')?.textContent).toContain('Próximo: T1 E6');
+        // nome e episódio em linhas próprias: o CSS corta o nome com reticências sem levar o episódio
+        expect(card?.querySelector('.continue-nome')?.textContent).toBe('Série Nova');
+        expect(card?.querySelector('.continue-episode')?.textContent).toContain('Próximo: T1 E6');
         expect(card?.querySelector<HTMLElement>('.continue-progress-fill')?.style.width).toBe('0%');
     });
 
