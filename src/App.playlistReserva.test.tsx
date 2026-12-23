@@ -10,6 +10,7 @@ import { render, cleanup, act, screen } from '@testing-library/react';
 import { api } from './services/api';
 import { playlistService } from './services/playlistService';
 import { parentalService } from './services/parentalService';
+import * as tizenApp from './services/tizenApp';
 import type { AuthResponse } from './types';
 import App from './App';
 
@@ -75,7 +76,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
         providerAFalha(new Error('HTTP 403: Forbidden'));
         render(<App />);
 
-        await screen.findByText('Sem conexão com o servidor');
+        await screen.findByText('O provedor não está respondendo direito');
         expect(screen.getByText(/HTTP 403/)).toBeTruthy();
         expect(screen.queryByText(/Verifique a rede da TV/)).toBeNull();
         expect(screen.getByText(/Usar Provedor B/)).toBeTruthy();
@@ -95,7 +96,8 @@ describe('tela sem conexão com outras playlists salvas', () => {
         providerAFalha(new Error('Usuário ou senha incorretos'));
         render(<App />);
 
-        await screen.findByText('Sem conexão com o servidor');
+        await screen.findByText('Usuário ou senha recusados');
+        expect(screen.queryByText('Sem conexão com o servidor')).toBeNull();
         expect(screen.getByText(/recusou o usuário ou a senha/)).toBeTruthy();
         expect(screen.getByText(/Usar Provedor B/)).toBeTruthy();
         expect(localStorage.getItem('neostream_credentials')).toContain('ua');
@@ -107,7 +109,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
         duasPlaylists();
         providerAFalha(new Error('Usuário ou senha incorretos'));
         render(<App />);
-        await screen.findByText('Sem conexão com o servidor');
+        await screen.findByText('Usuário ou senha recusados');
         await esvaziarEfeitos();
 
         tecla('ArrowDown');
@@ -119,7 +121,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
 
         tecla('XF86Back');
         await esvaziarEfeitos();
-        expect(screen.getByText('Sem conexão com o servidor')).toBeTruthy();
+        expect(screen.getByText('Usuário ou senha recusados')).toBeTruthy();
     });
 
     it('memória cheia: avisa na tela e não tenta de novo a mesma conta', async () => {
@@ -164,5 +166,73 @@ describe('tela sem conexão com outras playlists salvas', () => {
         await screen.findByText('Sem conexão com o servidor');
         expect(screen.getByText(/Verifique a rede da TV/)).toBeTruthy();
         expect(document.querySelector('.app-offline-playlists')).toBeNull();
+    });
+
+    it.each([
+        ['corpo vazio', 'Servidor retornou resposta vazia. Verifique a URL do servidor.'],
+        ['corpo que não é JSON', 'Resposta inválida do servidor (não é JSON)'],
+        ['JSON sem user_info', 'Resposta inválida do servidor'],
+    ])('provedor respondeu %s: não manda verificar a rede da TV', async (_nome, erro) => {
+        duasPlaylists();
+        providerAFalha(new Error(erro));
+        render(<App />);
+        await screen.findByText('O provedor não está respondendo direito');
+        expect(screen.getByText(/respondeu, mas sem os dados da conta/)).toBeTruthy();
+        expect(screen.queryByText(/Verifique a rede da TV/)).toBeNull();
+    });
+
+    it('Voltar na tela sem conexão fecha o app (dois toques), em vez de ficar alternando com o Login', async () => {
+        duasPlaylists();
+        providerAFalha(new Error('Failed to fetch'));
+        const sair = vi.spyOn(tizenApp, 'exitApp').mockReturnValue(true);
+        render(<App />);
+        await screen.findByText('Sem conexão com o servidor');
+        await esvaziarEfeitos();
+
+        tecla('XF86Back');
+        await esvaziarEfeitos();
+        expect(screen.getByText(/Pressione Voltar de novo para sair/)).toBeTruthy();
+        expect(sair).not.toHaveBeenCalled();
+        tecla('XF86Back');
+        expect(sair).toHaveBeenCalledTimes(1);
+    });
+
+    it('Voltar do Login, que veio da tela sem conexão, volta a ela e o Voltar seguinte ainda sai', async () => {
+        duasPlaylists();
+        providerAFalha(new Error('Failed to fetch'));
+        const sair = vi.spyOn(tizenApp, 'exitApp').mockReturnValue(true);
+        render(<App />);
+        await screen.findByText('Sem conexão com o servidor');
+        await esvaziarEfeitos();
+
+        tecla('ArrowDown'); tecla('Enter'); // Usar outro login
+        await esvaziarEfeitos();
+        tecla('XF86Back'); // Login -> sem conexão
+        await esvaziarEfeitos();
+        expect(screen.getByText('Sem conexão com o servidor')).toBeTruthy();
+        tecla('XF86Back'); tecla('XF86Back');
+        expect(sair).toHaveBeenCalledTimes(1);
+    });
+
+    it('dado gravado pela versão antiga (playlists A e B, sem credencial): abre na ativa e, se ela falha, oferece a outra', async () => {
+        duasPlaylists();
+        localStorage.removeItem('neostream_credentials');
+        providerAFalha(new Error('Usuário ou senha incorretos'));
+        render(<App />);
+
+        await screen.findByText('Usuário ou senha recusados');
+        expect(screen.queryByTestId('pagina-boas-vindas')).toBeNull();
+        expect(screen.getByText(/Usar Provedor B/)).toBeTruthy();
+        expect(playlistService.getActiveId()).toBe('a');
+        expect(playlistService.list()).toHaveLength(2);
+    });
+
+    it('dado antigo com o provedor ativo no ar: entra no app sem passar pelas boas-vindas', async () => {
+        duasPlaylists();
+        localStorage.removeItem('neostream_credentials');
+        vi.spyOn(api, 'authenticate').mockResolvedValue(OK);
+        render(<App />);
+        await screen.findByTestId('pagina-home');
+        expect(JSON.parse(localStorage.getItem('neostream_credentials') ?? '{}').username).toBe('ua');
     });
 });
