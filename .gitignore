@@ -56,6 +56,12 @@ coverage/
 # Samsung Tizen
 .buildResult/
 .sign/
+# Assinaturas: o `tizen package -s` REGERA a cada empacotamento, e as antigas
+# apontam para arquivos que o build de hoje nao produz. Certificados nunca.
+tizen/author-signature.xml
+tizen/signature*.xml
+*.p12
+*.pfx
 *.wgt
 tizen/.metadata/
 tizen/.manifest.tmp

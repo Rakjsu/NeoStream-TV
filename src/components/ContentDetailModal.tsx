@@ -791,7 +791,6 @@ export function ContentDetailModal({
                                                 <img
                                                     src={getImageUrl(pessoa.profile_path, 'w185') || ''}
                                                     alt=""
-                                                    loading="lazy"
                                                     onError={(e) => {
                                                         (e.currentTarget as HTMLImageElement).style.display = 'none';
                                                     }}

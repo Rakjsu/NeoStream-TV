@@ -15,6 +15,10 @@
 //     acrescentar um `gap` novo daqui a três meses, e sem esta checagem o
 //     fallback silenciosamente deixaria de cobrir o app.
 //
+// Só .css. A metade da família que mora no TSX (atributo de HTML que o 69
+// ignora, como `loading="lazy"`) fica no eslint.config.js, ao lado do compat:
+// lá a checagem casa na árvore sintática e não confunde comentário com código (T038).
+//
 //   node scripts/check-tizen-css.mjs
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
