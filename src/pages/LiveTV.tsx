@@ -24,7 +24,7 @@ import { RemindersPanel } from '../components/RemindersPanel';
 import { quandoPorExtenso } from '../services/diaDoPrograma';
 import { reminderService } from '../services/reminderService';
 import { dentroDoArquivo } from '../services/janelaDeArquivo';
-import { favoriteOrder, isRadioChannel, isSportsCategory, type SportsEvent } from '../services/liveDiscovery';
+import { favoriteOrder, isRadioChannel, isSportsCategory, umCanalPorChave, type SportsEvent } from '../services/liveDiscovery';
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
 import { VideoPlayer, type PlayerChannel } from '../components/VideoPlayer';
 import './LiveTV.css';
@@ -335,7 +335,7 @@ export function LiveTV() {
         // Sem os ocultos e uma vez por canal: FHD/HD/SD do mesmo canal gastavam
         // o teto de consultas do painel e o mesmo jogo saía repetido
         const visiveis = streams.filter(s => sportsCategoryIds.has(s.category_id) && !hiddenIds.has(s.stream_id));
-        return groupChannelVariants(visiveis).groups;
+        return umCanalPorChave(groupChannelVariants(visiveis).groups);
     }, [streams, categories, hiddenIds, hiddenCatIds]);
 
     // Nome da categoria por id (detecção de rádio — item 13)

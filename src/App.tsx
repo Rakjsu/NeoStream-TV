@@ -695,6 +695,11 @@ function App() {
           <GlobalSearch
             onClose={() => {
               setShowGlobalSearch(false);
+              // Aviso de lembrete no ar segue dono das teclas (como no gerenciador de perfis)
+              if (abertoRef.current) {
+                zoneBeforeReminder.current = 'content';
+                return;
+              }
               setFocusZone('content');
             }}
           />

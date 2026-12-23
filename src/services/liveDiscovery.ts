@@ -40,6 +40,27 @@ export function looksLikeMatch(title: string): boolean {
 /** Madrugada que ainda conta como "hoje" na TV: o jogo da 0h30 é da rodada de hoje. */
 const FIM_DO_DIA_HORA = 5;
 
+const CODEC_SOLTO = /\s+(h\.?26[456]|hevc|avc)\s*$/i;
+
+/**
+ * Chave única do canal: tira o codec solto no fim ANTES da qualidade, senão
+ * "ESPN FHD H265" vira "espn fhd" e não casa com "ESPN FHD" ("espn").
+ */
+export function chaveDeCanal(nome: string): string {
+    return variantBaseName(nome.replace(CODEC_SOLTO, ''));
+}
+
+/** Um canal por chave, preferindo o que não é só a cópia em H265. Mantém a ordem. */
+export function umCanalPorChave<T extends { name: string }>(canais: T[]): T[] {
+    const porChave = new Map<string, T>();
+    for (const canal of canais) {
+        const chave = chaveDeCanal(canal.name);
+        const atual = porChave.get(chave);
+        if (!atual || (CODEC_SOLTO.test(atual.name) && !CODEC_SOLTO.test(canal.name))) porChave.set(chave, canal);
+    }
+    return Array.from(porChave.values());
+}
+
 /**
  * Eventos de HOJE ordenados por horário: o que ainda não acabou e começa até as
  * 5h do dia seguinte. O que começou ontem à noite e segue no ar entra (às 0h10
@@ -65,7 +86,7 @@ export function collectTodaysEvents(
             // jogo diferente em cada canal: junta apenas o mesmo canal em
             // outra qualidade ou com o codec solto no fim do nome
             const identificaPartida = CONFRONTO.some(p => p.test(program.title));
-            const dono = identificaPartida ? '' : variantBaseName(entry.channel.name).replace(/\s+(h\.?26[456]|hevc|avc)\s*$/, '');
+            const dono = identificaPartida ? '' : chaveDeCanal(entry.channel.name);
             const chave = `${program.title.trim().toLowerCase()}|${program.start}|${dono}`;
             if (vistos.has(chave)) continue;
             vistos.add(chave);

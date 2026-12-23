@@ -4,7 +4,7 @@
 // às 23h50 o jogo da 0h30 nem entrava. E "Premiere FHD" e "Premiere HD" davam
 // a mesma partida duas vezes.
 import { describe, it, expect } from 'vitest';
-import { collectTodaysEvents } from './liveDiscovery';
+import { collectTodaysEvents, umCanalPorChave } from './liveDiscovery';
 import type { EpgProgram } from './epgService';
 import type { LiveStream } from '../types';
 
@@ -79,5 +79,22 @@ describe('collectTodaysEvents — título genérico não junta canais diferentes
             { channel: canal(3, 'Premiere 1 H265'), programs: [jogo('Futebol Ao Vivo', inicio)] },
         ], agora);
         expect(eventos.map(e => e.channel.stream_id)).toEqual([1]);
+    });
+
+    it('ESPN FHD e ESPN FHD H265 com título genérico são uma linha só', () => {
+        const agora = em(27, 15);
+        const inicio = em(27, 16);
+        const eventos = collectTodaysEvents([
+            { channel: canal(1, 'ESPN FHD'), programs: [jogo('Futebol Ao Vivo', inicio)] },
+            { channel: canal(2, 'ESPN FHD H265'), programs: [jogo('Futebol Ao Vivo', inicio)] },
+        ], agora);
+        expect(eventos.map(e => e.channel.stream_id)).toEqual([1]);
+    });
+});
+
+describe('umCanalPorChave — teto de consultas do painel', () => {
+    it('H265 solto não ocupa vaga e o canal normal é o mantido', () => {
+        const lista = [canal(1, 'ESPN FHD H265'), canal(2, 'ESPN FHD'), canal(3, 'Premiere 1 FHD'), canal(4, 'Premiere 1 FHD H265')];
+        expect(umCanalPorChave(lista).map(c => c.stream_id)).toEqual([2, 3]);
     });
 });

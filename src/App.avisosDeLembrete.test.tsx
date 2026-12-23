@@ -33,8 +33,11 @@ vi.mock('./pages/Favorites', () => ({ Favorites: () => null }));
 vi.mock('./pages/MyList', () => ({ MyList: () => null }));
 vi.mock('./pages/Settings', () => ({ Settings: () => null }));
 vi.mock('./components/Sidebar', () => ({
-    Sidebar: ({ onProfileClick }: { onProfileClick: () => void }) => (
-        <button data-testid="abrir-perfis" onClick={onProfileClick} />
+    Sidebar: ({ onProfileClick, onItemSelect }: { onProfileClick: () => void; onItemSelect: (p: string) => void }) => (
+        <>
+            <button data-testid="abrir-perfis" onClick={onProfileClick} />
+            <button data-testid="abrir-busca" onClick={() => onItemSelect('search')} />
+        </>
     ),
 }));
 vi.mock('./components/ProfileManager', () => ({
@@ -45,7 +48,9 @@ vi.mock('./components/ProfileManager', () => ({
         </div>
     ),
 }));
-vi.mock('./components/GlobalSearch', () => ({ GlobalSearch: () => null }));
+vi.mock('./components/GlobalSearch', () => ({
+    GlobalSearch: ({ onClose }: { onClose: () => void }) => <button data-testid="fechar-busca" onClick={onClose} />,
+}));
 vi.mock('./components/SetupWizard', () => ({ SetupWizard: () => null }));
 
 const MIN = 60_000;
@@ -186,6 +191,27 @@ describe('lembrete do perfil novo no último minuto', () => {
         voltar();
         expect(aviso()).toBeNull();
         expect(zona()).toBe('sidebar');
+    });
+});
+
+describe('busca global aberta com avisos na fila', () => {
+    it('fechar a busca não tira a zona do aviso: a página de baixo não ouve a mesma tecla', async () => {
+        await montar();
+        act(() => { screen.getByTestId('abrir-busca').click(); });
+        marcar('Jogo A', 1, 30_000);
+        marcar('Jogo B', 2, 40_000);
+        expect(aviso()).toContain('Jogo A');
+
+        act(() => { screen.getByTestId('fechar-busca').click(); });
+        expect(aviso()).toContain('Jogo A');
+        expect(zona()).toBe('overlay');
+
+        voltar();
+        expect(aviso()).toContain('Jogo B');
+        expect(zona()).toBe('overlay');
+        voltar();
+        expect(aviso()).toBeNull();
+        expect(zona()).toBe('content');
     });
 });
 
