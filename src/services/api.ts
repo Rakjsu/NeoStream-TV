@@ -127,7 +127,7 @@ const CATALOG_TTL_MS = 5 * 60 * 1000;
  *  COMEÇAR a responder; o download, andando, ganha um teto folgado, mas parado
  *  por PRAZO_OCIOSO_LISTAGEM_MS sem receber nada é conexão morta. */
 const PRAZO_CABECALHO_LISTAGEM_MS = 30000;
-const PRAZO_OCIOSO_LISTAGEM_MS = 20000;
+const PRAZO_OCIOSO_LISTAGEM_MS = 30000;
 const PRAZO_TOTAL_LISTAGEM_MS = 3 * 60 * 1000;
 const catalogoMemoria = new Map<string, { at: number; data: unknown; relogio: ReturnType<typeof setTimeout> }>();
 /** Requisições em voo: dois pedidos iguais ao mesmo tempo viram um só. */
@@ -294,12 +294,22 @@ class XtreamAPI {
             };
             reiniciar();
             const leitor = response.body.getReader();
+            // Só corpo vazio (ou em branco) vira lista vazia; JSON cortado no
+            // meio tem a mesma mensagem de erro e NÃO pode virar [].
+            let temConteudo = false;
+            const marcarConteudo = (pedaco: Uint8Array) => {
+                for (let i = 0; i < pedaco.length; i++) {
+                    const b = pedaco[i];
+                    if (b !== 32 && b !== 9 && b !== 10 && b !== 13) { temConteudo = true; return; }
+                }
+            };
             const fluxo = new ReadableStream<Uint8Array>({
                 pull(destino) {
                     return leitor.read().then(({ done, value }) => {
                         if (done) destino.close();
                         else {
                             reiniciar();
+                            if (!temConteudo) marcarConteudo(value);
                             destino.enqueue(value);
                         }
                     });
@@ -313,11 +323,14 @@ class XtreamAPI {
             } catch (erro) {
                 if (!(erro instanceof SyntaxError)) throw erro;
                 // Painel sem aquele conteúdo responde 200 com corpo vazio
-                if (/end of JSON|Unexpected end/i.test(erro.message)) return null as T;
+                if (!temConteudo) return null as T;
                 throw new Error('Resposta inválida do provedor.');
             }
         } catch (error: unknown) {
-            if (error instanceof Error && error.name === 'AbortError') {
+            // No navegador, o fluxo repassado perde o AbortError original e o
+            // json() rejeita com "Failed to fetch": só os prazos abortam este
+            // controller, então ele é quem diz que foi prazo.
+            if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
                 throw new Error('Tempo esgotado. O servidor demorou muito para responder.');
             }
             throw error;

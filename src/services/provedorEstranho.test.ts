@@ -92,6 +92,19 @@ describe('corpo que não é JSON (item 42, Response de verdade)', () => {
         await expect(api.getSeries()).resolves.toEqual([]);
     });
 
+    it.each(['[{"stream_id":1},', '[{"stream_id":2,"name":', '   \n  [{"a":'])(
+        'lista cortada no meio (%j) é erro, não lista vazia', async (corpo) => {
+            await entrar();
+            respostas.get_series = resposta(corpo);
+            await expect(api.getSeries()).rejects.toThrow('Resposta inválida do provedor.');
+        });
+
+    it('só espaço em branco também vira lista vazia', async () => {
+        await entrar();
+        respostas.get_series = resposta('  \n ');
+        await expect(api.getSeries()).resolves.toEqual([]);
+    });
+
     it('página HTML com status 200 vira erro em português', async () => {
         await entrar();
         respostas.get_series = resposta('<html>erro</html>');
@@ -132,6 +145,35 @@ describe('prazo da listagem (item 48, corpo em pedaços)', () => {
         await expect(pedido).resolves.toHaveLength(1);
     });
 
+    it('cabeçalhos na hora e corpo só aos 25 s ainda é aceito', async () => {
+        vi.useFakeTimers();
+        await entrar();
+        fetchFalso.mockImplementation(async (url: string, init?: RequestInit) =>
+            url.includes('get_vod_streams') ? corpoLento(init, 25000, 1, '[{"stream_id":1,"name":"A"}]') : ok(AUTH_OK));
+        const pedido = api.getVODStreams();
+        await vi.advanceTimersByTimeAsync(60000);
+        await expect(pedido).resolves.toHaveLength(1);
+    });
+
+    it('download parado mostra a frase de tempo esgotado mesmo quando o navegador devolve "Failed to fetch"', async () => {
+        vi.useFakeTimers();
+        await entrar();
+        // O Chromium descarta o AbortError do fluxo repassado e rejeita com TypeError
+        fetchFalso.mockImplementation(async (url: string, init?: RequestInit) => {
+            if (!url.includes('get_vod_streams')) return ok(AUTH_OK);
+            const stream = new ReadableStream<Uint8Array>({
+                pull: () => new Promise<void>((_, rejeitar) => {
+                    init?.signal?.addEventListener('abort', () => rejeitar(new TypeError('Failed to fetch')));
+                }),
+            });
+            return new Response(stream, { status: 200 });
+        });
+        const pedido = api.getVODStreams();
+        const falha = expect(pedido).rejects.toThrow('Tempo esgotado. O servidor demorou muito para responder.');
+        await vi.advanceTimersByTimeAsync(31000);
+        await falha;
+    });
+
     it('corpo parado no meio do download aborta no prazo curto, não em 3 min', async () => {
         vi.useFakeTimers();
         await entrar();
@@ -139,7 +181,7 @@ describe('prazo da listagem (item 48, corpo em pedaços)', () => {
             url.includes('get_vod_streams') ? corpoLento(init, 100000, 5, ']') : ok(AUTH_OK));
         const pedido = api.getVODStreams();
         const falha = expect(pedido).rejects.toThrow(/Tempo esgotado/);
-        await vi.advanceTimersByTimeAsync(21000);
+        await vi.advanceTimersByTimeAsync(31000);
         await falha;
     });
 

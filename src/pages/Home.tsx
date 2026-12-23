@@ -116,6 +116,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     tolerar(api.getSeries())
                 ]);
                 if (falhas.length === 3) throw falhas[0];
+                // Fileiras que chegaram ficam, mas o aviso (e o 🔴 de tentar
+                // de novo) não pode sumir: 0 canais calado parece lista cancelada.
+                if (falhas.length > 0) {
+                    setLoadError(falhas[0] instanceof Error ? falhas[0].message : String(falhas[0]));
+                }
 
                 // Gate do perfil Kids: precisa dos nomes das categorias
                 if (kidsFilter.isKidsActive()) {
