@@ -307,6 +307,9 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
                     </div>
                 </div>
 
+                {/* Formulário e dicas na coluna da direita: em 130% a tela já não
+                    cabia na altura com logo e formulário empilhados */}
+                <div className="login-main">
                 <form onSubmit={(e) => { e.preventDefault(); blurAllInputs(); }} className="login-form">
                     {error && (
                         <div className="login-error">
@@ -474,6 +477,7 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
                     <span>{t('login_hint_select')}</span>
                     <span>•</span>
                     <span>{t('login_hint_back')}</span>
+                </div>
                 </div>
             </div>
         </div>
