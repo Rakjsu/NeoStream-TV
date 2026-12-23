@@ -28,6 +28,9 @@ function formatClock(ms: number): string {
 
 export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggleReminder, isReminded }: ChannelAgendaOverlayProps) {
     const [programs, setPrograms] = useState<EpgProgram[] | null>(null);
+    // Falha de rede ≠ canal sem agenda: o OK na mensagem pede de novo
+    const [falhou, setFalhou] = useState(false);
+    const [tentativa, setTentativa] = useState(0);
     const [focusedIndex, setFocusedIndex] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
     // Date.now() no render viola react-hooks/purity — congelado em state
@@ -46,6 +49,7 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
         let cancelled = false;
         epgService.getDayEpg(channel.stream_id).then(list => {
             if (cancelled) return;
+            setFalhou(false);
             setPrograms(list);
             // Foco inicial no programa NO AR (ou no último passado)
             const now = Date.now();
@@ -54,11 +58,14 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
             else if (list.length > 0) setFocusedIndex(list.length - 1);
         }).catch(() => {
             // O getDayEpg rejeita na falha de rede: sem isto a agenda ficava
-            // em "Carregando programação..." pra sempre
-            if (!cancelled) setPrograms([]);
+            // em "Carregando programação..." pra sempre. Vazio seria mentira
+            // ("sem programação"): marca a falha e o OK tenta de novo.
+            if (cancelled) return;
+            setPrograms([]);
+            setFalhou(true);
         });
         return () => { cancelled = true; };
-    }, [channel.stream_id]);
+    }, [channel.stream_id, tentativa]);
 
     // Mantém o item focado visível
     useEffect(() => {
@@ -86,6 +93,12 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
         },
         onEnter: () => {
             if (!programs) return;
+            if (falhou) {
+                setPrograms(null);
+                setFalhou(false);
+                setTentativa(t => t + 1);
+                return;
+            }
             const program = programs[focusedIndex];
             if (!program) return;
             if (isPlayable(program)) {
@@ -113,7 +126,10 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlayArchive, onToggle
                     {programs === null && (
                         <div className="agenda-empty">Carregando programação...</div>
                     )}
-                    {programs !== null && programs.length === 0 && (
+                    {programs !== null && programs.length === 0 && falhou && (
+                        <div className="agenda-empty">Falhou ao carregar a programação · OK tenta de novo</div>
+                    )}
+                    {programs !== null && programs.length === 0 && !falhou && (
                         <div className="agenda-empty">Sem programação disponível para este canal.</div>
                     )}
                     {programs?.map((program, index) => {

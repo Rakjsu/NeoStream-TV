@@ -294,7 +294,34 @@ describe('ChannelAgendaOverlay — a agenda não fica presa em "Carregando" quan
             <ChannelAgendaOverlay channel={canais(1)[0]} onClose={() => { /* não interessa */ }} onPlayArchive={() => { /* não interessa */ }} />
         );
         await waitFor(() => expect(container.textContent).not.toContain('Carregando programação'));
-        expect(container.textContent).toContain('Sem programação disponível');
+        // Falha de rede não é canal sem agenda: texto próprio, com a saída
+        expect(container.textContent).toContain('Falhou ao carregar a programação · OK tenta de novo');
+        expect(container.textContent).not.toContain('Sem programação disponível');
+    });
+
+    it('OK na falha pede de novo e mostra a agenda quando a rede volta', async () => {
+        falham.add(1);
+        const semAcao = () => { /* não interessa */ };
+        const { container } = render(
+            <ChannelAgendaOverlay channel={canais(1)[0]} onClose={semAcao} onPlayArchive={semAcao} />
+        );
+        await waitFor(() => expect(container.textContent).toContain('Falhou ao carregar'));
+
+        falham.delete(1);
+        ok();
+        await waitFor(() => expect(container.textContent).toContain('Programa 1'));
+        expect(container.textContent).not.toContain('Falhou');
+        expect(pedidos()).toEqual([1, 1]);
+    });
+
+    it('canal que responde SEM programa continua "Sem programação disponível"', async () => {
+        vazios.add(1);
+        const semAcao = () => { /* não interessa */ };
+        const { container } = render(
+            <ChannelAgendaOverlay channel={canais(1)[0]} onClose={semAcao} onPlayArchive={semAcao} />
+        );
+        await waitFor(() => expect(container.textContent).toContain('Sem programação disponível'));
+        expect(container.textContent).not.toContain('Falhou');
     });
 
     it('a falha atrasada do canal ANTERIOR não apaga a agenda do canal atual', async () => {
