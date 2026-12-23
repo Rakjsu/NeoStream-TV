@@ -102,12 +102,17 @@
     transform: scale(1.1);
 }
 
-/* Profiles Grid */
+/* Profiles Grid — UMA fileira (T049). O handleNavigate do ProfileManager.tsx
+   anda como fileira única (↑ de qualquer cartão sobe pro X, ↓ não anda); com
+   `wrap` a folha decidia as fileiras pela largura e o código por outra conta,
+   e as duas divergiam. O teto de MAX_PROFILES = 5 cartões cabe: 5 x 200px +
+   4 x 24px = 1096px (1120px com o fallback de gap do Chromium 69) nos 1200px.
+   Cartão mais largo ou gap maior tem de caber de novo nessa conta. */
 .pm-profiles-grid {
     width: 100%;
     max-width: 1200px;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: center;
     gap: 24px;
     position: relative;

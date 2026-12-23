@@ -160,8 +160,12 @@ describe('ProfileManager — foco do D-pad no X (fechar)', () => {
         await montar(() => { /* não interessa aqui */ });
         const x = botaoFechar();
 
-        // Principal e Kids na primeira fileira: ↓ do 1º cartão cai no "+" (índice 2)
-        apertar(BAIXO);
+        // A lista é uma fileira só (T049): ↓ não anda. →→→ chega no "+"
+        // (índice 2): o 1º → do Principal vai pro sub-foco Editar, o 2º sai
+        // pro Kids e o 3º pro "+"
+        apertar(DIREITA);
+        apertar(DIREITA);
+        apertar(DIREITA);
         await waitFor(() => expect(cartaoAdicionar().classList.contains('focused')).toBe(true));
 
         apertar(CIMA);
@@ -174,9 +178,11 @@ describe('ProfileManager — foco do D-pad no X (fechar)', () => {
         await montar(() => { /* não interessa aqui */ });
         const x = botaoFechar();
 
-        // ↓ cai no "+" (índice 2) e ← volta para o Kids (índice 1): o Kids não
-        // tem Editar/Excluir, então o ← é navegação de grade
-        apertar(BAIXO);
+        // →→→ chega no "+" (índice 2) e ← volta para o Kids (índice 1): o "+"
+        // não tem Editar/Excluir, então o ← é navegação de fileira
+        apertar(DIREITA);
+        apertar(DIREITA);
+        apertar(DIREITA);
         await waitFor(() => expect(cartaoAdicionar().classList.contains('focused')).toBe(true));
         apertar(ESQUERDA);
         await waitFor(() => expect(cartaoKids().classList.contains('focused')).toBe(true));
