@@ -1,6 +1,6 @@
 // Home Page - Matching NeoStream Desktop
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { api } from '../services/api';
 import type { VODStream, Series, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -27,10 +27,19 @@ import { accountService } from '../services/accountService';
  * O onError cobre o endereço que existe mas não carrega.
  */
 function CardCapa({ src, alt, icon }: { src?: string; alt: string; icon: string }) {
-    const [falhou, setFalhou] = useState(false);
-    if (!src || falhou) return <div className="card-placeholder" aria-label={alt}>{icon}</div>;
-    return <img decoding="async" src={src} alt={alt} onError={() => setFalhou(true)} />;
+    // Guarda QUAL endereço falhou, não um sim/não: o card do retrato monta com
+    // o endereço de ontem, e se a lista nova traz outro para o mesmo título a
+    // capa tem de ser tentada de novo
+    const [falhou, setFalhou] = useState('');
+    if (!src || falhou === src) return <div className="card-placeholder" aria-label={alt}>{icon}</div>;
+    return <img decoding="async" src={src} alt={alt} onError={() => setFalhou(src)} />;
 }
+
+/** Identidade do card na fileira (filme e série podem ter o mesmo número). */
+const idDe = (item: VODStream | Series) => 'stream_id' in item ? `m${item.stream_id}` : `s${item.series_id}`;
+
+/** Ordem das seções na tela, de cima para baixo (a mesma do array `sections`). */
+const ORDEM_DAS_SECOES = ['stats', 'continue', 'seed', 'top10', 'newepisodes', 'recommendations', 'series', 'movies', 'quick'];
 
 type ContinueItem =
     | { kind: 'movie'; progress: MovieProgress }
@@ -62,11 +71,16 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // Seções desligadas nas Configurações: a Home também as esconde (cartão,
     // atalho, fileiras) e não baixa o catálogo delas
     const [secoes] = useState(() => sectionVisibility.get());
+    // Perfil Kids e chave do retrato ficam presos à MONTAGEM: a troca de perfil
+    // não recarrega o app, e a carga em andamento não pode ler o perfil novo
+    // na hora de filtrar ou de gravar
+    const [kidsActive] = useState(() => kidsFilter.isKidsActive());
+    const [chaveRetrato] = useState(() => homeSnapshot.chave());
     // Retrato da Home da última vez (fileiras já montadas): aparece na hora e
     // é trocado quando a lista nova chega. Tira o que já foi assistido desde
     // então; as recomendações ficam como estão para não trocarem sob o foco.
     const [retrato] = useState(() => {
-        const s = homeSnapshot.read(kidsFilter.isKidsActive(), secoes.tv, secoes.vod);
+        const s = homeSnapshot.read(kidsActive, secoes.tv, secoes.vod);
         if (!s) return null;
         const filmesVistos = progressService.getMovieIdsWithProgress();
         const seriesVistas = progressService.getSeriesIdsWithProgress();
@@ -82,7 +96,10 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             newEpisodesList: s.newEpisodesList.filter(x => newEpisodes.has(String(x.series_id), x.last_modified || '0')),
         };
     });
-    const [loading, setLoading] = useState(!retrato);
+    // Um "..." por cartão: o que chegou aparece sem esperar a lista mais lenta
+    const [carregando, setCarregando] = useState<Record<string, boolean>>(
+        () => ({ live: !retrato, movies: !retrato, series: !retrato })
+    );
     const [counts, setCounts] = useState<ContentCounts>(retrato?.counts ?? { live: 0, vod: 0, series: 0 });
     const [recentMovies, setRecentMovies] = useState<VODStream[]>(retrato?.recentMovies ?? []);
     const [recentSeries, setRecentSeries] = useState<Series[]>(retrato?.recentSeries ?? []);
@@ -92,12 +109,15 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const [seedRow, setSeedRow] = useState<{ nome: string; itens: (VODStream | Series)[] } | null>(retrato?.seedRow ?? null);
     // Foco por ID de seção: as seções condicionais (continue/newepisodes)
     // entram ASSINCRONAMENTE e deslocariam um índice posicional
-    const [focusedSectionId, setFocusedSectionId] = useState('stats');
-    const [focusedItem, setFocusedItem] = useState(0);
+    const [foco, setFoco] = useState({ secao: 'stats', item: 0 });
+    // Ids dos cards de cada fileira na última tela desenhada: a carga usa para
+    // manter o foco no mesmo card quando troca as fileiras
+    const idsRef = useRef<Record<string, string[]>>({});
+    // Séries cuja ficha foi aberta nesta visita (a carga em andamento lê aqui)
+    const episodiosVistosRef = useRef<Set<string>>(new Set());
 
     // Continuar assistindo (fileira some no perfil Kids: o progresso é
     // global do aparelho e pode conter títulos adultos)
-    const [kidsActive] = useState(() => kidsFilter.isKidsActive());
     const [continueItems, setContinueItems] = useState<ContinueItem[]>(() =>
         kidsFilter.isKidsActive() ? [] : progressService.getContinueWatching()
     );
@@ -139,33 +159,78 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
 
     // Fetch data
     useEffect(() => {
+        // A Home desmontada (troca de perfil, outra tela) larga a carga: não
+        // grava retrato, não semeia selo e não mexe em estado
+        let cancelado = false;
+        // Fileira trocada debaixo do foco: o foco segue o MESMO card (por id);
+        // se ele saiu, o render limita o índice ao novo fim (ou passa à
+        // seção seguinte, se a fileira sumiu)
+        const reancorar = (secao: string, novos: string[]) => {
+            const antigos = idsRef.current[secao] ?? [];
+            setFoco(f => {
+                if (f.secao !== secao) return f;
+                const idFocado = antigos[f.item];
+                const i = idFocado === undefined ? -1 : novos.indexOf(idFocado);
+                return i >= 0 ? { secao, item: i } : f;
+            });
+        };
+
         async function fetchData() {
             try {
-                if (!retrato) setLoading(true);
                 // Cada lista cai sozinha (Promise.allSettled não existe no
                 // Chromium 69): uma que trava não leva as outras duas junto.
-                // Seção desligada nas Configurações nem é baixada.
+                // Seção desligada nas Configurações nem é baixada. O que cada
+                // lista tem de seu (contador, fileira de recentes) aparece
+                // quando ELA chega, sem esperar a mais lenta.
                 const falhas: Array<{ nome: string; erro: unknown }> = [];
                 const baixar = <T extends { category_id: string }>(
                     nome: string,
+                    cartao: string,
                     ativa: boolean,
                     lista: () => Promise<T[]>,
                     categorias: () => Promise<Category[]>,
+                    aoChegar: (itens: T[]) => void,
                 ): Promise<T[] | null> => {
                     if (!ativa) return Promise.resolve(null);
-                    const comKids = kidsFilter.isKidsActive();
-                    return Promise.all([lista(), comKids ? categorias() : Promise.resolve([] as Category[])])
+                    // kidsActive vem da montagem: o perfil pode mudar enquanto
+                    // a lista baixa, e o filtro tem de ser o de quem pediu
+                    return Promise.all([lista(), kidsActive ? categorias() : Promise.resolve([] as Category[])])
                         // Gate do perfil Kids: precisa dos nomes das categorias.
                         // Sem elas a lista INTEIRA sai: filtro aberto é pior
                         // que fileira ausente
-                        .then(([itens, cats]) => (comKids ? kidsFilter.apply(itens, cats).items : itens))
-                        .catch(erro => { falhas.push({ nome, erro }); return null; });
+                        .then(([itens, cats]) => (kidsActive ? kidsFilter.apply(itens, cats).items : itens))
+                        .catch(erro => { falhas.push({ nome, erro }); return null; })
+                        .then(itens => {
+                            if (cancelado) return itens;
+                            // Lista que falhou deixa o que o retrato mostrava
+                            if (itens) aoChegar(itens);
+                            setCarregando(c => ({ ...c, [cartao]: false }));
+                            return itens;
+                        });
                 };
+                // Novidades: os 15 mais recentes. Escolha LINEAR, com a chave
+                // calculada uma vez por item — o que estava aqui copiava e
+                // ordenava o catálogo inteiro, e a das séries ainda construía
+                // um `Date` DENTRO do comparador (dois por comparação).
                 const [liveOuNull, moviesOuNull, seriesOuNull] = await Promise.all([
-                    baixar('Canais', secoes.tv, () => api.getLiveStreams(), () => api.getLiveCategories()),
-                    baixar('Filmes', secoes.vod, () => api.getVODStreams(), () => api.getVodCategories()),
-                    baixar('Séries', secoes.vod, () => api.getSeries(), () => api.getSeriesCategories()),
+                    baixar('Canais', 'live', secoes.tv, () => api.getLiveStreams(), () => api.getLiveCategories(),
+                        itens => setCounts(c => ({ ...c, live: itens.length }))),
+                    baixar('Filmes', 'movies', secoes.vod, () => api.getVODStreams(), () => api.getVodCategories(),
+                        itens => {
+                            const recentes = maioresPor(itens as VODStream[], addedEpoch, 15);
+                            reancorar('movies', recentes.map(idDe));
+                            setCounts(c => ({ ...c, vod: itens.length }));
+                            setRecentMovies(recentes);
+                        }),
+                    baixar('Séries', 'series', secoes.vod, () => api.getSeries(), () => api.getSeriesCategories(),
+                        itens => {
+                            const recentes = maioresPor(itens as Series[], addedEpoch, 15);
+                            reancorar('series', recentes.map(idDe));
+                            setCounts(c => ({ ...c, series: itens.length }));
+                            setRecentSeries(recentes);
+                        }),
                 ]);
+                if (cancelado) return;
                 const streams = liveOuNull || [];
                 const movies = (moviesOuNull || []) as VODStream[];
                 const series = (seriesOuNull || []) as Series[];
@@ -178,21 +243,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         : `Não carregou: ${falhas.map(f => f.nome).join(', ')}.`);
                 }
 
-                setCounts({
-                    live: streams.length,
-                    vod: movies.length,
-                    series: series.length
-                });
-
-                // Novidades: os 15 mais recentes. Escolha LINEAR, com a chave
-                // calculada uma vez por item — o que estava aqui copiava e
-                // ordenava o catálogo inteiro, e a das séries ainda construía
-                // um `Date` DENTRO do comparador (dois por comparação).
+                // Filmes OU séries caíram com o retrato na tela: as fileiras
+                // que cruzam as duas listas (recomendações, semente, Top 10,
+                // novos episódios) ficam como o retrato as trouxe, em vez de
+                // serem refeitas com meia lista e sumirem debaixo do foco
+                const preservar = retrato !== null && secoes.vod && (!moviesOuNull || !seriesOuNull);
                 const sortedMovies = maioresPor(movies, addedEpoch, 15);
                 const sortedSeries = maioresPor(series, addedEpoch, 15);
-
-                setRecentMovies(sortedMovies);
-                setRecentSeries(sortedSeries);
 
                 // Recomendações por afinidade de categoria (histórico + favoritos);
                 // sem histórico, cai no aleatório de antes
@@ -237,9 +294,31 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         15,
                     );
                 }
-                // Com retrato na tela, as recomendações dele ficam: sortear de
-                // novo trocaria a fileira debaixo do foco
-                if (!retrato || retrato.recommendations.length === 0) setRecommendations(recommended);
+                if (!preservar) {
+                    if (!retrato || retrato.recommendations.length === 0) {
+                        setRecommendations(recommended);
+                    } else {
+                        // Com retrato na tela, as recomendações dele ficam na
+                        // MESMA ordem (sortear de novo trocaria a fileira
+                        // debaixo do foco), mas cada item passa ao completo da
+                        // lista (com sinopse e gênero); o que saiu do painel sai
+                        const precisa = new Set(retrato.recommendations.map(idDe));
+                        const achados: Record<string, VODStream | Series> = {};
+                        for (const lista of [movies, series]) {
+                            for (const item of lista) {
+                                const k = idDe(item);
+                                if (precisa.has(k)) achados[k] = item;
+                            }
+                        }
+                        const mantidas = retrato.recommendations.flatMap(item => {
+                            const completo = achados[idDe(item)];
+                            return completo ? [completo] : [];
+                        });
+                        const finais = mantidas.length > 0 ? mantidas : recommended;
+                        reancorar('recommendations', finais.map(idDe));
+                        setRecommendations(finais);
+                    }
+                }
 
                 // Fileira com SEMENTE nomeada (item 27). Resolver a semente
                 // contra `movies`/`series` — que já passaram pelo gate kids —
@@ -267,7 +346,10 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     fileiraDaSemente = { nome: semente.name, itens: candidatos.slice(0, 12) };
                     break;
                 }
-                setSeedRow(fileiraDaSemente);
+                if (!preservar) {
+                    reancorar('seed', fileiraDaSemente?.itens.map(idDe) ?? []);
+                    setSeedRow(fileiraDaSemente);
+                }
                 let topFinal: Array<VODStream | Series> = [];
 
                 // Top 10 (item 33): mais assistidos pelo tempo local, casados
@@ -308,14 +390,27 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         if (found && !top.includes(found)) top.push(found);
                         if (top.length >= 10) break;
                     }
-                    setTopItems(top);
                     topFinal = top;
+                }
+                // Sempre: histórico apagado nas Configurações esvazia o Top 10
+                // que o retrato ainda trazia
+                if (!preservar) {
+                    reancorar('top10', topFinal.map(idDe));
+                    setTopItems(topFinal);
                 }
 
                 // Pool da roleta 🎲 (filmes não vistos, ponderados pelo gosto)
                 rouletteRef.current = { pool: unwatchedMovies, affinity };
 
-                // Novos episódios de séries seguidas (diff de last_modified)
+                // Novos episódios de séries seguidas (diff de last_modified).
+                // As séries cuja ficha foi aberta nesta visita já foram vistas
+                // no last_modified que a lista traz agora: a ficha aberta pelo
+                // retrato marcou o antigo, e sem isto o selo voltava
+                for (const s of series) {
+                    if (episodiosVistosRef.current.has(String(s.series_id))) {
+                        newEpisodes.markSeenAvancando(String(s.series_id), s.last_modified || '0');
+                    }
+                }
                 const followedIds = new Set([...seriesIdsWatched, ...favSeriesIds]);
                 const followedSeries = series.filter(s => followedIds.has(String(s.series_id)));
                 newEpisodes.seed(followedSeries.map(s => ({
@@ -325,7 +420,10 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 const novosEpisodios = followedSeries
                     .filter(s => newEpisodes.has(String(s.series_id), s.last_modified || '0'))
                     .slice(0, 15);
-                setNewEpisodesList(novosEpisodios);
+                if (!preservar) {
+                    reancorar('newepisodes', novosEpisodios.map(idDe));
+                    setNewEpisodesList(novosEpisodios);
+                }
 
                 // A ficha aberta sobre o item podado do retrato passa ao
                 // completo (com sinopse), como Filmes faz
@@ -338,11 +436,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 });
 
                 // Só retrato de lista COMPLETA (nada falhou) e já filtrada
-                // pelo Kids; o Kids fica anotado para o retrato não valer
-                // num perfil que mudou
+                // pelo Kids. Perfil e chave são os da MONTAGEM: ler o perfil
+                // ativo agora gravaria o catálogo adulto na chave do Kids
                 if (falhas.length === 0) {
                     homeSnapshot.write({
-                        kids: kidsFilter.isKidsActive(),
+                        kids: kidsActive,
                         tv: secoes.tv,
                         vod: secoes.vod,
                         counts: { live: streams.length, vod: movies.length, series: series.length },
@@ -352,20 +450,22 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         seedRow: fileiraDaSemente,
                         topItems: topFinal,
                         newEpisodesList: novosEpisodios,
-                    });
+                    }, chaveRetrato);
                 }
 
             } catch (error) {
+                if (cancelado) return;
                 console.error('Failed to fetch data:', error);
                 // Mostrar "0 canais / 0 filmes / 0 séries" sem uma palavra
                 // fazia o usuário concluir que a lista dele foi cancelada
                 setLoadError(error instanceof Error ? error.message : 'Não foi possível falar com o provedor.');
             } finally {
-                setLoading(false);
+                if (!cancelado) setCarregando({ live: false, movies: false, series: false });
             }
         }
 
         fetchData();
+        return () => { cancelado = true; };
         // Só na montagem: `retrato` e `secoes` são lidos uma vez, de propósito
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
@@ -405,6 +505,27 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         { id: 'quick', items: quickItems.length }
     ];
 
+    // Foco efetivo: a carga troca fileiras debaixo dele. Seção que sumiu passa
+    // o foco à seguinte que existe; índice além do fim cai no último card
+    const existe = (id: string) => sections.some(s => s.id === id);
+    const focusedSectionId = existe(foco.secao)
+        ? foco.secao
+        : ORDEM_DAS_SECOES.slice(ORDEM_DAS_SECOES.indexOf(foco.secao) + 1).find(existe) ?? 'quick';
+    const focusedItem = foco.secao === focusedSectionId
+        ? Math.min(foco.item, Math.max(0, (sections.find(s => s.id === focusedSectionId)?.items ?? 1) - 1))
+        : 0;
+
+    useLayoutEffect(() => {
+        idsRef.current = {
+            seed: seedRow?.itens.map(idDe) ?? [],
+            top10: topItems.map(idDe),
+            newepisodes: newEpisodesList.map(idDe),
+            recommendations: recommendations.map(idDe),
+            series: recentSeries.map(idDe),
+            movies: recentMovies.map(idDe),
+        };
+    });
+
     const sectionIndex = (id: string) => sections.findIndex(s => s.id === id);
     const focusedSection = Math.max(0, sectionIndex(focusedSectionId));
 
@@ -425,12 +546,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         setContinueItems(restantes);
         if (focusedSectionId !== 'continue') return;
         if (restantes.length === 0) {
-            setFocusedSectionId(sections[focusedSection + 1]?.id ?? 'stats');
-            setFocusedItem(0);
+            setFoco({ secao: sections[focusedSection + 1]?.id ?? 'stats', item: 0 });
             return;
         }
         const alvo = seguir === null ? -1 : restantes.findIndex(item => chaveDoContinue(item) === seguir);
-        setFocusedItem(alvo >= 0 ? alvo : Math.min(focusedItem, restantes.length - 1));
+        setFoco({ secao: 'continue', item: alvo >= 0 ? alvo : Math.min(focusedItem, restantes.length - 1) });
     };
 
     /** Volta do player (filme ou série): relê a fileira e reancora o foco. */
@@ -483,7 +603,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         // novo: marca como visto (o selo some, no perfil de quem abriu) e
         // esconde o selo do card já, sem tirá-lo da fileira (o foco fica)
         if ('series_id' in item) {
-            newEpisodes.markSeen(String(item.series_id), item.last_modified || '0');
+            newEpisodes.markSeenAvancando(String(item.series_id), item.last_modified || '0');
+            episodiosVistosRef.current.add(String(item.series_id));
             setEpisodiosVistos(prev => new Set(prev).add(String(item.series_id)));
         }
         setDetailItem(item);
@@ -535,21 +656,19 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
         onCancelExit(); // mexeu no controle: não estava saindo
         if (direction === 'up') {
-            setFocusedSectionId(sections[Math.max(0, focusedSection - 1)].id);
-            setFocusedItem(0);
+            setFoco({ secao: sections[Math.max(0, focusedSection - 1)].id, item: 0 });
         } else if (direction === 'down') {
-            setFocusedSectionId(sections[Math.min(sections.length - 1, focusedSection + 1)].id);
-            setFocusedItem(0);
+            setFoco({ secao: sections[Math.min(sections.length - 1, focusedSection + 1)].id, item: 0 });
         } else if (direction === 'left') {
             if (focusedItem === 0) {
                 // At first item - move focus to Sidebar
                 setFocusZone('sidebar');
             } else {
-                setFocusedItem(prev => Math.max(0, prev - 1));
+                setFoco({ secao: focusedSectionId, item: focusedItem - 1 });
             }
         } else if (direction === 'right') {
             const maxItems = sections[focusedSection]?.items || 0;
-            setFocusedItem(prev => Math.min(maxItems - 1, prev + 1));
+            setFoco({ secao: focusedSectionId, item: Math.min(maxItems - 1, focusedItem + 1) });
         }
     };
 
@@ -698,7 +817,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         onClick={() => onNavigate?.(card.id)}
                     >
                         <div className="stat-icon">{card.icone}</div>
-                        <div className="stat-value">{loading ? '...' : card.total.toLocaleString()}</div>
+                        <div className="stat-value">{carregando[card.id] ? '...' : card.total.toLocaleString()}</div>
                         <div className="stat-label">{card.rotulo}</div>
                     </button>
                 ))}

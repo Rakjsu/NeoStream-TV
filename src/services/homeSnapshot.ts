@@ -8,7 +8,7 @@
 // O nome começa com o prefixo do catálogo guardado: o reset, a poda por quota
 // e a limpeza de playlist antiga já o levam junto.
 
-import { readJson, writeJson, removeKey } from './safeStorage';
+import { readJson, removeKey } from './safeStorage';
 import { scopedKey } from './profileScope';
 import { playlistService } from './playlistService';
 import type { VODStream, Series } from '../types';
@@ -59,6 +59,13 @@ function podar<T extends Item>(item: T): T {
 }
 
 export const homeSnapshot = {
+    /**
+     * A chave do perfil/playlist de AGORA. Quem carrega em segundo plano guarda
+     * esta chave na montagem e grava nela: a troca de perfil não recarrega o
+     * app, e a carga da Home antiga não pode cair no perfil novo.
+     */
+    chave: key,
+
     read(kidsAtivo: boolean, tv: boolean, vod: boolean): HomeSnapshot | null {
         const s = readJson<HomeSnapshot | null>(key(), null);
         if (!s || s.v !== VERSAO || !Array.isArray(s.recentMovies)) return null;
@@ -68,7 +75,7 @@ export const homeSnapshot = {
     },
 
     /** Só chamar com as listas COMPLETAS e já passadas pelo filtro Kids. */
-    write(s: Omit<HomeSnapshot, 'v' | 'at'>): void {
+    write(s: Omit<HomeSnapshot, 'v' | 'at'>, chave: string = key()): void {
         const dados: HomeSnapshot = {
             ...s,
             v: VERSAO,
@@ -80,9 +87,14 @@ export const homeSnapshot = {
             topItems: s.topItems.map(podar),
             newEpisodesList: s.newEpisodesList.map(podar),
         };
-        // Quota cheia: o writeJson poda cache e tenta de novo; sem espaço,
-        // fica sem retrato (a Home abre como antes)
-        if (!writeJson(key(), dados).ok) removeKey(key());
+        // Direto no localStorage, sem o writeJson: sem espaço ele apagaria TODOS
+        // os caches (inclusive a TV ao vivo) para guardar um retrato opcional.
+        // Não coube: fica sem retrato e a Home abre como antes
+        try {
+            localStorage.setItem(chave, JSON.stringify(dados));
+        } catch {
+            removeKey(chave);
+        }
     },
 
     clear(): void {

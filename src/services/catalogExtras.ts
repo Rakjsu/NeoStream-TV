@@ -140,6 +140,17 @@ export const newEpisodes = {
             safeWrite(NEW_EPISODES_KEY(), JSON.stringify(baseline));
         }
     },
+
+    /**
+     * Como o markSeen, mas só avança a marca. A ficha aberta pelo retrato da
+     * Home traz um last_modified velho, que não pode recuar o que já foi visto
+     * (a série voltaria a ganhar o selo).
+     */
+    markSeenAvancando(seriesId: string, lastModified: string): void {
+        const atual = readBaseline()[seriesId];
+        if (atual !== undefined && parseEpoch(lastModified) < parseEpoch(atual)) return;
+        this.markSeen(seriesId, lastModified);
+    },
 };
 
 // ---- Recomendações por afinidade de categoria ----
