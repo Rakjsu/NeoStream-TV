@@ -57,6 +57,9 @@ export function SeriesQueuePlayer({ queue: initialQueue, onClose, isOverlayOwner
                     time,
                     duration,
                     isLastEpisode: !hasNext(queue),
+                    proximo: hasNext(queue)
+                        ? { season: queue.episodes[queue.index + 1].season, episode: queue.episodes[queue.index + 1].episode }
+                        : undefined,
                 });
             }}
             onNextEpisode={() => setQueue(q => (hasNext(q) ? { ...q, index: q.index + 1 } : q))}

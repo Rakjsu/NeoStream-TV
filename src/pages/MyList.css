@@ -283,7 +283,7 @@
 }
 
 .mylist-page .remove-btn,
-.mylist-page .play-btn {
+.mylist-page .card-overlay .play-btn {
     position: relative;
     width: 44px;
     height: 44px;
@@ -299,7 +299,7 @@
     backdrop-filter: blur(8px);
 }
 
-.mylist-page .play-btn {
+.mylist-page .card-overlay .play-btn {
     width: 56px;
     height: 56px;
     background: linear-gradient(135deg, #14b8a6, #0891b2);
@@ -313,7 +313,7 @@
     transform: scale(1.1);
 }
 
-.mylist-page .play-btn:hover {
+.mylist-page .card-overlay .play-btn:hover {
     transform: scale(1.15);
     box-shadow: 0 8px 30px rgba(20, 184, 166, 0.5);
 }

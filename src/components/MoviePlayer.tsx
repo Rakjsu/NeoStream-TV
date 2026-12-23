@@ -1,6 +1,7 @@
 // Player de filme com progresso salvo (continuar assistindo) e retomada.
 // Usado por Movies, MyList, Favorites e Home.
 
+import { useState } from 'react';
 import { VideoPlayer } from './VideoPlayer';
 import { progressService } from '../services/progressService';
 import { api } from '../services/api';
@@ -12,7 +13,10 @@ interface MoviePlayerProps {
     title: string;
     poster?: string;
     container?: string;
-    /** Stream a reproduzir de fato (versão escolhida); default = movieId */
+    /**
+     * Stream a reproduzir de fato (versão escolhida); default = a versão que
+     * estava em andamento (progresso salvo) ou, sem ela, o próprio movieId.
+     */
     streamId?: number;
     onClose: () => void;
     /** Repassa pro VideoPlayer: aberto de dentro de um overlay (Busca Global) */
@@ -21,12 +25,24 @@ interface MoviePlayerProps {
 
 export function MoviePlayer({ movieId, title, poster, container, streamId, onClose , isOverlayOwner}: MoviePlayerProps) {
     const resumeTime = progressService.getMovieResumeTime(movieId);
+    // Sem versão pedida, retoma NA versão em que a pessoa parou: o minuto salvo
+    // é do legendado, e tocar o dublado do grupo (ou pedir o id com a extensão
+    // de outro arquivo) era o defeito. Escolha explícita (streamId) sempre manda.
+    // Congelado na abertura: ao passar dos 90% o filme vira "concluído" e a
+    // versão salva deixaria de valer no meio da reprodução, trocando o src
+    const [versaoSalva] = useState(() => {
+        if (streamId != null || resumeTime == null) return null;
+        const salvo = progressService.getMovie(movieId);
+        return salvo?.streamId != null ? salvo : null;
+    });
+    const streamTocado = streamId ?? versaoSalva?.streamId ?? Number(movieId);
+    const containerTocado = versaoSalva ? (versaoSalva.container || container) : container;
     useWatchSession('movie', title);
 
     return (
         <VideoPlayer
             isOverlayOwner={isOverlayOwner}
-            src={api.getVodStreamUrl(streamId ?? Number(movieId), container || 'mp4')}
+            src={api.getVodStreamUrl(streamTocado, containerTocado || 'mp4')}
             title={title}
             poster={poster}
             autoPlay
@@ -37,7 +53,11 @@ export function MoviePlayer({ movieId, title, poster, container, streamId, onClo
             contentKey={`movie-${movieId}`}
             resumeTime={resumeTime}
             onTimeUpdate={(time, duration) => {
-                progressService.saveMovie({ id: movieId, name: title, poster, container, time, duration });
+                progressService.saveMovie({
+                    id: movieId, name: title, poster, container: containerTocado, time, duration,
+                    // Só quando difere do grupo: registro sem o campo = tocou o próprio id
+                    ...(streamTocado !== Number(movieId) ? { streamId: streamTocado } : {}),
+                });
             }}
             onClose={onClose}
         />

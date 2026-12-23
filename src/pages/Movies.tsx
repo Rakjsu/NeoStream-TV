@@ -786,7 +786,7 @@ export function Movies() {
                     title={playingMovie.name}
                     poster={playingMovie.stream_icon || playingMovie.cover}
                     container={playingMovie.container_extension}
-                    streamId={playingMovie.playStreamId ?? playingMovie.stream_id}
+                    streamId={playingMovie.playStreamId}
                     onClose={() => {
                         setShowPlayer(false);
                         setPlayingMovie(null);

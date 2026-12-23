@@ -674,6 +674,14 @@
     display: flex;
     gap: 14px;
     flex-wrap: wrap;
+    /* Fixo no rodapé da área que rola: a ficha abre no topo (nome visível) e o
+       Assistir nunca sai da tela. O fundo tapa o que passa por baixo. */
+    position: sticky;
+    bottom: -36px;
+    margin: 0 -36px -36px;
+    padding: 16px 36px 36px;
+    background: #1a1a2e;
+    z-index: 2;
 }
 
 .action-btn {
@@ -740,6 +748,8 @@
     border: 2px solid rgba(255, 255, 255, 0.2);
     background: rgba(255, 255, 255, 0.05);
     font-size: 22px;
+    /* Sem cor própria o <button> herdava preto do navegador: 1,29:1 sobre o azul */
+    color: #fff;
 }
 
 .favorite-btn:hover {
@@ -749,6 +759,7 @@
 }
 
 .favorite-btn.active {
+    color: #ef4444;
     border-color: #ef4444;
     background: rgba(239, 68, 68, 0.2);
 }
