@@ -107,6 +107,7 @@ npm run dev          # Start the Vite development server
 npm run build        # Alias for build:web
 npm run build:web    # Type-check and build the modern web app
 npm run build:tizen  # Type-check, build the Tizen bundle, and copy assets into tizen/
+npm run package:tizen # build:tizen + tizen build-web + tizen package (signs; stops at the first error)
 npm run lint         # Run ESLint
 npm test             # Run the test suite (Vitest)
 npm run test:watch   # Run the tests in watch mode
@@ -204,13 +205,20 @@ Widget ID: http://rakjsu.neostream.tv
 Visible name: NeoStreamTV
 ```
 
-After `npm run build:tizen`, package the app with Tizen Studio CLI and install it on a connected Samsung TV:
+One command builds, packages and signs, and stops at the first error:
 
 ```powershell
-& 'C:\tizen-studio\tools\ide\bin\tizen.bat' package -t wgt -s NeoStreamTV -o .\build-tizen -- .\tizen
+npm run package:tizen                 # profile NeoStreamTV; or: npm run package:tizen -- <profile>
+```
+
+It runs `build:tizen`, `tizen build-web` and `tizen package` (output: `build-tizen\NeoStreamTV.wgt`, built from `tizen\.buildResult`). Set `TIZEN_CLI` if the Tizen Studio CLI is not at `C:\tizen-studio\tools\ide\bin\tizen.bat` or on the PATH. Do not package `.\tizen` directly: that skips the build-web exclusion list and can ship an older `.buildResult`. Then install and run:
+
+```powershell
 & 'C:\tizen-studio\tools\ide\bin\tizen.bat' install -n 'NeoStreamTV.wgt' -s '<TV_IP>:26101' -- '<project>\build-tizen'
 & 'C:\tizen-studio\tools\ide\bin\tizen.bat' run -p RakjsuNeo1.NeoStreamTV -s '<TV_IP>:26101'
 ```
+
+The signing certificate expires (see "Certificado de assinatura" in `docs/CHECKLIST_TIZEN.md`); `npm run build:tizen` warns when the last signed package is within 30 days of it. The diagnostics screen shows the build id (git SHA + date), so you can tell whether the TV has the new bundle.
 
 If the Tizen CLI has trouble transferring `NeoStreamTV.wgt`, copy the same package to a temporary name such as `NeoFinal.wgt` and install that file. The app identity inside the package remains `RakjsuNeo1.NeoStreamTV`.
 
