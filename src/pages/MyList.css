@@ -42,13 +42,13 @@
     margin-bottom: 32px;
 }
 
-.header-title {
+.mylist-page .header-title {
     display: flex;
     align-items: center;
     gap: 18px;
 }
 
-.title-icon {
+.mylist-page .title-icon {
     width: 56px;
     height: 56px;
     display: flex;
@@ -69,13 +69,13 @@
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
-.subtitle {
+.mylist-page .subtitle {
     color: rgba(255, 255, 255, 0.6);
-    font-size: 14px;
+    font-size: 16px;
     margin-top: 4px;
 }
 
-.clear-btn {
+.mylist-page .clear-btn {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -84,20 +84,20 @@
     border: 1px solid rgba(239, 68, 68, 0.3);
     border-radius: 12px;
     color: #f87171;
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.25s ease;
 }
 
-.clear-btn:hover {
+.mylist-page .clear-btn:hover {
     background: rgba(239, 68, 68, 0.25);
     border-color: #ef4444;
     transform: translateY(-2px);
 }
 
 /* Tabs */
-.tabs-container {
+.mylist-page .tabs-container {
     position: relative;
     display: flex;
     gap: 12px;
@@ -109,7 +109,7 @@
     scrollbar-width: none;
 }
 
-.tab {
+.mylist-page .tab {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -118,34 +118,31 @@
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 14px;
     color: rgba(255, 255, 255, 0.7);
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.25s ease;
 }
 
-.tab:hover {
+.mylist-page .tab:hover {
     background: rgba(20, 184, 166, 0.15);
     border-color: rgba(20, 184, 166, 0.3);
     color: white;
 }
 
-.tab.active {
+.mylist-page .tab.active {
     background: linear-gradient(135deg, rgba(20, 184, 166, 0.25), rgba(8, 145, 178, 0.2));
     border-color: rgba(20, 184, 166, 0.5);
     color: white;
     box-shadow: 0 4px 20px rgba(20, 184, 166, 0.2);
 }
 
-.tab.tv-focused {
+.mylist-page .tab.tv-focused {
     outline: 3px solid rgba(20, 184, 166, 0.8);
     outline-offset: 2px;
     box-shadow: 0 0 30px rgba(20, 184, 166, 0.3);
 }
 
-/* Favorites.css tem um `.tab-count` GLOBAL de 12px: o segundo seletor dá à
-   Minha Lista especificidade pra não depender da ordem das folhas no bundle */
-.tab-count,
 .mylist-page .tab-count {
     padding: 4px 10px;
     background: rgba(255, 255, 255, 0.1);
@@ -153,12 +150,14 @@
     font-size: 16px;
 }
 
-.tab.active .tab-count {
+.mylist-page .tab.active .tab-count {
     background: rgba(20, 184, 166, 0.3);
 }
 
 /* Cards Grid */
 .mylist-page .cards-grid {
+    position: relative;
+    z-index: 10;
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     gap: 24px;
@@ -300,6 +299,11 @@
 }
 
 .mylist-page .play-btn {
+    /* ContentDetailModal.css tem um `.play-btn` solto (flex: 1, min-width: 200px,
+       brilho animado) que esticava o círculo num oval do tamanho do card */
+    flex: none;
+    min-width: 0;
+    animation: none;
     width: 56px;
     height: 56px;
     background: linear-gradient(135deg, #14b8a6, #0891b2);
@@ -351,12 +355,15 @@
 /* Empty State */
 .mylist-page .empty-state {
     position: relative;
+    z-index: 10;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     min-height: calc(70 * var(--ns-vh));
     text-align: center;
+    padding: 40px;
+    animation: fadeIn 0.5s ease;
 }
 
 .mylist-page .empty-icon-container {
@@ -406,7 +413,7 @@
     font-size: 28px;
     font-weight: 700;
     color: white;
-    margin-bottom: 12px;
+    margin: 0 0 12px;
 }
 
 .mylist-page .empty-text {
@@ -414,7 +421,7 @@
     color: rgba(255, 255, 255, 0.6);
     max-width: 400px;
     line-height: 1.6;
-    margin-bottom: 28px;
+    margin: 0 0 28px;
 }
 
 .mylist-page .empty-text strong {
@@ -424,6 +431,8 @@
 .mylist-page .empty-suggestions {
     display: flex;
     gap: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
 }
 
 .mylist-page .suggestion-btn {
@@ -435,7 +444,7 @@
     border: 1px solid rgba(20, 184, 166, 0.3);
     border-radius: 12px;
     color: #5eead4;
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.25s ease;
@@ -463,7 +472,11 @@
     display: flex;
     gap: 24px;
     padding: 12px 24px;
-    background: rgba(0, 0, 0, 0.7);
+    /* Acima do card focado (z-index 10 do .tv-focused global). Sem
+       backdrop-filter no Chromium 69, o fundo quase sólido é o que impede o
+       nome do card de vazar por trás da legenda. */
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.92);
     backdrop-filter: blur(12px);
     border-radius: 30px;
     border: 1px solid rgba(255, 255, 255, 0.1);
@@ -520,7 +533,7 @@
 
 .mylist-overlay-dica {
     margin: 0 0 18px;
-    font-size: 15px;
+    font-size: 16px;
     color: #8b93b5;
 }
 
@@ -570,12 +583,12 @@
     border-color: var(--ns-accent);
 }
 
-.tabs-container::-webkit-scrollbar {
+.mylist-page .tabs-container::-webkit-scrollbar {
     height: 0;
 }
 
 /* A aba nao pode encolher: com muitas listas, o flex espremia todas ate o
    texto virar reticencias e nenhuma ficar legivel a tres metros. */
-.tabs-container .tab {
+.mylist-page .tabs-container .tab {
     flex: 0 0 auto;
 }

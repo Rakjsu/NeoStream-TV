@@ -180,32 +180,32 @@ html.no-flex-gap .tv-button > * + * {
 
 /* ---- pages/Favorites.css ---- */
 
-html.no-flex-gap .header-title > * + * {
+html.no-flex-gap .favorites-page .header-title > * + * {
     margin-left: 16px;
 }
 
-html.no-flex-gap .clear-btn > * + * {
+html.no-flex-gap .favorites-page .clear-btn > * + * {
     margin-left: 8px;
 }
 
-html.no-flex-gap .tabs-container > * + * {
+html.no-flex-gap .favorites-page .tabs-container > * + * {
     margin-left: 12px;
 }
 
-html.no-flex-gap .tab > * + * {
+html.no-flex-gap .favorites-page .tab > * + * {
     margin-left: 8px;
 }
 
-html.no-flex-gap .card-meta > * + * {
+html.no-flex-gap .favorites-page .card-meta > * + * {
     margin-left: 12px;
 }
 
-html.no-flex-gap .empty-suggestions > * {
+html.no-flex-gap .favorites-page .empty-suggestions > * {
     margin-right: 16px;
     margin-bottom: 16px;
 }
 
-html.no-flex-gap .suggestion-btn > * + * {
+html.no-flex-gap .favorites-page .suggestion-btn > * + * {
     margin-left: 10px;
 }
 
@@ -339,6 +339,22 @@ html.no-flex-gap .movies-hints > * + * {
 
 /* ---- pages/MyList.css ---- */
 
+html.no-flex-gap .mylist-page .header-title > * + * {
+    margin-left: 18px;
+}
+
+html.no-flex-gap .mylist-page .clear-btn > * + * {
+    margin-left: 8px;
+}
+
+html.no-flex-gap .mylist-page .tabs-container > * + * {
+    margin-left: 12px;
+}
+
+html.no-flex-gap .mylist-page .tab > * + * {
+    margin-left: 10px;
+}
+
 html.no-flex-gap .mylist-page .card-overlay > * + * {
     margin-top: 12px;
 }
@@ -347,8 +363,10 @@ html.no-flex-gap .mylist-page .card-meta > * + * {
     margin-left: 12px;
 }
 
-html.no-flex-gap .mylist-page .empty-suggestions > * + * {
-    margin-left: 16px;
+/* `flex-wrap: wrap` na Minha Lista: a forma wrap-safe `> *`, como em Favoritos */
+html.no-flex-gap .mylist-page .empty-suggestions > * {
+    margin-right: 16px;
+    margin-bottom: 16px;
 }
 
 html.no-flex-gap .mylist-page .suggestion-btn > * + * {
@@ -424,11 +442,4 @@ html.no-flex-gap .pm-profile-card > .pm-active-badge + * {
 html.no-flex-gap .pm-profile-card > .pm-actions {
     margin-top: auto;
     padding-top: 16px;
-}
-
-/* `.empty-suggestions` herda `flex-wrap: wrap` de Favorites.css mesmo dentro
-   do MyList (MyList.css não sobrescreve), então vale a forma wrap-safe `> *`
-   já emitida acima. A regra específica da página SOMARIA 16px em cima. */
-html.no-flex-gap .mylist-page .empty-suggestions > * + * {
-    margin-left: 0;
 }
