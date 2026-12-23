@@ -5,7 +5,7 @@
 // Esses avisos se repetem a cada canal aberto — sem deduplicar e sem teto,
 // empurrariam pra fora do anel o erro que interessa.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { clearErrorLog, getErrorLog, logWarning } from './diagnostics';
+import { clearErrorLog, deviceReport, getErrorLog, logWarning } from './diagnostics';
 
 beforeEach(() => {
     clearErrorLog();
@@ -67,5 +67,17 @@ describe('logWarning', () => {
         logWarning('x'.repeat(1000), 'screensaver');
         expect(getErrorLog()).toHaveLength(1);
         expect(getErrorLog()[0].message).toHaveLength(300);
+    });
+});
+
+describe('deviceReport: qual build está rodando', () => {
+    it('traz o id do build (SHA + data) que o Vite do Tizen injeta', () => {
+        vi.stubGlobal('__BUILD_ID__', 'a1b2c3d 2026-12-23');
+        expect(deviceReport().buildId).toBe('a1b2c3d 2026-12-23');
+        vi.unstubAllGlobals();
+    });
+
+    it('fora do build do Tizen não há id, e o relatório continua saindo', () => {
+        expect(deviceReport().buildId).toBeNull();
     });
 });

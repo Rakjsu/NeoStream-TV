@@ -6,6 +6,8 @@
 // nada: o usuário tinha que descobrir a tecla Home/Exit do controle. Além do
 // incômodo, isso reprova na certificação de app da Samsung.
 
+import { flushTmdbCache } from './tmdb';
+
 interface TizenApplication {
     exit: () => void;
 }
@@ -79,6 +81,9 @@ export function exitApp(): boolean {
         const tizen = (window as unknown as { tizen?: TizenGlobal }).tizen;
         const app = tizen?.application?.getCurrentApplication?.();
         if (!app) return false;
+        // Voltar até sair em menos de 1,5 s depois de abrir uma ficha perdia o
+        // que o TMDB acabou de entregar
+        flushTmdbCache();
         app.exit();
         return true;
     } catch {
