@@ -8,6 +8,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, act, screen } from '@testing-library/react';
 import { api } from './services/api';
+import { scopedKey } from './services/profileScope';
 import { playlistService } from './services/playlistService';
 import { parentalService } from './services/parentalService';
 import * as tizenApp from './services/tizenApp';
@@ -230,9 +231,12 @@ describe('tela sem conexão com outras playlists salvas', () => {
     it('dado antigo com o provedor ativo no ar: entra no app sem passar pelas boas-vindas', async () => {
         duasPlaylists();
         localStorage.removeItem('neostream_credentials');
+        // É o MESMO provedor de antes: o último canal continua valendo
+        localStorage.setItem(scopedKey('neostream_last_channel'), '900');
         vi.spyOn(api, 'authenticate').mockResolvedValue(OK);
         render(<App />);
         await screen.findByTestId('pagina-home');
+        expect(localStorage.getItem(scopedKey('neostream_last_channel'))).toBe('900');
         expect(JSON.parse(localStorage.getItem('neostream_credentials') ?? '{}').username).toBe('ua');
     });
 });

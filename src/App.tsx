@@ -80,8 +80,14 @@ function restaurarCredencialDaLista(): Credentials | null {
   const lista = playlistService.list();
   if (lista.length === 0) return null;
   const alvo = lista.find(p => p.id === playlistService.getActiveId()) ?? lista[0];
-  playlistService.setActive(alvo.id);
-  // Memória cheia: setActive não espelha, mas a entrada serve para entrar agora
+  // A ativa de sempre: só devolve a credencial. O setActive é para TROCAR de
+  // provedor e apagaria o último canal e o zap deste mesmo.
+  if (alvo.id === playlistService.getActiveId()) {
+    storage.saveCredentials({ url: alvo.url, username: alvo.username, password: alvo.password });
+  } else {
+    playlistService.setActive(alvo.id);
+  }
+  // Memória cheia: nada foi gravado, mas a entrada serve para entrar agora
   return storage.getCredentials() ?? { url: alvo.url, username: alvo.username, password: alvo.password };
 }
 
