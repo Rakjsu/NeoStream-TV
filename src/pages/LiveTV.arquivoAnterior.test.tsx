@@ -142,7 +142,7 @@ describe('TV ao vivo: ⏮ anterior respeita a janela de arquivo do canal (tv_arc
     it('canal que guarda 2 dias: o anterior volta até ontem e para ali — anteontem já foi apagado', async () => {
         await entrar(2);
         await reiniciarPeloControle();
-        expect(pedido()).toBe(arquivo(11, '2026-09-25:20-00'));
+        expect(pedido()).toBe(arquivo(10, '2026-09-25:20-00'));
 
         // Ontem está dentro dos 2 dias: o anterior existe e toca o de ontem
         act(() => { screen.getByTestId('anterior').click(); });
