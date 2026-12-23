@@ -11,10 +11,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
 import type { Series, SeriesInfo, VODStream } from '../types';
 
-let pedidoDoFilme: { movieId: string; streamId?: number } | null = null;
+interface PedidoDoFilme { movieId: string; title: string; container?: string; streamId?: number; versaoConfirmada?: boolean }
+let pedidoDoFilme: PedidoDoFilme | null = null;
 vi.mock('../components/MoviePlayer', () => ({
-    MoviePlayer: (props: { movieId: string; streamId?: number }) => {
-        pedidoDoFilme = { movieId: props.movieId, streamId: props.streamId };
+    MoviePlayer: (props: PedidoDoFilme & { title: string }) => {
+        pedidoDoFilme = {
+            movieId: props.movieId, title: props.title, container: props.container,
+            streamId: props.streamId, versaoConfirmada: props.versaoConfirmada,
+        };
         return <div className="player-do-filme-de-teste" />;
     },
 }));
@@ -111,6 +115,32 @@ describe('Home — Continuar Assistindo tira o selo NOVOS EPS', () => {
     });
 });
 
+describe('Home — selo NOVOS EPS e a lista que chega durante a abertura', () => {
+    it('lista de séries chega entre o OK e a resposta dos episódios: o aparelho fica com a série como vista', async () => {
+        progressService.saveSeries({
+            seriesId: '7', seriesName: 'Serie 7', poster: 'c.jpg', season: 1, episode: 1,
+            episodeId: 'e1', time: 600, duration: 2700,
+        });
+        vi.spyOn(api, 'getSeries').mockResolvedValue([serie(7, '100')]);
+        await abrirUmaVez('0');
+
+        let listaChegou!: (l: Series[]) => void;
+        let episodiosChegaram!: (i: SeriesInfo) => void;
+        vi.spyOn(api, 'getSeries').mockReturnValue(new Promise<Series[]>(res => { listaChegou = res; }));
+        vi.spyOn(api, 'getSeriesInfo').mockReturnValue(new Promise<SeriesInfo>(res => { episodiosChegaram = res; }));
+        montar();
+        await waitFor(() => expect(document.querySelector('.content-card')).not.toBeNull());
+        tecla(BAIXO); // Continuar Assistindo
+        tecla(OK);
+
+        await act(async () => { listaChegou([serie(7, '200')]); await new Promise(r => setTimeout(r, 0)); });
+        await act(async () => { episodiosChegaram(painel); await new Promise(r => setTimeout(r, 0)); });
+        await waitFor(() => expect(document.querySelector('.player-da-serie-de-teste')).not.toBeNull());
+
+        expect(newEpisodes.has('7', '200')).toBe(false);
+    });
+});
+
 describe('Home — Continuar Assistindo e a versão que o provedor tirou', () => {
     async function retomar(streamIdSalvo: number) {
         progressService.saveMovie({ id: '1', name: 'Filme 1', container: 'mkv', streamId: streamIdSalvo, time: 600, duration: 7200 });
@@ -124,12 +154,39 @@ describe('Home — Continuar Assistindo e a versão que o provedor tirou', () =>
 
     it('a versão salva sumiu do catálogo: pede o id do grupo, não o id morto', async () => {
         await retomar(777);
-        expect(pedidoDoFilme).toEqual({ movieId: '1', streamId: 1 });
+        expect(pedidoDoFilme).toMatchObject({ movieId: '1', streamId: 1 });
+    });
+
+    it('versão sumida: abre com o nome e o container do filme do GRUPO, não os da versão morta', async () => {
+        const dub = { ...filme(1), name: 'Filme 1 [DUB]', container_extension: 'mp4' } as VODStream;
+        progressService.saveMovie({ id: '1', name: 'Filme 1 [LEG]', container: 'mkv', streamId: 777, time: 600, duration: 7200 });
+        vi.spyOn(api, 'getVODStreams').mockResolvedValue([dub, ...filmes.slice(1)]);
+        montar();
+        await waitFor(() => expect(contadorDeFilmes()).toBe('6'));
+        tecla(BAIXO);
+        tecla(OK);
+        await waitFor(() => expect(pedidoDoFilme).not.toBeNull());
+        expect(pedidoDoFilme).toMatchObject({ title: 'Filme 1 [DUB]', container: 'mp4', streamId: 1 });
+    });
+
+    it('OK antes da lista chegar: a decisão é do momento do OK, a lista que chega depois não troca o vídeo', async () => {
+        progressService.saveMovie({ id: '1', name: 'Filme 1 [LEG]', container: 'mkv', streamId: 777, time: 600, duration: 7200 });
+        let chegou!: (l: VODStream[]) => void;
+        vi.spyOn(api, 'getVODStreams').mockReturnValue(new Promise<VODStream[]>(res => { chegou = res; }));
+        montar();
+        tecla(BAIXO);
+        tecla(OK);
+        await waitFor(() => expect(pedidoDoFilme).not.toBeNull());
+        expect(pedidoDoFilme).toMatchObject({ title: 'Filme 1 [LEG]', container: 'mkv', streamId: undefined });
+
+        await act(async () => { chegou(filmes); await new Promise(r => setTimeout(r, 0)); });
+        await waitFor(() => expect(contadorDeFilmes()).toBe('6'));
+        expect(pedidoDoFilme).toMatchObject({ title: 'Filme 1 [LEG]', container: 'mkv', streamId: undefined });
     });
 
     it('a versão salva ainda existe: o player a retoma (nenhum streamId forçado)', async () => {
         await retomar(2);
-        expect(pedidoDoFilme).toEqual({ movieId: '1', streamId: undefined });
+        expect(pedidoDoFilme).toMatchObject({ movieId: '1', streamId: undefined, versaoConfirmada: true });
     });
 });
 
@@ -174,6 +231,18 @@ describe('Home — 🎲 Surpreenda-me antes da lista de filmes chegar', () => {
         await focarRoleta();
         tecla(OK);
         expect(pedidoDoFilme).not.toBeNull();
+        expect(document.querySelector('.player-do-filme-de-teste')).not.toBeNull();
+    });
+
+    it('a lista de filmes FALHOU com o retrato na tela: sorteia entre os filmes da tela', async () => {
+        vi.spyOn(api, 'getVODStreams').mockResolvedValue(filmes);
+        await abrirUmaVez('6');
+        vi.spyOn(api, 'getVODStreams').mockRejectedValue(new Error('HTTP 500'));
+        montar();
+        await waitFor(() => expect(document.body.textContent).toContain('HTTP 500'));
+        await focarRoleta();
+        tecla(OK);
+        expect(document.querySelector('.home-aviso-serie')).toBeNull();
         expect(document.querySelector('.player-do-filme-de-teste')).not.toBeNull();
     });
 

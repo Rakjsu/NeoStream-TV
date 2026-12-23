@@ -50,6 +50,10 @@ interface PlayableMovie {
     name: string;
     poster?: string;
     container?: string;
+    /** Versão a tocar quando já se sabe que a salva sumiu (= o id do grupo). Decidido UMA vez, no OK */
+    streamId?: number;
+    /** A lista conferiu que a versão salva existe: falha dela não é "versão que sumiu" */
+    versaoConfirmada?: boolean;
 }
 
 interface HomeProps {
@@ -159,7 +163,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
     // Ids de stream da lista de filmes que chegou (null = ainda não chegou):
     // o Continuar Assistindo confere se a versão salva ainda existe
-    const idsDosFilmesRef = useRef<Set<number> | null>(null);
+    // Lista de filmes que chegou (null = ainda não chegou) e seus stream_id. Sem
+    // Map por título: o casamento do Top 10 é medido para não montar um
+    const filmesDaListaRef = useRef<{ lista: VODStream[]; ids: Set<number> } | null>(null);
+    // last_modified da lista de séries que chegou: o OK no Continuar Assistindo
+    // marca o selo com ele, não com o do render em que o OK começou (a lista
+    // pode chegar enquanto os episódios vêm)
+    const serieModificadaRef = useRef<Map<string, string>>(new Map());
     const rouletteRef = useRef<{ pool: VODStream[]; affinity: Map<string, number> } | null>(null);
     // Card da fileira "Continuar Assistindo" que foi pro player (T132): na
     // volta a fileira se REORDENA (o recém-assistido vai pra frente) e o foco
@@ -247,6 +257,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         }),
                     baixar('Séries', 'series', secoes.vod, () => api.getSeries(), () => api.getSeriesCategories(),
                         itens => {
+                            serieModificadaRef.current = new Map((itens as Series[]).map(x => [String(x.series_id), x.last_modified || '0']));
                             const recentes = maioresPor(itens as Series[], addedEpoch, 15);
                             reancorar('series', recentes.map(idDe));
                             setCounts(c => ({ ...c, series: itens.length }));
@@ -256,7 +267,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 if (cancelado) return;
                 const streams = liveOuNull || [];
                 const movies = (moviesOuNull || []) as VODStream[];
-                if (moviesOuNull) idsDosFilmesRef.current = new Set(movies.map(m => Number(m.stream_id)));
+                if (moviesOuNull) filmesDaListaRef.current = { lista: movies, ids: new Set(movies.map(m => Number(m.stream_id))) };
                 const series = (seriesOuNull || []) as Series[];
                 if (falhas.length > 0) {
                     console.error('Failed to fetch data:', falhas.map(f => f.erro));
@@ -431,7 +442,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 }
 
                 // Pool da roleta 🎲 (filmes não vistos, ponderados pelo gosto)
-                rouletteRef.current = { pool: unwatchedMovies, affinity };
+                // Lista de filmes que falhou: pool vazio; o sorteio usa os da tela
+                if (moviesOuNull) rouletteRef.current = { pool: unwatchedMovies, affinity };
 
                 // Novos episódios de séries seguidas (diff de last_modified).
                 // As séries cuja ficha foi aberta nesta visita já foram vistas
@@ -623,7 +635,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const surpriseMe = () => {
         // A lista de filmes ainda não chegou (a Home já aparece pelo retrato) ou
         // falhou: sorteia entre os filmes que estão na tela, em vez de um OK mudo
-        const data = rouletteRef.current ?? (() => {
+        const data = (rouletteRef.current && rouletteRef.current.pool.length > 0 ? rouletteRef.current : null) ?? (() => {
             const naTela = [...recentMovies, ...recommendations.filter((x): x is VODStream => 'stream_id' in x)];
             return naTela.length > 0 ? { pool: naTela, affinity: new Map<string, number>() } : null;
         })();
@@ -683,18 +695,40 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         return null;
     };
 
-    const versaoQueSumiu = (movieId: string): number | undefined => {
-        const salvo = progressService.getMovie(movieId)?.streamId;
-        const ids = idsDosFilmesRef.current;
-        if (salvo == null || !ids || ids.has(salvo)) return undefined;
-        return Number(movieId);
+    /**
+     * Abre o filme decidindo AGORA o que fazer com a versão salva (o MoviePlayer
+     * congela a escolha; recalcular a cada render trocaria o vídeo no meio):
+     * - lista chegou e a versão não está nela: toca o filme do GRUPO, com o
+     *   nome e o container dele (não os da versão morta);
+     * - lista chegou e a versão está: avisa o player, que não troca por queda;
+     * - lista pendente: o player decide sozinho, só por "não existe".
+     */
+    const abrirFilme = (filme: PlayableMovie) => {
+        const salvo = progressService.getMovie(filme.id)?.streamId;
+        const catalogo = filmesDaListaRef.current;
+        // Campos um a um: o registro de progresso também tem `streamId`, que
+        // aqui significaria "forçar esta versão"
+        const base = { id: filme.id, name: filme.name, poster: filme.poster, container: filme.container };
+        if (salvo == null || !catalogo) {
+            setPlayingMovie(base);
+        } else if (catalogo.ids.has(salvo)) {
+            setPlayingMovie({ ...base, versaoConfirmada: true });
+        } else {
+            const grupo = catalogo.lista.find(m => Number(m.stream_id) === Number(filme.id));
+            setPlayingMovie({
+                ...base,
+                name: grupo?.name ?? filme.name,
+                container: grupo?.container_extension ?? filme.container,
+                streamId: Number(filme.id),
+            });
+        }
     };
 
     const playContinueItem = async (item: ContinueItem) => {
         if (esperandoSerieRef.current) return;
         if (item.kind === 'movie') {
             tocadoDaFileiraRef.current = chaveDoContinue(item);
-            setPlayingMovie(item.progress);
+            abrirFilme(item.progress);
         } else {
             setAvisoSerie('');
             const pedido = ++pedidoDaSerieRef.current;
@@ -724,7 +758,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             setEpisodiosVistos(prev => new Set(prev).add(sid));
             const daLista = newEpisodesList.find(x => String(x.series_id) === sid)
                 ?? recentSeries.find(x => String(x.series_id) === sid);
-            if (daLista) newEpisodes.markSeenAvancando(sid, daLista.last_modified || '0');
+            const modificada = serieModificadaRef.current.get(sid) ?? (daLista ? daLista.last_modified || '0' : undefined);
+            if (modificada !== undefined) newEpisodes.markSeenAvancando(sid, modificada);
             tocadoDaFileiraRef.current = chaveDoContinue(item);
             setSeriesQueue(fila);
         }
@@ -1156,12 +1191,12 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     }}
                     onPlay={(season, episode, ctx) => {
                         if ('stream_id' in detailItem) {
-                            setPlayingMovie({
+                            abrirFilme({
                                 id: String(detailItem.stream_id),
                                 name: detailItem.name,
                                 poster: detailItem.stream_icon || detailItem.cover || '',
                                 container: detailItem.container_extension,
-                            } as PlayableMovie);
+                            });
                             setDetailItem(null);
                         } else {
                             return playSeriesFromDetail(detailItem, season, episode, ctx);
@@ -1176,9 +1211,10 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     title={playingMovie.name}
                     poster={playingMovie.poster}
                     container={playingMovie.container}
-                    // O provedor pode ter tirado a versão em que a pessoa parou:
-                    // sem ela na lista, toca o id do grupo em vez de um id morto
-                    streamId={versaoQueSumiu(playingMovie.id)}
+                    // Decidido no OK (abrirFilme): versão que sumiu do catálogo
+                    // já vem trocada pelo grupo; confirmada, não cai por queda
+                    streamId={playingMovie.streamId}
+                    versaoConfirmada={playingMovie.versaoConfirmada}
                     onClose={() => {
                         setPlayingMovie(null);
                         refreshContinue();

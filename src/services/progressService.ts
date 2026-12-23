@@ -44,6 +44,13 @@ export interface MovieProgress {
      * dublada era o defeito. Ausente = tocou o próprio `id` (registro antigo).
      */
     streamId?: number;
+    /**
+     * Nome e container do GRUPO (versão principal), guardados junto com
+     * `streamId`: se a versão salva sumir do provedor, a queda para o grupo
+     * usa os dados dele, não os (mortos) da versão.
+     */
+    grupoName?: string;
+    grupoContainer?: string;
     time: number;
     duration: number;
     completed: boolean;

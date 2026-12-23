@@ -8,9 +8,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 
-let ultimo: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void; onStreamFailed?: () => void } | null = null;
+let ultimo: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void; onStreamFailed?: (causa: 'notfound' | 'network' | 'media' | 'fatal' | 'stall') => void } | null = null;
 vi.mock('./VideoPlayer', () => ({
-    VideoPlayer: (props: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void; onStreamFailed?: () => void }) => {
+    VideoPlayer: (props: { src: string; title?: string; resumeTime?: number | null; onTimeUpdate: (t: number, d: number) => void; onStreamFailed?: (causa: 'notfound' | 'network' | 'media' | 'fatal' | 'stall') => void }) => {
         ultimo = props;
         return <div className="player-de-teste" />;
     },
@@ -93,7 +93,7 @@ describe('MoviePlayer — retoma na versão em que a pessoa parou', () => {
         render(<MoviePlayer movieId="10" title="Duna 4K [DUB]" container="mp4" onClose={() => {}} />);
         expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
 
-        act(() => { ultimo!.onStreamFailed!(); });
+        act(() => { ultimo!.onStreamFailed!('notfound'); });
         expect(ultimo!.src).toBe('http://painel/movie/10.mp4');
         expect(ultimo!.title).toBe('Duna 4K [DUB]');
         expect(ultimo!.onStreamFailed).toBeUndefined(); // só cai uma vez
@@ -105,5 +105,43 @@ describe('MoviePlayer — retoma na versão em que a pessoa parou', () => {
         progressService.saveMovie({ id: '10', name: 'Duna', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
         render(<MoviePlayer movieId="10" title="Duna" container="mp4" streamId={22} onClose={() => {}} />);
         expect(ultimo!.onStreamFailed).toBeUndefined();
+    });
+
+    it('queda de rede não derruba a versão salva; versão que já tocou nesta sessão também não', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna HD [LEG]', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna 4K [DUB]" container="mp4" onClose={() => {}} />);
+        act(() => { ultimo!.onStreamFailed!('network'); });
+        expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
+        ultimo!.onTimeUpdate(950, 7200); // tocou
+        act(() => { ultimo!.onStreamFailed!('notfound'); });
+        expect(ultimo!.src).toBe('http://painel/movie/22.mkv');
+    });
+
+    it('versão confirmada pelo catálogo não arma a queda', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna HD [LEG]', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna 4K [DUB]" container="mp4" versaoConfirmada onClose={() => {}} />);
+        expect(ultimo!.onStreamFailed).toBeUndefined();
+    });
+
+    it('caída no grupo a partir do registro (Home): usa o container e o nome do GRUPO, não os da versão morta', () => {
+        // 1ª sessão: abriu pelo card do grupo e escolheu a legendada
+        const primeira = render(<MoviePlayer movieId="10" title="Duna 4K [DUB]" container="mp4" streamId={22} onClose={() => {}} />);
+        ultimo!.onTimeUpdate(900, 7200);
+        primeira.unmount();
+        expect(progressService.getMovie('10')).toMatchObject({ grupoName: 'Duna 4K [DUB]', grupoContainer: 'mp4' });
+
+        // Home abre com os dados do próprio registro (versão legendada, mkv)
+        const salvo = progressService.getMovie('10')!;
+        render(<MoviePlayer movieId="10" title={salvo.name} container={salvo.container} onClose={() => {}} />);
+        act(() => { ultimo!.onStreamFailed!('notfound'); });
+        expect(ultimo!.src).toBe('http://painel/movie/10.mp4');
+        expect(ultimo!.title).toBe('Duna 4K [DUB]');
+    });
+
+    it('registro antigo, sem os dados do grupo: container igual ao da morta cai em mp4', () => {
+        progressService.saveMovie({ id: '10', name: 'Duna [LEG]', container: 'mkv', streamId: 22, time: 900, duration: 7200 });
+        render(<MoviePlayer movieId="10" title="Duna [LEG]" container="mkv" onClose={() => {}} />);
+        act(() => { ultimo!.onStreamFailed!('notfound'); });
+        expect(ultimo!.src).toBe('http://painel/movie/10.mp4');
     });
 });
