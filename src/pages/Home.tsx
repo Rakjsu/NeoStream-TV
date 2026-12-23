@@ -104,11 +104,25 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         async function fetchData() {
             try {
                 setLoading(true);
+                // Uma lista que falha não derruba as outras duas fileiras; a
+                // tela de erro só aparece se as três falharem.
+                const falhas: unknown[] = [];
+                const tolerar = <T,>(pedido: Promise<T[]>): Promise<T[]> =>
+                    pedido.catch(erro => {
+                        falhas.push(erro);
+                        return [] as T[];
+                    });
                 let [streams, movies, series] = await Promise.all([
-                    api.getLiveStreams(),
-                    api.getVODStreams(),
-                    api.getSeries()
+                    tolerar(api.getLiveStreams()),
+                    tolerar(api.getVODStreams()),
+                    tolerar(api.getSeries())
                 ]);
+                if (falhas.length === 3) throw falhas[0];
+                // Fileiras que chegaram ficam, mas o aviso (e o 🔴 de tentar
+                // de novo) não pode sumir: 0 canais calado parece lista cancelada.
+                if (falhas.length > 0) {
+                    setLoadError(falhas[0] instanceof Error ? falhas[0].message : String(falhas[0]));
+                }
 
                 // Gate do perfil Kids: precisa dos nomes das categorias
                 if (kidsFilter.isKidsActive()) {

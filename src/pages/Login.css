@@ -92,8 +92,35 @@
     position: relative;
     z-index: 1;
     width: 100%;
-    max-width: 450px;
+    max-width: 980px;
+    display: flex;
+    align-items: center;
     animation: fadeInUp 0.6s ease;
+}
+
+/* Logo à esquerda, formulário à direita: a altura do formulário é o que
+   estoura a tela em 130% (principalmente com a caixa de erro) */
+.login-main {
+    flex: 1;
+    min-width: 0;
+    max-width: 560px;
+}
+
+@media (max-width: 800px) {
+    .login-content {
+        flex-direction: column;
+        max-width: 450px;
+    }
+
+    .login-logo {
+        margin: 0 0 32px;
+        flex: none;
+    }
+
+    .login-main {
+        width: 100%;
+        max-width: none;
+    }
 }
 
 @keyframes fadeInUp {
@@ -110,7 +137,8 @@
 
 .login-logo {
     text-align: center;
-    margin-bottom: 40px;
+    flex: 0 0 340px;
+    margin-right: 72px;
 }
 
 .login-logo-bg {
@@ -149,7 +177,7 @@
     border: 1px solid rgba(var(--ns-accent-rgb), 0.3);
     border-radius: 16px;
     color: rgba(255, 255, 255, 0.85);
-    font-size: 11px;
+    font-size: 16px;
     font-weight: 600;
     letter-spacing: 0.1em;
 }
@@ -157,7 +185,7 @@
 .login-form {
     display: flex;
     flex-direction: column;
-    gap: 20px;
+    gap: 16px;
 }
 
 .login-error {
@@ -169,17 +197,17 @@
     border: 1px solid rgba(239, 68, 68, 0.3);
     border-radius: 12px;
     color: #fca5a5;
-    font-size: 14px;
+    font-size: 18px;
 }
 
 .login-field {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
 }
 
 .login-field label {
-    font-size: 13px;
+    font-size: 18px;
     font-weight: 500;
     color: rgba(255, 255, 255, 0.6);
 }
@@ -208,11 +236,11 @@
 
 .login-input-wrap input {
     flex: 1;
-    padding: 18px 0;
+    padding: 14px 0;
     background: transparent;
     border: none;
     color: white;
-    font-size: 16px;
+    font-size: 18px;
     outline: none;
 }
 
@@ -238,7 +266,7 @@
 
 /* Hint to press OK */
 .login-input-hint {
-    font-size: 11px;
+    font-size: 16px;
     color: rgba(255, 255, 255, 0.5);
     background: rgba(255, 255, 255, 0.1);
     padding: 4px 10px;
@@ -251,8 +279,8 @@
 .login-checkboxes {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding-top: 10px;
+    gap: 6px;
+    padding-top: 4px;
 }
 
 .login-checkbox {
@@ -260,8 +288,8 @@
     align-items: center;
     cursor: pointer;
     color: rgba(255, 255, 255, 0.7);
-    font-size: 14px;
-    padding: 12px 16px;
+    font-size: 18px;
+    padding: 10px 16px;
     border-radius: 12px;
     border: 2px solid transparent;
     transition: all 0.3s ease;
@@ -310,8 +338,8 @@
 .login-buttons {
     display: flex;
     gap: 12px;
-    padding-top: 16px;
-    margin-top: 8px;
+    padding-top: 8px;
+    margin-top: 4px;
     flex-wrap: wrap;
 }
 
@@ -331,15 +359,21 @@
     box-shadow: 0 8px 24px rgba(99, 102, 241, 0.3);
 }
 
+/* Anel de foco dos três botões: o vão escuro separa o anel do botão roxo,
+   senão roxo colado em roxo some a três metros */
+.login-buttons .login-btn.focused {
+    box-shadow: 0 0 0 3px #0a0a0f, 0 0 0 7px rgba(var(--ns-accent-rgb), 0.9);
+}
+
 .login-btn {
     flex: 1;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 18px 28px;
+    padding: 16px 28px;
     border: none;
     border-radius: 12px;
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.3s ease;
@@ -360,10 +394,13 @@
     box-shadow: 0 8px 32px rgba(99, 102, 241, 0.3);
 }
 
-.login-btn-primary:hover:not(:disabled),
-.login-btn-primary.focused {
+.login-btn-primary:hover:not(:disabled) {
     transform: translateY(-2px);
     box-shadow: 0 12px 40px rgba(99, 102, 241, 0.5);
+}
+
+.login-btn-primary.focused {
+    transform: translateY(-2px);
 }
 
 .login-btn-primary:disabled {
@@ -379,7 +416,7 @@
 
 .login-btn-secondary:hover:not(:disabled),
 .login-btn-secondary.focused {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.18);
     transform: translateY(-2px);
 }
 
@@ -404,11 +441,11 @@
     align-items: center;
     justify-content: center;
     gap: 12px;
-    margin-top: 32px;
-    padding-top: 24px;
+    margin-top: 20px;
+    padding-top: 16px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 13px;
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 18px;
 }
 
 .login-hint span {

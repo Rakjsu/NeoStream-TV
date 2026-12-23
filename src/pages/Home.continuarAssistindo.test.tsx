@@ -212,7 +212,10 @@ describe('Continuar Assistindo — 🔴 tira o card focado', () => {
     });
 
     it('com a falha de rede na tela, o 🔴 é do "tentar de novo" e a fileira não mostra a dica', async () => {
+        // A tela de erro só aparece quando as TRÊS listas falham
         vi.spyOn(api, 'getLiveStreams').mockRejectedValue(new Error('sem rede'));
+        vi.spyOn(api, 'getVODStreams').mockRejectedValue(new Error('sem rede'));
+        vi.spyOn(api, 'getSeries').mockRejectedValue(new Error('sem rede'));
         vi.spyOn(console, 'error').mockImplementation(() => {});
         filmeEmProgresso('f0', 'Filme 0');
         await montarHome();

@@ -80,6 +80,11 @@ function belongsTo(key: string, group: GroupDef): boolean {
     return group.bases.includes(base) || group.prefixes.some(prefix => base.startsWith(prefix));
 }
 
+/** A chave (mesmo que ainda não exista no armazenamento) é do grupo? */
+export function keyBelongsToGroup(key: string, group: DataGroup): boolean {
+    return belongsTo(key, DATA_GROUPS[group]);
+}
+
 export function keysOfGroup(group: DataGroup): string[] {
     const def = DATA_GROUPS[group];
     return allKeys().filter(key => belongsTo(key, def));

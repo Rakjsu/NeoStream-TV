@@ -198,3 +198,83 @@ describe('Voltar no Login', () => {
         expect(screen.getByTestId('pagina-boas-vindas')).toBeTruthy();
     });
 });
+
+describe('Voltar com o login em andamento (item 61)', () => {
+    /** Provedor lento: a promessa só resolve quando o teste manda, e ignora o sinal. */
+    function provedorLento() {
+        let responder: () => void = () => { /* trocado abaixo */ };
+        let sinal: AbortSignal | undefined;
+        vi.mocked(api.authenticate).mockImplementation((_url, _usuario, _senha, cancelar) => {
+            sinal = cancelar;
+            return new Promise<AuthResponse>(resolve => { responder = () => resolve(RESPOSTA_DO_PROVEDOR); });
+        });
+        return { responder: () => responder(), sinal: () => sinal };
+    }
+
+    async function preencherEEntrar(): Promise<void> {
+        const [campoUrl, campoUsuario, campoSenha] = Array.from(document.querySelectorAll('.login-container input')) as HTMLInputElement[];
+        fireEvent.change(campoUrl, { target: { value: 'http://outro.exemplo:8080' } });
+        fireEvent.change(campoUsuario, { target: { value: 'outro' } });
+        fireEvent.change(campoSenha, { target: { value: 'outra' } });
+        await esvaziarEfeitos();
+        fireEvent.click(screen.getByRole('button', { name: /Entrar|Autenticando/ }));
+        await esvaziarEfeitos();
+    }
+
+    it('Voltar cancela: a resposta tardia não troca a conta nem a playlist ativa', async () => {
+        aparelhoComConta();
+        render(<App />);
+        await screen.findByTestId('pagina-home');
+        const contaAntes = localStorage.getItem('neostream_credentials');
+        await abrirAdicionarPlaylist();
+        const lento = provedorLento();
+        await preencherEEntrar();
+        expect(lento.sinal(), 'o login tinha que levar o sinal de cancelamento').toBeTruthy();
+
+        // 1o Voltar: desiste e fica no formulário, sem mensagem de erro
+        tecla('XF86Back');
+        await esvaziarEfeitos();
+        expect(noLogin(), 'o 1o Voltar só cancela o login').not.toBeNull();
+        expect(lento.sinal()?.aborted).toBe(true);
+        // 2o Voltar sai
+        tecla('XF86Back');
+        await esvaziarEfeitos();
+        expect(noLogin()).toBeNull();
+
+        await act(async () => { lento.responder(); await Promise.resolve(); });
+        await esvaziarEfeitos();
+
+        expect(localStorage.getItem('neostream_credentials')).toBe(contaAntes);
+        expect(localStorage.getItem('neostream_playlists') ?? '').not.toContain('outro.exemplo');
+        expect(screen.getByTestId('pagina-configuracoes')).toBeTruthy();
+    });
+
+    it('cancelado, o formulário não mostra "Conexão cancelada." como erro', async () => {
+        aparelhoComConta();
+        render(<App />);
+        await abrirAdicionarPlaylist();
+        vi.mocked(api.authenticate).mockImplementation((_u, _n, _s, cancelar) =>
+            new Promise<AuthResponse>((_ok, falha) => {
+                cancelar?.addEventListener('abort', () => falha(new Error('Conexão cancelada.')));
+            }));
+        await preencherEEntrar();
+        tecla('XF86Back');
+        await esvaziarEfeitos();
+        expect(document.querySelector('.login-error')).toBeNull();
+        expect(noLogin()).not.toBeNull();
+    });
+
+    it('OK repetido em Entrar com o login em andamento não dispara um segundo login', async () => {
+        aparelhoComConta();
+        render(<App />);
+        await abrirAdicionarPlaylist();
+        provedorLento();
+        await preencherEEntrar();
+        const chamadas = vi.mocked(api.authenticate).mock.calls.length;
+        for (let i = 0; i < 7; i++) tecla('ArrowDown');
+        tecla('Enter');
+        tecla('Enter');
+        await esvaziarEfeitos();
+        expect(vi.mocked(api.authenticate).mock.calls.length).toBe(chamadas);
+    });
+});

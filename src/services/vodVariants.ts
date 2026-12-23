@@ -56,7 +56,10 @@ function qualityScore(name: string): number {
  * O ANO PERMANECE na chave: sem ele, "Batman (1989)", "(2022)" e "(1966)"
  * virariam um card só e dois deles sumiriam do catálogo.
  */
-export function versionBaseName(name: string): string {
+export function versionBaseName(rawName: string): string {
+    // O painel manda nome nulo ou numérico (o filme "1917"): sem isto o
+    // .replace estourava e derrubava a página inteira
+    const name = String(rawName ?? '');
     const year = /[[(]((?:19|20)\d{2})[\])]/.exec(name)?.[1] || '';
     const base = name
         .replace(/\s*[[(](dub|dublado|dublada|leg|legendado|legendada|sub|fhd|hd|sd|4k|uhd|h\.?26[456]|hevc|avc|2160p?|1080p?|720p?|480p?)[\])]/gi, ' ')
@@ -78,12 +81,14 @@ export function groupVodVersions<T extends VariantableItem>(
     items: T[]
 ): { groups: T[]; versionsOf: Map<string, T[]> } {
     const byBase = new Map<string, T[]>();
-    for (const item of items) {
-        const base = versionBaseName(item.name);
+    items.forEach((item, indice) => {
+        // Item sem nome nunca vira "versão" de outro sem nome: fica sozinho
+        const semNome = !String(item.name ?? '').trim();
+        const base = semNome ? `\u0000sem-nome|${indice}` : versionBaseName(item.name);
         const list = byBase.get(base);
         if (list) list.push(item);
         else byBase.set(base, [item]);
-    }
+    });
 
     const groups: T[] = [];
     const versionsOf = new Map<string, T[]>();
@@ -93,7 +98,7 @@ export function groupVodVersions<T extends VariantableItem>(
             continue;
         }
         const sorted = list
-            .map(item => ({ item, score: qualityScore(item.name) }))
+            .map(item => ({ item, score: qualityScore(String(item.name ?? '')) }))
             .sort((a, b) => a.score - b.score)
             .map(entry => entry.item);
         groups.push(sorted[0]);
@@ -108,8 +113,8 @@ export function groupVodVersions<T extends VariantableItem>(
  * idênticos não diriam ao usuário qual é qual.
  */
 export function versionLabel(name: string): string {
-    const tags = tagsOf(name).filter(t => t !== 'H265');
+    const tags = tagsOf(String(name ?? '')).filter(t => t !== 'H265');
     if (tags.length > 0) return tags.join(' ');
-    const trimmed = name.trim();
+    const trimmed = String(name ?? '').trim();
     return trimmed.length > 22 ? `${trimmed.slice(0, 20)}…` : trimmed;
 }
