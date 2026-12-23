@@ -84,7 +84,7 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
         const result = await measureProviderSpeed(speedTestStreamId, { signal: controller.signal });
         speedAbortRef.current = null;
         setSpeed(result.mbps != null
-            ? `${result.mbps.toFixed(1)} Mbps — ${speedVerdict(result.mbps)}`
+            ? `${result.minimo ? 'mais de ' : ''}${result.mbps.toFixed(1)} Mbps — ${speedVerdict(result.mbps)}`
             : (result.error || 'falhou'));
         setBusy(false);
     }, [speedTestStreamId]);

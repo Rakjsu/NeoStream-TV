@@ -29,7 +29,7 @@ const alvo = join(root, process.argv[2] || join('dist-tizen', 'assets'));
 // Os tetos são esses valores com ~5% de folga — apertado de propósito.
 const ORCAMENTO = {
     /** Soma de todo JS. */
-    jsTotal: 1157,
+    jsTotal: 1159,
     /**
      * O maior arquivo isolado — é ele que trava a thread principal no parse.
      *
@@ -45,8 +45,12 @@ const ORCAMENTO = {
      * re-run da leva: barra A-Z e CH± em Séries (T023, ~1,3 KB) e a sinopse
      * inteira da ficha (T115, ~0,9 KB). Medido com os dois juntos: index.js
      * 1062195 bytes (1037,3 KB). Os dois PRs levam este mesmo trecho.
+     *
+     * 1038 → 1040 (e jsTotal 1157 → 1159) na frente de rede: conferência das
+     * listagens do provedor, prazo do TMDB e senha no endereço de vídeo
+     * (~1,4 KB). Medido: index.js 1063610 bytes (1038,7 KB).
      */
-    maiorJs: 1038,
+    maiorJs: 1040,
     /** Todo o CSS. */
     cssTotal: 160,
 };

@@ -25,6 +25,8 @@ export interface SpeedResult {
     bytes: number;
     seconds: number;
     error?: string;
+    /** Amostra rápida demais para cravar o número: a conexão é pelo menos isto. */
+    minimo?: boolean;
 }
 
 /** Primeira URI não-comentada de um manifesto, resolvida contra a URL dele. */
@@ -48,7 +50,9 @@ async function resolveSegmentUrl(playlistUrl: string, signal: AbortSignal): Prom
         const response = await fetch(url, { signal, cache: 'no-store' });
         if (!response.ok) return null;
         const text = await response.text();
-        const next = firstUri(text, url);
+        // Balanceador redireciona o manifesto para outro servidor: caminho
+        // relativo vale contra o endereço FINAL, não contra o pedido
+        const next = firstUri(text, response.url || url);
         if (!next) return null;
         // Ainda é playlist? Desce mais um nível. Senão, é o segmento.
         if (!/\.m3u8(\?|$)/i.test(next)) return next;
@@ -89,6 +93,11 @@ export async function measureProviderSpeed(
 
     const finish = (): SpeedResult => {
         const seconds = startedAt ? (Date.now() - startedAt) / 1000 : 0;
+        if (measured > 0 && seconds < MIN_SECONDS) {
+            // Conexão boa baixa o segmento antes do tempo mínimo: dizer "tente
+            // de novo" dava o mesmo erro sempre. Calcula com o piso do tempo.
+            return { mbps: (measured * 8) / MIN_SECONDS / 1_000_000, bytes: total, seconds, minimo: true };
+        }
         if (seconds < MIN_SECONDS || measured <= 0) {
             return {
                 mbps: null,

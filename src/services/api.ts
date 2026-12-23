@@ -123,7 +123,11 @@ function buildApiUrl(
  * coisa, serve pro boot instantâneo e tem poda e teto próprios.
  */
 const CATALOG_TTL_MS = 5 * 60 * 1000;
-const catalogoMemoria = new Map<string, { at: number; data: unknown }>();
+/** Catálogo grande em rede lenta: o servidor tem pouco tempo para COMEÇAR a
+ *  responder, mas o download, andando, ganha um teto folgado. */
+const PRAZO_CABECALHO_LISTAGEM_MS = 20000;
+const PRAZO_TOTAL_LISTAGEM_MS = 3 * 60 * 1000;
+const catalogoMemoria = new Map<string, { at: number; data: unknown; relogio: ReturnType<typeof setTimeout> }>();
 /** Requisições em voo: dois pedidos iguais ao mesmo tempo viram um só. */
 const emVoo = new Map<string, Promise<unknown>>();
 
@@ -142,9 +146,59 @@ export function aoLimparCacheDeCatalogo(limpar: () => void): void {
 
 /** Descarta tudo (troca de provedor, logout). */
 export function limparCacheDeCatalogo(): void {
+    catalogoMemoria.forEach(entrada => clearTimeout(entrada.relogio));
     catalogoMemoria.clear();
     emVoo.clear();
     aoLimpar.forEach(limpar => limpar());
+}
+
+/**
+ * Confere o que o provedor devolveu para uma LISTAGEM. Painel Xtream responde
+ * 200 com coisas que não são lista: null/false/{} quando não tem aquele
+ * conteúdo (vira lista vazia, senão a Home, que busca três listas juntas,
+ * perderia as três fileiras), um objeto de chaves numéricas, ou o bloco
+ * user_info quando recusa a conta no meio da sessão. Sem esta conferência o
+ * objeto ia direto pro render (streams.filter) e derrubava o app inteiro.
+ */
+export function normalizarListagem<T>(data: unknown): T[] {
+    return garantirNomes(extrairLista<T>(data));
+}
+
+function extrairLista<T>(data: unknown): T[] {
+    if (Array.isArray(data)) return data as T[];
+    if (data == null || data === false || data === '') return [];
+    if (typeof data === 'object') {
+        const objeto = data as Record<string, unknown>;
+        const chaves = Object.keys(objeto);
+        if (chaves.length === 0) return [];
+        if ('user_info' in objeto) throw new Error('O provedor recusou a lista. Confira a conta.');
+        if (chaves.every(chave => /^\d+$/.test(chave))) return Object.values(objeto) as T[];
+    }
+    throw new Error('Resposta inválida do provedor.');
+}
+
+/**
+ * Nome que vem nulo ou numérico (o filme "1917") vira texto na entrada: as
+ * páginas fazem name.toLowerCase()/replace e uma só linha ruim derrubava a tela.
+ * Só toca no item que precisa, para não pagar nada no caso normal.
+ */
+function garantirNomes<T>(lista: T[]): T[] {
+    for (const item of lista) {
+        const registro = item as { name?: unknown } | null;
+        if (registro && typeof registro === 'object' && 'name' in registro && typeof registro.name !== 'string') {
+            registro.name = registro.name == null ? '' : String(registro.name);
+        }
+    }
+    return lista;
+}
+
+/**
+ * Trecho de conta (usuário/senha) para o CAMINHO de um endereço de vídeo.
+ * Só codifica o que quebra o endereço (% # ? / e espaço): usuário que é
+ * e-mail continua com o @ cru, como toca hoje.
+ */
+function trechoDaConta(valor: string): string {
+    return valor.replace(/[%#?/ ]/g, caractere => encodeURIComponent(caractere));
 }
 
 /** Mensagem do erro de `authenticate` cancelado por quem chamou. */
@@ -162,22 +216,30 @@ class XtreamAPI {
      * Igual ao makeRequest, mas com cache em memória e deduplicação.
      * Só pras LISTAGENS de catálogo, que são grandes e mudam devagar.
      */
-    private async listagem<T>(action: string, timeoutMs = 30000): Promise<T> {
+    private async listagem<T>(action: string): Promise<T[]> {
         const chave = `${this.baseUrl}|${this.username}|${action}`;
         const guardado = catalogoMemoria.get(chave);
         if (guardado) {
-            if (Date.now() - guardado.at < CATALOG_TTL_MS) return guardado.data as T;
+            if (Date.now() - guardado.at < CATALOG_TTL_MS) return guardado.data as T[];
             // Vencida: DESCARTAR, não só ignorar. Ignorar deixava o catálogo
             // antigo inteiro na memória — numa TV de 1 GB, uma lista de filmes
             // que ninguém vai mais ler.
+            clearTimeout(guardado.relogio);
             catalogoMemoria.delete(chave);
         }
         const jaPedido = emVoo.get(chave);
-        if (jaPedido) return jaPedido as Promise<T>;
+        if (jaPedido) return jaPedido as Promise<T[]>;
 
-        const pedido = this.makeRequest<T>(action, {}, timeoutMs)
-            .then(data => {
-                catalogoMemoria.set(chave, { at: Date.now(), data });
+        const pedido = this.makeRequest<unknown>(action, {}, PRAZO_CABECALHO_LISTAGEM_MS, PRAZO_TOTAL_LISTAGEM_MS)
+            .then(bruto => {
+                // Só entra na memória o que passou na conferência
+                const data = normalizarListagem<T>(bruto);
+                // Sem novo pedido a entrada vencida nunca saía: numa TV ligada
+                // a noite toda, filmes e séries ficavam parados na memória.
+                const relogio = setTimeout(() => {
+                    if (catalogoMemoria.get(chave)?.relogio === relogio) catalogoMemoria.delete(chave);
+                }, CATALOG_TTL_MS);
+                catalogoMemoria.set(chave, { at: Date.now(), data, relogio });
                 return data;
             })
             .finally(() => emVoo.delete(chave));
@@ -185,11 +247,16 @@ class XtreamAPI {
         return pedido;
     }
 
-    private async makeRequest<T>(action: string, params: Record<string, string> = {}, timeoutMs = 30000): Promise<T> {
+    /**
+     * @param timeoutMs prazo para o servidor começar a responder (cabeçalhos)
+     * @param tetoMs prazo para o corpo terminar de chegar, contado a partir dos
+     * cabeçalhos; sem ele vale o mesmo `timeoutMs` (pedido pequeno).
+     */
+    private async makeRequest<T>(action: string, params: Record<string, string> = {}, timeoutMs = 30000, tetoMs = timeoutMs): Promise<T> {
         const url = buildApiUrl(this.baseUrl, this.username, this.password, action, params);
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        let timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
         try {
             const response = await fetch(url.toString(), {
@@ -199,6 +266,11 @@ class XtreamAPI {
                     'Accept': 'application/json',
                 },
             });
+
+            // Cabeçalhos chegaram: o servidor respondeu. O que falta é baixar,
+            // que numa rede lenta leva mais que o prazo de resposta.
+            clearTimeout(timeoutId);
+            timeoutId = setTimeout(() => controller.abort(), tetoMs);
 
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -255,12 +327,6 @@ class XtreamAPI {
         }
 
         return data;
-    }
-
-    setCredentials(credentials: Credentials): void {
-        this.baseUrl = normalizeServerUrl(credentials.url);
-        this.username = credentials.username;
-        this.password = credentials.password;
     }
 
     /**
@@ -369,15 +435,15 @@ class XtreamAPI {
     }
 
     async getLiveStreams(): Promise<LiveStream[]> {
-        return this.listagem<LiveStream[]>('get_live_streams');
+        return this.listagem<LiveStream>('get_live_streams');
     }
 
     async getVODStreams(): Promise<VODStream[]> {
-        return this.listagem<VODStream[]>('get_vod_streams');
+        return this.listagem<VODStream>('get_vod_streams');
     }
 
     async getSeries(): Promise<Series[]> {
-        return this.listagem<Series[]>('get_series');
+        return this.listagem<Series>('get_series');
     }
 
     async getSeriesInfo(seriesId: number): Promise<SeriesInfo> {
@@ -389,15 +455,15 @@ class XtreamAPI {
     }
 
     async getLiveCategories(): Promise<Category[]> {
-        return this.listagem<Category[]>('get_live_categories');
+        return this.listagem<Category>('get_live_categories');
     }
 
     async getVodCategories(): Promise<Category[]> {
-        return this.listagem<Category[]>('get_vod_categories');
+        return this.listagem<Category>('get_vod_categories');
     }
 
     async getSeriesCategories(): Promise<Category[]> {
-        return this.listagem<Category[]>('get_series_categories');
+        return this.listagem<Category>('get_series_categories');
     }
 
     /** EPG curto por canal (agora/a seguir). Campos title/description em base64. */
@@ -419,7 +485,7 @@ class XtreamAPI {
     }
 
     getLiveStreamUrl(streamId: number): string {
-        return `${this.baseUrl}/live/${this.username}/${this.password}/${streamId}.m3u8`;
+        return `${this.baseUrl}/live/${trechoDaConta(this.username)}/${trechoDaConta(this.password)}/${streamId}.m3u8`;
     }
 
     /**
@@ -456,15 +522,15 @@ class XtreamAPI {
         const pad = (n: number) => String(n).padStart(2, '0');
         const start = `${local.getUTCFullYear()}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())}` +
             `:${pad(local.getUTCHours())}-${pad(local.getUTCMinutes())}`;
-        return `${this.baseUrl}/timeshift/${this.username}/${this.password}/${durationMin}/${start}/${streamId}.m3u8`;
+        return `${this.baseUrl}/timeshift/${trechoDaConta(this.username)}/${trechoDaConta(this.password)}/${durationMin}/${start}/${streamId}.m3u8`;
     }
 
     getVodStreamUrl(streamId: number, container: string = 'mp4'): string {
-        return `${this.baseUrl}/movie/${this.username}/${this.password}/${streamId}.${container}`;
+        return `${this.baseUrl}/movie/${trechoDaConta(this.username)}/${trechoDaConta(this.password)}/${streamId}.${container}`;
     }
 
     getSeriesStreamUrl(streamId: string | number, container: string = 'mp4'): string {
-        return `${this.baseUrl}/series/${this.username}/${this.password}/${streamId}.${container}`;
+        return `${this.baseUrl}/series/${trechoDaConta(this.username)}/${trechoDaConta(this.password)}/${streamId}.${container}`;
     }
 
     isAuthenticated(): boolean {

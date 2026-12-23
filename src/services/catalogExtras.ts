@@ -264,10 +264,10 @@ export function normalizeSearch(value: string): string {
 const searchNames = new WeakMap<object, string>();
 
 /** `normalizeSearch(item.name)`, calculado uma vez por item. */
-export function searchNameOf(item: { name?: string }): string {
+export function searchNameOf(item: { name?: string | number | null }): string {
     let normalized = searchNames.get(item);
     if (normalized === undefined) {
-        normalized = normalizeSearch(item.name || '');
+        normalized = normalizeSearch(String(item.name ?? ''));
         searchNames.set(item, normalized);
     }
     return normalized;
