@@ -226,6 +226,52 @@ describe('ProfileManager — PIN de perfil esquecido (item 54)', () => {
         expect(profileService.resgatarPinComSenhaDaConta('default', SENHA)).toBe(true);
     });
 
+    // O dono no Principal nunca digita o PIN dele: trocar provedor ou senha
+    // enquanto ele está dentro não pode deixar o carimbo na conta velha.
+    it.each([
+        ['senha', { url: 'http://prov.invalid', username: 'dono', password: 'senha-nova' }],
+        ['endereço', { url: 'http://novo-dns.invalid', username: 'dono', password: SENHA }],
+    ])('dono com o Principal ativo troca de %s, abre Perfis, vai ao Kids e ainda resgata', async (_quem, conta) => {
+        profileService.initialize();
+        storage.saveCredentials({ url: 'http://prov.invalid', username: 'dono', password: SENHA });
+        await profileService.updateProfile('default', { pin: PIN_ADULTO });
+        storage.saveCredentials(conta);
+        profileService.initialize(); // boot / abrir Perfis
+        expect(profileService.setActiveProfile('kids-default')).toBe(true);
+        await montar();
+
+        await abrirResgate();
+        digitarSenha(conta.password);
+        await esvaziarEfeitos();
+
+        expect(profileService.hasPin('default')).toBe(false);
+    });
+
+    // Resíduo fechado: PIN antigo, TV sem conta no boot. Uma conta que entra
+    // depois (teste grátis da criança) não pode virar a dona do PIN do adulto.
+    it('PIN antigo migrado sem conta salva não é resgatado por conta que entra depois', async () => {
+        profileService.initialize();
+        storage.saveCredentials({ url: 'http://prov.invalid', username: 'dono', password: SENHA });
+        await profileService.updateProfile('default', { pin: PIN_ADULTO });
+        const antigo = JSON.parse(localStorage.getItem('neostream_tv_profiles')!);
+        delete antigo.profiles.find((p: { id: string }) => p.id === 'default').pinConta;
+        localStorage.setItem('neostream_tv_profiles', JSON.stringify(antigo));
+        storage.clearCredentials();
+        profileService.initialize(); // primeiro boot da versão nova, sem conta
+        expect(profileService.setActiveProfile('kids-default')).toBe(true);
+        storage.saveCredentials({ url: 'http://outro.invalid', username: 'visitante', password: 'teste-gratis' });
+        await montar(); // abrir Perfis roda initialize de novo
+
+        apertar(ENTER);
+        await esvaziarEfeitos();
+
+        expect(document.querySelector('.pin-overlay')).not.toBeNull();
+        expect(botaoEsqueci()).toBeNull();
+        expect(profileService.resgatarPinComSenhaDaConta('default', 'teste-gratis')).toBe(false);
+        expect(profileService.hasPin('default')).toBe(true);
+        expect(profileService.getActiveProfile()?.id).toBe('kids-default');
+    });
+
     it('com PIN parental, o próprio PIN parental também resgata', async () => {
         await preparar({ parental: true, senhaSalva: false });
         await montar();

@@ -183,7 +183,8 @@ export const profileService = {
             name: profileData.name.trim(),
             avatar: profileData.avatar || '👤',
             pin: profileData.pin ? await hashPin(profileData.pin) : undefined,
-            pinConta: profileData.pin ? impressaoDaConta() ?? undefined : undefined,
+            // '' = sem conta salva agora: nunca confere, só sai acertando o PIN
+            pinConta: profileData.pin ? impressaoDaConta() ?? '' : undefined,
             isKids: profileData.isKids || false,
             createdAt: now,
             lastUsed: now
@@ -226,8 +227,7 @@ export const profileService = {
             } else {
                 profile.pin = await hashPin(updates.pin);
                 const conta = impressaoDaConta();
-                if (conta) profile.pinConta = conta;
-                else delete profile.pinConta;
+                profile.pinConta = conta ?? '';
             }
         }
 
@@ -380,12 +380,25 @@ export const profileService = {
             data.activeProfileId = 'default';
             saveStorageData(data);
         }
-        // PIN gravado antes do carimbo existir: a conta de agora, na primeira
-        // abertura depois da atualização, passa a ser a dona dele
+        // PIN gravado antes do carimbo existir: migra UMA vez. Sem conta salva
+        // agora fica '' (nunca confere), senão uma conta qualquer logada depois
+        // viraria a dona do PIN do adulto.
         const conta = impressaoDaConta();
-        if (conta && data.profiles.some(p => p.pin && !p.pinConta)) {
-            for (const p of data.profiles) if (p.pin && !p.pinConta) p.pinConta = conta;
-            saveStorageData(data);
+        let mudou = false;
+        for (const p of data.profiles) {
+            if (p.pin && p.pinConta === undefined) {
+                p.pinConta = conta ?? '';
+                mudou = true;
+            }
         }
+        // Quem está dentro do perfil já pode editar e tirar o PIN sem digitá-lo,
+        // então a conta de agora (provedor ou senha trocados) passa a ser a
+        // dona. Com o Kids ativo o PIN do adulto não é tocado.
+        const ativo = data.profiles.find(p => p.id === data.activeProfileId);
+        if (conta && ativo?.pin && ativo.pinConta !== conta) {
+            ativo.pinConta = conta;
+            mudou = true;
+        }
+        if (mudou) saveStorageData(data);
     }
 };
