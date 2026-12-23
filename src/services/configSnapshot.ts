@@ -77,11 +77,15 @@ export const configSnapshot = {
     /**
      * Volta ao retrato escolhido. Preferência que NÃO existia no retrato é
      * apagada: restaurar tem que devolver o estado daquele dia, não mesclar
-     * com o que veio depois.
+     * com o que veio depois. O estado de antes fica como o retrato mais novo.
      */
     restore(index: number): boolean {
+        // Ler o escolhido ANTES do take(): ele põe o retrato novo na frente e a
+        // lista (máx. 3) desloca os índices
         const snapshot = read()[index];
         if (!snapshot) return false;
+        // Guarda o estado de agora, para dar para voltar de um OK por engano
+        this.take();
         for (const key of keysOfGroup('preferencias')) {
             if (!(key in snapshot.data)) {
                 try {

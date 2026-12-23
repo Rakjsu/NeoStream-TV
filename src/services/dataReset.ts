@@ -5,6 +5,7 @@
 // e com prefixo dinâmico (ordenação por aba, offset de EPG por playlist).
 // Uma lista fixa deixaria lixo para trás na primeira chave nova.
 
+import { scopedKey } from './profileScope';
 import {
     KEYS_CONTA,
     KEYS_PROGRESSO,
@@ -16,7 +17,15 @@ import {
     SUFIXO_PERFIL,
 } from './storageKeys';
 
-export type DataGroup = 'progresso' | 'listas' | 'caches' | 'preferencias' | 'conta';
+export type DataGroup = 'progresso' | 'listas' | 'perfis' | 'caches' | 'preferencias' | 'conta';
+
+/**
+ * Canais e categorias ocultos são a base do controle parental na prática: ficam
+ * fora de qualquer "apagar", senão um reset de favoritos devolvia à grade o que
+ * os pais esconderam.
+ */
+const OCULTACAO = ['neostream_hidden_channels', 'neostream_hidden_categories'];
+const LISTAS_SEM_OCULTACAO = KEYS_LISTAS.filter(base => !OCULTACAO.includes(base));
 
 interface GroupDef {
     label: string;
@@ -24,6 +33,8 @@ interface GroupDef {
     /** Bases (sem o sufixo de perfil) e prefixos que pertencem ao grupo */
     bases: string[];
     prefixes: string[];
+    /** 'perfil' = só as chaves do perfil ativo; 'todos' = as de todos os perfis */
+    escopo: 'perfil' | 'todos';
 }
 
 export const DATA_GROUPS: Record<DataGroup, GroupDef> = {
@@ -32,30 +43,42 @@ export const DATA_GROUPS: Record<DataGroup, GroupDef> = {
         description: 'Continuar assistindo, itens marcados como vistos e a retrospectiva.',
         bases: [...KEYS_PROGRESSO],
         prefixes: [],
+        escopo: 'perfil',
     },
     listas: {
         label: 'Favoritos e Minha Lista',
-        description: 'Favoritos, Minha Lista, ordem dos canais favoritos e lembretes.',
-        bases: [...KEYS_LISTAS],
+        description: 'Favoritos, Minha Lista e listas nomeadas, ordem dos canais favoritos, lembretes e último canal. Os canais ocultos ficam.',
+        bases: [...LISTAS_SEM_OCULTACAO],
         prefixes: [],
+        escopo: 'perfil',
+    },
+    perfis: {
+        label: 'Favoritos e progresso de TODOS os perfis',
+        description: 'Favoritos, listas, lembretes e progresso de todos os perfis da casa, não só deste. Os canais ocultos ficam.',
+        bases: [...KEYS_PROGRESSO, ...LISTAS_SEM_OCULTACAO],
+        prefixes: [],
+        escopo: 'todos',
     },
     caches: {
         label: 'Caches',
         description: 'Capas e fichas do TMDB e o catálogo guardado. Tudo volta sozinho.',
         bases: [...KEYS_CACHE],
         prefixes: [...PREFIXOS_CACHE],
+        escopo: 'todos',
     },
     preferencias: {
         label: 'Preferências',
         description: 'Tema, acessibilidade, filtros, ajustes do player e da TV ao vivo.',
         bases: [...KEYS_PREFERENCIAS],
         prefixes: [...PREFIXOS_PREFERENCIAS],
+        escopo: 'todos',
     },
     conta: {
         label: 'Conta e perfis',
         description: 'Credenciais, playlists, perfis, PIN e o estado da configuração inicial.',
         bases: [...KEYS_CONTA],
         prefixes: [],
+        escopo: 'todos',
     },
 };
 
@@ -77,6 +100,8 @@ function allKeys(): string[] {
 /** A chave pertence ao grupo? Aceita o sufixo de perfil `__p_<id>`. */
 function belongsTo(key: string, group: GroupDef): boolean {
     const base = key.split(SUFIXO_PERFIL)[0];
+    // Grupo de perfil: só a chave do perfil ativo (a do 'default' é a base pura)
+    if (group.escopo === 'perfil' && key !== scopedKey(base)) return false;
     return group.bases.includes(base) || group.prefixes.some(prefix => base.startsWith(prefix));
 }
 
