@@ -1,6 +1,6 @@
 // Main App Component - NeoStream TV
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { api, foiRebaixadoParaHttp } from './services/api';
 import { storage } from './services/storage';
 import { Welcome } from './pages/Welcome';
@@ -19,7 +19,10 @@ import { GlobalSearch } from './components/GlobalSearch';
 import { SetupWizard } from './components/SetupWizard';
 import { BootLoading } from './components/BootLoading';
 import { setupWizard } from './services/wizardState';
-import { playlistService } from './services/playlistService';
+import { playlistService, type PlaylistEntry } from './services/playlistService';
+import type { Credentials } from './types';
+import { parentalService } from './services/parentalService';
+import { PinPrompt } from './components/PinPrompt';
 import { profileService } from './services/profileService';
 import { migrateScopeOnce, migrateHiddenScope } from './services/profileScope';
 import { storageSchema } from './services/storageSchema';
@@ -68,22 +71,119 @@ function registerTizenKeys() {
   }
 }
 
-function OfflineRetry({ onRetry, onOtherLogin }: { onRetry: () => void; onOtherLogin: () => void }) {
+/**
+ * Versões antigas apagavam só a credencial única no "senha recusada" e
+ * deixavam a lista de playlists: a TV abria nas boas-vindas com A e B guardadas.
+ * Reativa a ativa (ou a primeira) e segue o boot normal.
+ */
+function restaurarCredencialDaLista(): Credentials | null {
+  const lista = playlistService.list();
+  if (lista.length === 0) return null;
+  const alvo = lista.find(p => p.id === playlistService.getActiveId()) ?? lista[0];
+  // A ativa de sempre: só devolve a credencial. O setActive é para TROCAR de
+  // provedor e apagaria o último canal e o zap deste mesmo.
+  if (alvo.id === playlistService.getActiveId()) {
+    storage.saveCredentials({ url: alvo.url, username: alvo.username, password: alvo.password });
+  } else {
+    playlistService.setActive(alvo.id);
+  }
+  // Memória cheia: nada foi gravado, mas a entrada serve para entrar agora
+  return storage.getCredentials() ?? { url: alvo.url, username: alvo.username, password: alvo.password };
+}
+
+/** Por que a conferência da conta falhou, na língua de quem olha a TV. */
+interface FalhaDoBoot {
+  /** Letra grande: é o que se lê a 3 metros, então tem de acertar o motivo. */
+  titulo: string;
+  texto: string;
+}
+
+const TITULO_SEM_CONEXAO = 'Sem conexão com o servidor';
+const TITULO_PROVEDOR_COM_PROBLEMA = 'O provedor não está respondendo direito';
+
+const FALHA_DE_REDE: FalhaDoBoot = {
+  titulo: TITULO_SEM_CONEXAO,
+  texto: 'Suas credenciais foram mantidas. Verifique a rede da TV e pressione OK para tentar de novo — ou use outro login se o problema for do provedor.',
+};
+
+function descreverFalhaDoBoot(message: string): FalhaDoBoot {
+  if (message.includes('incorretos')) {
+    return {
+      titulo: 'Usuário ou senha recusados',
+      texto: 'O provedor recusou o usuário ou a senha. Suas credenciais continuam guardadas: confira com o provedor ou entre com outro login.',
+    };
+  }
+  const http = message.match(/HTTP (\d{3})/);
+  if (http) {
+    return { titulo: TITULO_PROVEDOR_COM_PROBLEMA, texto: `O provedor respondeu HTTP ${http[1]}: o problema é dele, não da rede da TV. Suas credenciais foram mantidas.` };
+  }
+  if (message.includes('página de erro')) {
+    return { titulo: TITULO_PROVEDOR_COM_PROBLEMA, texto: 'O provedor respondeu uma página de erro em vez dos dados. Suas credenciais foram mantidas.' };
+  }
+  // 200 com corpo vazio, sem JSON ou sem user_info: o servidor respondeu, a rede está boa
+  if (message.includes('resposta vazia') || message.includes('Resposta inválida')) {
+    return { titulo: TITULO_PROVEDOR_COM_PROBLEMA, texto: 'O provedor respondeu, mas sem os dados da conta. Suas credenciais foram mantidas.' };
+  }
+  if (message.includes('Tempo esgotado')) {
+    return { titulo: TITULO_SEM_CONEXAO, texto: 'Tempo esgotado: o provedor demorou demais para responder. Suas credenciais foram mantidas.' };
+  }
+  return FALHA_DE_REDE;
+}
+
+const SEM_ESPACO_NA_TV = 'Não foi possível trocar de playlist: a memória da TV está cheia. Apague algum aplicativo da TV e tente de novo, ou entre por Usar outro login.';
+
+function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExit }: {
+  falha: FalhaDoBoot;
+  onRetry: () => void;
+  onOtherLogin: () => void;
+  onRequestExit: () => void;
+  onCancelExit: () => void;
+}) {
   // 0 = tentar de novo, 1 = usar outro login (o erro pode ser do provedor,
-  // não da rede — sem esta saída a tela virava beco sem saída)
+  // não da rede — sem esta saída a tela virava beco sem saída), 2+ = as outras
+  // playlists já salvas na TV (sem isto era redigitar tudo no D-pad)
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [aviso, setAviso] = useState('');
+  const [pedindoPin, setPedindoPin] = useState<PlaylistEntry | null>(null);
+  const outras = useMemo(() => {
+    const ativa = playlistService.getActiveId();
+    return playlistService.list().filter(p => p.id !== ativa);
+  }, []);
+
+  const trocarPara = useCallback((entry: PlaylistEntry) => {
+    // Memória cheia: a ativa não mudou, então tentar de novo seria a mesma conta
+    if (!playlistService.setActive(entry.id)) {
+      setAviso(SEM_ESPACO_NA_TV);
+      return;
+    }
+    onRetry();
+  }, [onRetry]);
 
   useTVNavigation({
+    // O PIN tem D-pad próprio: dois ouvintes dariam uma tecla, duas ações
+    enabled: !pedindoPin,
     onNavigate: (direction) => {
-      if (direction === 'left' || direction === 'up') setFocusedIndex(0);
-      else if (direction === 'right' || direction === 'down') setFocusedIndex(1);
+      setAviso('');
+      onCancelExit();
+      if (direction === 'left' || direction === 'up') setFocusedIndex(i => Math.max(0, i - 1));
+      else setFocusedIndex(i => Math.min(1 + outras.length, i + 1));
     },
     onEnter: () => {
       if (focusedIndex === 0) onRetry();
-      else onOtherLogin();
+      else if (focusedIndex === 1) onOtherLogin();
+      else escolherPlaylist(outras[focusedIndex - 2]);
     },
-    onBack: onOtherLogin,
+    // Voltar aqui fecha o app (certificação Samsung), como nas boas-vindas;
+    // "Usar outro login" é o botão
+    onBack: onRequestExit,
   });
+
+  // Trocar de provedor aqui é o mesmo poder das Configurações: mesmo PIN
+  function escolherPlaylist(entry: PlaylistEntry | undefined) {
+    if (!entry) return;
+    if (parentalService.requires('settings')) setPedindoPin(entry);
+    else trocarPara(entry);
+  }
 
   // Rede da TV voltou (evento do sistema) → tenta sozinho
   useEffect(() => {
@@ -92,13 +192,11 @@ function OfflineRetry({ onRetry, onOtherLogin }: { onRetry: () => void; onOtherL
   }, [onRetry]);
 
   return (
+    <>
     <div className="app-loading">
       <div className="app-loading-logo">📡</div>
-      <p className="app-loading-text">Sem conexão com o servidor</p>
-      <p className="app-offline-hint">
-        Suas credenciais foram mantidas. Verifique a rede da TV e pressione OK
-        para tentar de novo — ou use outro login se o problema for do provedor.
-      </p>
+      <p className="app-loading-text">{falha.titulo}</p>
+      <p className="app-offline-hint">{falha.texto}</p>
       <div className="app-offline-actions">
         <button
           className={`app-offline-retry ${focusedIndex === 0 ? 'tv-focused' : ''}`}
@@ -113,7 +211,39 @@ function OfflineRetry({ onRetry, onOtherLogin }: { onRetry: () => void; onOtherL
           👤 Usar outro login
         </button>
       </div>
+      {outras.length > 0 && (
+        <div className="app-offline-playlists">
+          {outras.map((entry, i) => (
+            <button
+              key={entry.id}
+              className={`app-offline-retry app-offline-secondary ${focusedIndex === i + 2 ? 'tv-focused' : ''}`}
+              onClick={() => escolherPlaylist(entry)}
+            >
+              📋 Usar {entry.alias}
+            </button>
+          ))}
+        </div>
+      )}
+      {aviso && <p className="app-offline-hint" role="alert">{aviso}</p>}
     </div>
+    {/* Fora do .app-loading: filho dele pegava a margem do fallback de gap e o véu descia */}
+    {pedindoPin && (
+      <PinPrompt
+        title="Trocar de playlist"
+        hint="Digite o PIN parental para usar outra playlist."
+        parental
+        onSubmit={async (pin) => {
+          const ok = await parentalService.verify(pin);
+          if (!ok) return false;
+          const entry = pedindoPin;
+          setPedindoPin(null);
+          trocarPara(entry);
+          return true;
+        }}
+        onCancel={() => setPedindoPin(null)}
+      />
+    )}
+    </>
   );
 }
 
@@ -294,6 +424,7 @@ function App() {
 
   // Conferência da credencial em voo: o Voltar no spinner aborta por aqui
   const bootAbortRef = useRef<AbortController | null>(null);
+  const [falhaDoBoot, setFalhaDoBoot] = useState<FalhaDoBoot>(FALHA_DE_REDE);
 
   const checkAuth = useCallback(async () => {
     if (!storage.hasSettings()) {
@@ -310,7 +441,7 @@ function App() {
     const tentativa = new AbortController();
     bootAbortRef.current = tentativa;
     try {
-      const credentials = storage.getCredentials();
+      const credentials = storage.getCredentials() ?? restaurarCredencialDaLista();
       if (credentials) {
         // Try to authenticate with saved credentials
         // O payload traz validade, conexões e status da conta — era descartado
@@ -335,16 +466,13 @@ function App() {
       // do spinner da tentativa nova
       if (tentativa.signal.aborted) return;
       console.error('Auto-login failed:', err);
-      // Credencial INVÁLIDA → limpa e volta ao Welcome. Falha de REDE (Wi-Fi
-      // da TV ainda subindo no boot é comum) → mantém a credencial e oferece
-      // retry — apagar aqui obrigava a redigitar tudo no D-pad.
+      // Credencial só sai daqui pelo "Sair": o painel pode ter recusado por
+      // engano, ficado fora do ar ou respondido 403, e apagar obrigava a
+      // redigitar tudo no D-pad (e escondia as outras playlists salvas).
+      // A tela diz o motivo real e oferece o login e as outras playlists.
       const message = err instanceof Error ? err.message : '';
-      if (message.includes('incorretos')) {
-        storage.clearCredentials();
-        setAuthState('welcome');
-      } else {
-        setAuthState('offline');
-      }
+      setFalhaDoBoot(descreverFalhaDoBoot(message));
+      setAuthState('offline');
     }
   }, [openWizard]);
 
@@ -352,6 +480,7 @@ function App() {
   // conexão, que tem "tentar de novo" e "usar outro login"
   const cancelarBoot = useCallback(() => {
     bootAbortRef.current?.abort();
+    setFalhaDoBoot(FALHA_DE_REDE);
     setAuthState('offline');
   }, []);
 
@@ -371,7 +500,8 @@ function App() {
   // (currentPage continua 'settings'; Configurações remonta, então abre do
   // começo) e sem autenticar de novo; no primeiro uso volta pras boas-vindas.
   const handleLoginBack = () => {
-    const destino: AuthState = addingPlaylist ? 'authenticated' : 'welcome';
+    // Com conta guardada (veio da tela sem conexão), volta a ela
+    const destino: AuthState = addingPlaylist ? 'authenticated' : storage.getCredentials() ? 'offline' : 'welcome';
     setAddingPlaylist(false);
     setAuthState(destino);
   };
@@ -413,13 +543,19 @@ function App() {
   // Sem rede no boot: credencial preservada, retry por OK
   if (authState === 'offline') {
     return (
+      <>
       <OfflineRetry
+        falha={falhaDoBoot}
         onRetry={() => {
           setAuthState('loading');
           void checkAuth();
         }}
-        onOtherLogin={() => setAuthState('welcome')}
+        onOtherLogin={handleGoToLogin}
+        onRequestExit={pedirSaida}
+        onCancelExit={desarmarSaida}
       />
+      <ExitToast visivel={exitArmado} />
+      </>
     );
   }
 
