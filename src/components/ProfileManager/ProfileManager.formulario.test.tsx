@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
-// 🧒 Formulário de perfil: PIN em bolinhas e digitado duas vezes (T059), perfil
-// infantil na criação e Kids extra que dá pra excluir (T060), avatares que são
-// os que a tela oferece (T050), foco único no formulário (T073) e títulos sem
-// palavra repetida (T078).
+// 🧒 Formulário de perfil: PIN em bolinhas e digitado duas vezes (item 59), perfil
+// infantil na criação e Kids extra que dá pra excluir (item 60), avatares que são
+// os que a tela oferece (T050), foco único no formulário (item 73) e títulos sem
+// palavra repetida (item 78).
 //
 // Tela de verdade, serviços de verdade (localStorage do jsdom), teclas como a
 // TV entrega.
@@ -98,7 +98,7 @@ describe('ProfileManager — formulário do perfil', () => {
         localStorage.clear();
     });
 
-    describe('PIN do perfil (T059)', () => {
+    describe('PIN do perfil (item 59)', () => {
         it('os campos de PIN mostram bolinhas, não os números', () => {
             // O CSS não carrega no jsdom: confere a regra e a classe do campo
             expect(css).toMatch(/\.pm-input-secreto\s*\{[^}]*-webkit-text-security:\s*disc/);
@@ -119,6 +119,8 @@ describe('ProfileManager — formulário do perfil', () => {
             fireEvent.click(botaoSalvar());
             expect((await screen.findByRole('alert')).textContent).toBe('Os dois PINs precisam ser iguais.');
             expect(campoPin2().className).toContain('tv-focused');
+            // Cheio com os 4 dígitos errados ele ignoraria o que viesse: limpa
+            expect(campoPin2().value).toBe('');
             expect(profileService.getAllProfiles().map(p => p.name)).not.toContain('Joana');
 
             fireEvent.change(campoPin2(), { target: { value: '1234' } });
@@ -144,7 +146,7 @@ describe('ProfileManager — formulário do perfil', () => {
         });
     });
 
-    describe('perfil infantil (T060)', () => {
+    describe('perfil infantil (item 60)', () => {
         it('a criação tem a linha "Perfil infantil", que nasce em Não e liga pelo controle', async () => {
             await montar();
             abrirNovoPerfil();
@@ -270,7 +272,7 @@ describe('ProfileManager — formulário do perfil', () => {
         });
     });
 
-    describe('foco do formulário (T073)', () => {
+    describe('foco do formulário (item 73)', () => {
         it('com o foco no Nome nenhum avatar parece focado', async () => {
             await montar();
             abrirNovoPerfil();
@@ -290,7 +292,7 @@ describe('ProfileManager — formulário do perfil', () => {
         });
     });
 
-    describe('títulos sem palavra repetida (T078)', () => {
+    describe('títulos sem palavra repetida (item 78)', () => {
         it('a lista abre com "Gerenciar Perfis" e nada além', async () => {
             await montar();
             expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Gerenciar Perfis');

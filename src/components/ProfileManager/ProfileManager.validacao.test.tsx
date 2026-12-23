@@ -171,7 +171,7 @@ describe('ProfileManager — o Salvar sempre responde', () => {
 
         fireEvent.change(campoPin(), { target: { value: '1234' } });
         expect(screen.queryByRole('alert')).toBeNull();
-        // O PIN novo é digitado duas vezes (T059)
+        // O PIN novo é digitado duas vezes (item 59)
         fireEvent.change(document.querySelectorAll<HTMLInputElement>('.pm-input')[2], { target: { value: '1234' } });
 
         fireEvent.click(botaoSalvar());

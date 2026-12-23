@@ -229,7 +229,7 @@ interface PinRecoveryProps {
     enabled?: boolean;
     /**
      * Quem confere a senha. Sem isto vale o resgate do PIN PARENTAL; o PIN de
-     * um perfil passa a conferência dele (T054). Devolve true se removeu o PIN.
+     * um perfil passa a conferência dele (item 54). Devolve true se removeu o PIN.
      */
     conferirSenha?: (senha: string) => Promise<boolean> | boolean;
     /** A trava que a conferência acima alimenta (mostra a espera). */

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// 🔑 PIN de PERFIL esquecido não tinha saída (T054).
+// 🔑 PIN de PERFIL esquecido não tinha saída (item 54).
 //
 // De outro perfil, entrar, editar e excluir o Principal pedem o PIN dele, e o
 // teclado não tinha "Esqueci o PIN": a única saída era Configurações → Apagar
@@ -55,9 +55,10 @@ async function montar(): Promise<void> {
 async function preparar(opcoes: { parental?: boolean; senhaSalva?: boolean } = {}): Promise<void> {
     const { parental = false, senhaSalva = true } = opcoes;
     profileService.initialize();
+    // A conta já está salva quando o PIN nasce: é ela a dona do PIN
+    if (senhaSalva) storage.saveCredentials({ url: 'http://prov.invalid', username: 'dono', password: SENHA });
     expect(await profileService.updateProfile('default', { pin: PIN_ADULTO })).toBe(true);
     if (parental) expect(await parentalService.set(PIN_PARENTAL)).toBe(true);
-    if (senhaSalva) storage.saveCredentials({ url: 'http://prov.invalid', username: 'dono', password: SENHA });
     localStorage.setItem('neostream_favorites', FAVORITOS);
     expect(profileService.setActiveProfile('kids-default')).toBe(true);
 }
@@ -95,7 +96,7 @@ async function abrirResgate(): Promise<void> {
     expect(campoDaSenha()).toBeTruthy();
 }
 
-describe('ProfileManager — PIN de perfil esquecido (T054)', () => {
+describe('ProfileManager — PIN de perfil esquecido (item 54)', () => {
     beforeEach(() => {
         localStorage.clear();
     });
@@ -175,6 +176,54 @@ describe('ProfileManager — PIN de perfil esquecido (T054)', () => {
         await esvaziarEfeitos();
         expect(botaoEsqueci()).not.toBeNull();
         expect(profileService.getActiveProfile()?.id).toBe('kids-default');
+    });
+
+    // Sair do Kids não pede PIN: a criança entra com OUTRA conta IPTV (um teste
+    // grátis). A senha dela não pode tirar o PIN do perfil do adulto.
+    it('a senha de OUTRA conta, trocada com o Kids ativo, não resgata nem oferece o botão', async () => {
+        await preparar();
+        storage.saveCredentials({ url: 'http://outro.invalid', username: 'visitante', password: 'teste-gratis' });
+        await montar();
+
+        apertar(ENTER);
+        await esvaziarEfeitos();
+
+        expect(document.querySelector('.pin-overlay')).not.toBeNull();
+        expect(botaoEsqueci()).toBeNull();
+        expect(profileService.podeResgatarPin('default')).toBe(false);
+        expect(profileService.resgatarPinComSenhaDaConta('default', 'teste-gratis')).toBe(false);
+        expect(profileService.resgatarPinComSenhaDaConta('default', SENHA)).toBe(false);
+        expect(profileService.hasPin('default')).toBe(true);
+        expect(profileService.getActiveProfile()?.id).toBe('kids-default');
+    });
+
+    it('quem trocou de provedor recupera o resgate acertando o PIN uma vez', async () => {
+        await preparar();
+        storage.saveCredentials({ url: 'http://novo.invalid', username: 'dono', password: 'senha-nova' });
+        expect(profileService.podeResgatarPin('default')).toBe(false);
+
+        expect(await profileService.verifyPin('default', PIN_ADULTO)).toBe(true);
+
+        expect(profileService.podeResgatarPin('default')).toBe(true);
+        expect(profileService.resgatarPinComSenhaDaConta('default', 'senha-nova')).toBe(true);
+        expect(profileService.hasPin('default')).toBe(false);
+    });
+
+    // PIN gravado numa versão sem o carimbo da conta: o primeiro boot depois da
+    // atualização carimba com a conta que está salva então.
+    it('PIN do formato antigo, sem carimbo, passa a valer para a conta de agora', async () => {
+        profileService.initialize();
+        storage.saveCredentials({ url: 'http://prov.invalid', username: 'dono', password: SENHA });
+        await profileService.updateProfile('default', { pin: PIN_ADULTO });
+        const antigo = JSON.parse(localStorage.getItem('neostream_tv_profiles')!);
+        delete antigo.profiles.find((p: { id: string }) => p.id === 'default').pinConta;
+        localStorage.setItem('neostream_tv_profiles', JSON.stringify(antigo));
+        expect(profileService.podeResgatarPin('default')).toBe(false);
+
+        profileService.initialize();
+
+        expect(profileService.podeResgatarPin('default')).toBe(true);
+        expect(profileService.resgatarPinComSenhaDaConta('default', SENHA)).toBe(true);
     });
 
     it('com PIN parental, o próprio PIN parental também resgata', async () => {

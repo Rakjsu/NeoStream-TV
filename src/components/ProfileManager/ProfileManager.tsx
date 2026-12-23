@@ -66,7 +66,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     const [avatarFocusIndex, setAvatarFocusIndex] = useState(0);
     // Zonas do formulário: nome → PIN → avatares → botões (tudo por D-pad)
     const [editFocusZone, setEditFocusZone] = useState<ZonaForm>('name');
-    // PIN novo digitado duas vezes (T059): só grava se os dois baterem
+    // PIN novo digitado duas vezes (item 59): só grava se os dois baterem
     const [formPin2, setFormPin2] = useState('');
     const [formKids, setFormKids] = useState(false);
     const [buttonFocusIndex, setButtonFocusIndex] = useState(0); // 0 = cancel, 1 = save, 2 = remover PIN (edit)
@@ -80,7 +80,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     const [parentalTarget, setParentalTarget] = useState<Profile | null>(null);
     // O que acontece quando o PIN (parental e/ou do perfil) for aceito
     const [pendingAction, setPendingAction] = useState<AcaoPerfil>('switch');
-    // "Esqueci o PIN" do perfil: a senha da conta no lugar do teclado (T054)
+    // "Esqueci o PIN" do perfil: a senha da conta no lugar do teclado (item 54)
     const [recuperando, setRecuperando] = useState(false);
     // Sub-foco DENTRO do card: os botões Editar/Excluir existiam no desenho e
     // nenhuma seta chegava neles — não havia como excluir um perfil pela TV.
@@ -209,6 +209,8 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         }
         if (formPin && formPin !== formPin2) {
             setSaveError(PIN_DIFERENTE);
+            // Cheio com 4 dígitos errados, o campo ignoraria o que a pessoa digitar
+            setFormPin2('');
             setEditFocusZone('pin2');
             return false;
         }
@@ -319,7 +321,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             }
         } else if (mode === 'create' || mode === 'edit') {
             // A 2ª digitação do PIN só existe com PIN digitado; "Perfil
-            // infantil" só na criação (T059, T060)
+            // infantil" só na criação (item 59, item 60)
             const zonas: ZonaForm[] = ['name', 'pin'];
             if (formPin) zonas.push('pin2');
             if (mode === 'create') zonas.push('kids');
@@ -526,7 +528,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     };
 
     /**
-     * PIN do perfil esquecido (T054). A senha da conta IPTV tira o PIN deste
+     * PIN do perfil esquecido (item 54). A senha da conta IPTV tira o PIN deste
      * perfil; o PIN parental também, quando há. Os dois contam erro na trava
      * do perfil, e o PIN parental na dele: não vira atalho sem limite.
      */
