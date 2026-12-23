@@ -150,7 +150,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
     const resultLabel = (item: ResultItem): { icon: string; name: string; type: string } => {
         if (item.kind === 'channel') return { icon: '📺', name: item.channel.name, type: 'Canal' };
         if (item.kind === 'movie') return { icon: '🎬', name: item.movie.name, type: 'Filme' };
-        return { icon: '🎞', name: item.series.name, type: 'Série' };
+        return { icon: '🍿', name: item.series.name, type: 'Série' };
     };
 
     return (
