@@ -366,6 +366,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         }
 
         fetchData();
+        // Só na montagem: `retrato` e `secoes` são lidos uma vez, de propósito
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     // TV Navigation - seções dinâmicas ("continue"/"newepisodes" condicionais)
