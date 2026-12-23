@@ -21,6 +21,7 @@ import {
     instanteNaJanela, moverJanela as moverJanelaPura, podarPorAlcance,
 } from '../services/epgGridLayout';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import { dentroDoArquivo, diasDeArquivo, avisoArquivoExpirado, diasAtrasDaGrade } from '../services/janelaDeArquivo';
 import type { LiveStream } from '../types';
 import './EpgGrid.css';
@@ -35,6 +36,8 @@ const JANELA_MS = 150 * 60 * 1000; // 2h30
 const PASSO_MS = 30 * 60 * 1000;
 /** Quantas requisições de EPG em paralelo. Painel Xtream não gosta de mais. */
 const PARALELAS = 3;
+/** Faixa parada por este tempo antes de buscar: segurar a seta não pede o caminho todo. */
+const PAUSA_ANTES_DE_BUSCAR_MS = 200;
 /** Quanto tempo o canal que falhou espera antes de a faixa pedi-lo sozinha de novo. */
 const ESPERA_APOS_FALHA_MS = 30_000;
 const GRACA_APOS_TENTATIVA_MS = 700;
@@ -73,6 +76,7 @@ const sem = (id: number) => (prev: Set<number>) => {
 export function EpgGrid({
     channels, onClose, onPlay, onPlayArchive, onToggleReminder, isReminded, initialChannelId,
 }: EpgGridProps) {
+    const { focusZone } = useFocusZone();
     // Date.now() no render viola react-hooks/purity — congelado em state e
     // atualizado por tick (a linha do AGORA precisa andar sozinha)
     const [nowMs, setNowMs] = useState(() => Date.now());
@@ -114,6 +118,17 @@ export function EpgGrid({
     // tentativa está em voo, depois a hora em que ela terminou (o toque duplo
     // ou a tecla segurada ainda chegam por um instante e abririam o canal)
     const manualRef = useRef<Map<number, number>>(new Map());
+    // Limite de pedidos ao provedor do GUIA INTEIRO, não de cada rodada da
+    // faixa: cada seta cancela a rodada anterior mas o pedido que já saiu
+    // continua no ar, e a rodada nova abria mais 3 por cima.
+    const vagasRef = useRef(0);
+    const filaDeVagasRef = useRef<Array<() => void>>([]);
+    const emVooRef = useRef<Set<number>>(new Set());
+    // Faixa da rodada anterior: a abertura (e a troca da lista) busca já, só a
+    // faixa que ANDA espera a seta parar
+    const faixaAnteriorRef = useRef<{ linha: number; canais: LiveStream[] } | null>(null);
+    // Logo que não carregou (URL morta é rotina em lista Xtream): cai no 📺
+    const [logosQuebrados, setLogosQuebrados] = useState<Set<number>>(new Set());
 
     useEffect(() => {
         const timer = setInterval(() => setNowMs(Date.now()), 30_000);
@@ -149,16 +164,44 @@ export function EpgGrid({
         if (pendentes.length === 0) return;
 
         let cancelado = false;
-        setCarregando(prev => {
-            const proximo = new Set(prev);
-            pendentes.forEach(canal => proximo.add(canal.stream_id));
-            return proximo;
-        });
-
+        let iniciada = false;
         const terminouManual = (id: number) => {
             if (manualRef.current.get(id) !== Infinity) return false;
             manualRef.current.set(id, Date.now());
             return true;
+        };
+
+        // A vaga passa direto pro próximo da fila, sem nunca abrir a 4ª
+        const liberarVaga = () => {
+            const proximo = filaDeVagasRef.current.shift();
+            if (proximo) proximo();
+            else vagasRef.current--;
+        };
+        const disparar = async (id: number): Promise<EpgProgram[]> => {
+            emVooRef.current.add(id);
+            try {
+                return await epgService.getDayEpg(id);
+            } finally {
+                emVooRef.current.delete(id);
+                liberarVaga();
+            }
+        };
+        // Canal já no ar (de uma faixa anterior) pega carona na mesma promessa
+        // do serviço e não gasta vaga. Com vaga livre o pedido sai na hora
+        // (síncrono), sem esperar um turno.
+        const pedirAgenda = async (canal: LiveStream): Promise<EpgProgram[] | null> => {
+            const id = canal.stream_id;
+            if (emVooRef.current.has(id)) return epgService.getDayEpg(id);
+            if (vagasRef.current < PARALELAS) {
+                vagasRef.current++;
+                return disparar(id);
+            }
+            await new Promise<void>(resolve => filaDeVagasRef.current.push(resolve));
+            if (cancelado) {
+                liberarVaga();
+                return null;
+            }
+            return disparar(id);
         };
 
         // Fila com concorrência limitada: disparar 10 requisições de uma vez
@@ -168,9 +211,9 @@ export function EpgGrid({
             while (fila.length > 0 && !cancelado) {
                 const canal = fila.shift();
                 if (!canal) return;
-                let programas: EpgProgram[];
+                let programas: EpgProgram[] | null;
                 try {
-                    programas = await epgService.getDayEpg(canal.stream_id);
+                    programas = await pedirAgenda(canal);
                 } catch {
                     if (cancelado) return;
                     // Fica FORA do buscadosRef: a próxima rodada (faixa que
@@ -183,7 +226,7 @@ export function EpgGrid({
                     setCarregando(sem(canal.stream_id));
                     continue;
                 }
-                if (cancelado) return;
+                if (cancelado || !programas) return;
                 falhasRef.current.delete(canal.stream_id);
                 terminouManual(canal.stream_id);
                 setDesistiu(sem(canal.stream_id));
@@ -201,12 +244,29 @@ export function EpgGrid({
                 setCarregando(sem(canal.stream_id));
             }
         };
-        void Promise.all(Array.from({ length: PARALELAS }, trabalhador));
+
+        const iniciar = () => {
+            iniciada = true;
+            setCarregando(prev => {
+                const proximo = new Set(prev);
+                pendentes.forEach(canal => proximo.add(canal.stream_id));
+                return proximo;
+            });
+            void Promise.all(Array.from({ length: PARALELAS }, trabalhador));
+        };
+
+        const anterior = faixaAnteriorRef.current;
+        faixaAnteriorRef.current = { linha: primeiraLinha, canais: channels };
+        const faixaAndou = anterior !== null && anterior.canais === channels && anterior.linha !== primeiraLinha;
+        const espera = faixaAndou ? setTimeout(iniciar, PAUSA_ANTES_DE_BUSCAR_MS) : undefined;
+        if (!faixaAndou) iniciar();
 
         return () => {
             cancelado = true;
+            clearTimeout(espera);
             // O que não chegou sai do `carregando`: a próxima rodada pede de
             // novo o que continuar na faixa (o getDayEpg tem cache de 10 min)
+            if (!iniciada) return;
             setCarregando(prev => {
                 const proximo = new Set(prev);
                 pendentes.forEach(canal => proximo.delete(canal.stream_id));
@@ -330,6 +390,9 @@ export function EpgGrid({
         onPage: paginar,
         onEnter: confirmar,
         onBack: onClose,
+        // O aviso de lembrete assume a zona 'overlay': o OK dele não pode criar
+        // lembrete nem assistir, por baixo, no programa focado do guia
+        enabled: focusZone === 'content',
         onAction: (acao) => {
             if (acao === 'red') moverJanela(-2);          // 🔴 −1 h
             else if (acao === 'green') moverJanela(2);    // 🟢 +1 h
@@ -396,8 +459,13 @@ export function EpgGrid({
                                 className={`epgrid-row ${ehLinhaFocada ? 'is-focused-row' : ''}`}
                             >
                                 <div className="epgrid-channel">
-                                    {canal.stream_icon
-                                        ? <img className="epgrid-logo" src={canal.stream_icon} alt="" />
+                                    {canal.stream_icon && !logosQuebrados.has(canal.stream_id)
+                                        ? <img
+                                            className="epgrid-logo"
+                                            src={canal.stream_icon}
+                                            alt=""
+                                            onError={() => setLogosQuebrados(prev => new Set(prev).add(canal.stream_id))}
+                                        />
                                         : <span className="epgrid-logo epgrid-logo-empty">📺</span>}
                                     <span className="epgrid-channel-name">{canal.name}</span>
                                 </div>
