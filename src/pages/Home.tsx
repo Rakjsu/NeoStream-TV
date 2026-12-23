@@ -19,6 +19,17 @@ import { montarFilaOuAviso, DURACAO_DO_AVISO_DE_SERIE_MS, type EpisodeQueue } fr
 import './Home.css';
 import { accountService } from '../services/accountService';
 
+/**
+ * Capa do card. Sem endereço não se monta <img>: com src vazio o navegador
+ * mostra o ícone de imagem quebrada com o texto do alt, e o onError nem roda.
+ * O onError cobre o endereço que existe mas não carrega.
+ */
+function CardCapa({ src, alt, icon }: { src?: string; alt: string; icon: string }) {
+    const [falhou, setFalhou] = useState(false);
+    if (!src || falhou) return <div className="card-placeholder" aria-label={alt}>{icon}</div>;
+    return <img decoding="async" src={src} alt={alt} onError={() => setFalhou(true)} />;
+}
+
 type ContinueItem =
     | { kind: 'movie'; progress: MovieProgress }
     | { kind: 'series'; progress: SeriesProgress };
@@ -637,11 +648,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                         onClick={() => void playContinueItem(item)}
                                     >
                                         <div className="card-image card-image-poster">
-                                            <img decoding="async"
-                                                src={item.progress.poster || ''}
-                                                alt={title}
-                                                onError={(e) => { (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150"><rect fill="%231a1a2e" width="100" height="150"/><text x="50" y="80" text-anchor="middle" fill="%23666" font-size="40">🎬</text></svg>'; }}
-                                            />
+                                            <CardCapa src={item.progress.poster || ''} alt={title} icon="🎬" />
                                             <div className="continue-progress">
                                                 <div className="continue-progress-fill" style={{ width: `${pct}%` }} />
                                             </div>
@@ -671,11 +678,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                     onClick={() => openDetail(item)}
                                 >
                                     <div className="card-image card-image-poster">
-                                        <img decoding="async"
-                                            src={getCover(item)}
-                                            alt={getName(item)}
-                                            onError={(e) => { (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150"><rect fill="%231a1a2e" width="100" height="150"/><text x="50" y="80" text-anchor="middle" fill="%23666" font-size="40">🎬</text></svg>'; }}
-                                        />
+                                        <CardCapa src={getCover(item)} alt={getName(item)} icon="🎬" />
                                     </div>
                                     <div className="card-title">{getName(item)}</div>
                                 </button>
@@ -697,11 +700,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 >
                                     <span className="top10-rank">{index + 1}</span>
                                     <div className="card-image card-image-poster">
-                                        <img decoding="async"
-                                            src={getCover(item)}
-                                            alt={getName(item)}
-                                            onError={(e) => { (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150"><rect fill="%231a1a2e" width="100" height="150"/></svg>'; }}
-                                        />
+                                        <CardCapa src={getCover(item)} alt={getName(item)} icon="🎬" />
                                     </div>
                                     <div className="card-title">{getName(item)}</div>
                                 </button>
@@ -725,11 +724,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                     }}
                                 >
                                     <div className="card-image card-image-poster">
-                                        <img decoding="async"
-                                            src={s.cover}
-                                            alt={s.name}
-                                            onError={(e) => { (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150"><rect fill="%231a1a2e" width="100" height="150"/><text x="50" y="80" text-anchor="middle" fill="%23666" font-size="40">📺</text></svg>'; }}
-                                        />
+                                        <CardCapa src={s.cover} alt={s.name} icon="📺" />
                                         <div className="new-episodes-badge">NOVOS EPS</div>
                                     </div>
                                     <div className="card-title">{s.name}</div>
@@ -753,11 +748,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 onClick={() => openDetail(item)}
                             >
                                 <div className="card-image card-image-poster">
-                                    <img decoding="async"
-                                        src={getCover(item)}
-                                        alt={getName(item)}
-                                        onError={(e) => { (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150"><rect fill="%231a1a2e" width="100" height="150"/><text x="50" y="80" text-anchor="middle" fill="%23666" font-size="40">🎬</text></svg>'; }}
-                                    />
+                                    <CardCapa src={getCover(item)} alt={getName(item)} icon="🎬" />
                                 </div>
                                 <div className="card-title">{getName(item)}</div>
                             </button>
@@ -778,11 +769,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 onClick={() => openDetail(series)}
                             >
                                 <div className="card-image card-image-poster">
-                                    <img decoding="async"
-                                        src={series.cover}
-                                        alt={series.name}
-                                        onError={(e) => { (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150"><rect fill="%231a1a2e" width="100" height="150"/><text x="50" y="80" text-anchor="middle" fill="%23666" font-size="40">📺</text></svg>'; }}
-                                    />
+                                    <CardCapa src={series.cover} alt={series.name} icon="📺" />
                                 </div>
                                 <div className="card-title">{series.name}</div>
                             </button>
@@ -804,11 +791,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 onClick={() => openDetail(movie)}
                             >
                                 <div className="card-image card-image-poster">
-                                    <img decoding="async"
-                                        src={movie.stream_icon || movie.cover}
-                                        alt={movie.name}
-                                        onError={(e) => { (e.target as HTMLImageElement).src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 150"><rect fill="%231a1a2e" width="100" height="150"/><text x="50" y="80" text-anchor="middle" fill="%23666" font-size="40">🎬</text></svg>'; }}
-                                    />
+                                    <CardCapa src={movie.stream_icon || movie.cover} alt={movie.name} icon="🎬" />
                                 </div>
                                 <div className="card-title">{movie.name}</div>
                             </button>
