@@ -48,6 +48,7 @@ describe('Home — falha parcial', () => {
         await waitFor(() => expect(valores()).toEqual(['4', '1', '0']));
         expect(document.querySelector('#home-movies .card-title')?.textContent).toBe('Filme Um');
         expect(document.querySelector('.home-load-error-text')?.textContent).toContain('Séries');
+        expect(document.querySelector('.home-load-error-text')?.textContent).toContain('timeout');
     });
 });
 
@@ -75,10 +76,14 @@ describe('Home — seção desligada', () => {
     it('perfil Kids com as categorias falhando: a lista sai inteira, o filtro não fica aberto', async () => {
         vi.spyOn(profileService, 'getActiveProfile').mockReturnValue({ id: 'k', name: 'K', isKids: true } as never);
         vi.spyOn(api, 'getVodCategories').mockRejectedValue(new Error('x'));
-        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([]);
-        vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([]);
+        // Categorias VAZIAS com itens fazem o filtro recusar a lista (não há
+        // como saber o que é adulto), então as listas que estão certas
+        // precisam das categorias de verdade neste teste
+        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([{ category_id: '1', category_name: 'Abertos', parent_id: 0 }]);
+        vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([{ category_id: '2', category_name: 'Infantil', parent_id: 0 }]);
         montar();
         await waitFor(() => expect(valores()).toEqual(['4', '0', '1']));
         expect(document.querySelector('#home-movies')).toBeNull();
+        expect(document.querySelector('.home-load-error-text')?.textContent).toContain('Filmes');
     });
 });

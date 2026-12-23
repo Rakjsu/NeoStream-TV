@@ -205,7 +205,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         // Gate do perfil Kids: precisa dos nomes das categorias.
                         // Sem elas a lista INTEIRA sai: filtro aberto é pior
                         // que fileira ausente
-                        .then(([itens, cats]) => (kidsActive ? kidsFilter.apply(itens, cats).items : itens))
+                        .then(([itens, cats]) => (kidsActive ? kidsFilter.apply(itens, cats, true).items : itens))
                         .catch(erro => { falhas.push({ nome, erro }); return null; })
                         .then(itens => {
                             if (cancelado) return itens;
@@ -243,11 +243,18 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 const series = (seriesOuNull || []) as Series[];
                 if (falhas.length > 0) {
                     console.error('Failed to fetch data:', falhas.map(f => f.erro));
-                    const primeiro = falhas[0].erro;
-                    // Só uma parte caiu: diz qual. Tudo caiu: o motivo
-                    setLoadError(falhas.length === (secoes.tv ? 1 : 0) + (secoes.vod ? 2 : 0)
-                        ? (primeiro instanceof Error ? primeiro.message : 'Não foi possível falar com o provedor.')
-                        : `Não carregou: ${falhas.map(f => f.nome).join(', ')}.`);
+                    const motivo = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Não foi possível falar com o provedor.');
+                    const total = (secoes.tv ? 1 : 0) + (secoes.vod ? 2 : 0);
+                    const motivos = falhas.map(f => motivo(f.erro));
+                    const todosIguais = motivos.every(m => m === motivos[0]);
+                    // Tudo caiu: só o motivo. Parte caiu: qual lista faltou E o
+                    // porquê, curto para caber na faixa em 130%. Motivo igual
+                    // em todas aparece uma vez só ("Séries, Filmes. Tempo esgotado.")
+                    setLoadError(falhas.length === total
+                        ? motivos[0]
+                        : todosIguais
+                            ? `Não carregou: ${falhas.map(f => f.nome).join(', ')}. ${motivos[0]}`
+                            : `Não carregou: ${falhas.map((f, i) => `${f.nome} (${motivos[i].replace(/\.$/, '')})`).join(', ')}.`);
                 }
 
                 // Filmes OU séries caíram com o retrato na tela: as fileiras
