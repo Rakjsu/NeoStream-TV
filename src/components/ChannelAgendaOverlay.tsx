@@ -93,7 +93,11 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
     useEffect(() => {
         if (!programs || programs.length === 0) return;
         const focused = listRef.current?.querySelector<HTMLElement>('.agenda-item.tv-focused');
-        if (focused && typeof focused.scrollIntoView === 'function') {
+        if (focusedIndex === 0 && listRef.current && posicionadoRef.current) {
+            // 'nearest' encostava a linha no topo e deixava o título do primeiro
+            // dia escondido acima dela
+            listRef.current.scrollTop = 0;
+        } else if (focused && typeof focused.scrollIntoView === 'function') {
             focused.scrollIntoView({ block: posicionadoRef.current ? 'nearest' : 'center' });
         }
         posicionadoRef.current = true;
@@ -163,6 +167,12 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
             <div className="agenda-panel">
                 <div className="agenda-header">
                     <h2 className="agenda-title">📋 {channel.name}</h2>
+                    {/* O separador rola junto com a lista e quase nunca está na
+                        tela (cabem ~15 linhas, um dia tem 30 a 48 programas):
+                        o dia do programa focado fica sempre aqui no cabeçalho */}
+                    {programs && programs[focusedIndex] && (
+                        <span className="agenda-header-dia">{rotuloDoDia(programs[focusedIndex].start, now)}</span>
+                    )}
                 </div>
 
                 <div ref={listRef} className="agenda-list">

@@ -105,4 +105,21 @@ describe('⚽ Jogos de hoje', () => {
         expect(onRemind).toHaveBeenCalledTimes(1);
         expect(onRemind.mock.calls[0][0].program.title).toBe('Jogo das 16h x B');
     });
+
+    it('sem apertar seta: o jogo focado ao abrir não troca quando chega um mais cedo', async () => {
+        const onRemind = vi.fn();
+        const { container } = render(
+            <SportsPanel channels={[canal(1), canal(2)]} onClose={() => { /* */ }}
+                onPlay={() => { /* */ }} onRemind={onRemind} isReminded={() => false} />
+        );
+        await responder(1, [jogo('Jogo das 15h x A', agora + 3 * 60 * MIN)]);
+        expect(focado(container)).toBe('Jogo das 15h x A');
+
+        await responder(2, [jogo('Jogo das 13h x C', agora + 60 * MIN)]);
+        expect(titulos(container)[0]).toBe('Jogo das 13h x C');
+        expect(focado(container)).toBe('Jogo das 15h x A');
+
+        tecla(OK);
+        expect(onRemind.mock.calls[0][0].program.title).toBe('Jogo das 15h x A');
+    });
 });

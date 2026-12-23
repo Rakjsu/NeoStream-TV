@@ -42,6 +42,16 @@
     white-space: nowrap;
 }
 
+.agenda-header-dia {
+    flex-shrink: 0;
+    margin-left: 16px;
+    color: var(--ns-accent);
+    font-size: 20px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
 .agenda-list {
     flex: 1;
     overflow-y: auto;

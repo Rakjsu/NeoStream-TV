@@ -6,6 +6,7 @@
 import type { EpgProgram } from './epgService';
 import type { LiveStream } from '../types';
 import { scopedKey } from './profileScope';
+import { variantBaseName } from './channelVariants';
 
 // ---- Jogos de hoje (item 12) ----
 
@@ -15,6 +16,8 @@ const MATCH_PATTERNS = [
     /\s+vs\.?\s+/i,
     /\bao vivo\b/i,
 ];
+
+const CONFRONTO = MATCH_PATTERNS.slice(0, 2);
 
 const SPORT_CATEGORY_HINTS = ['esporte', 'sport', 'futebol', 'football', 'dazn', 'premiere', 'espn', 'combate'];
 
@@ -57,7 +60,13 @@ export function collectTodaysEvents(
             if (program.end <= nowMs) continue; // já acabou
             if (program.start >= dayEnd) continue;
             if (!looksLikeMatch(program.title)) continue;
-            const chave = `${program.title.trim().toLowerCase()}|${program.start}`;
+            // Só o confronto ("x"/"vs") identifica a partida entre canais. Título
+            // que casou só por "ao vivo" ("Brasileirão - Ao Vivo") pode ser
+            // jogo diferente em cada canal: junta apenas o mesmo canal em
+            // outra qualidade ou com o codec solto no fim do nome
+            const identificaPartida = CONFRONTO.some(p => p.test(program.title));
+            const dono = identificaPartida ? '' : variantBaseName(entry.channel.name).replace(/\s+(h\.?26[456]|hevc|avc)\s*$/, '');
+            const chave = `${program.title.trim().toLowerCase()}|${program.start}|${dono}`;
             if (vistos.has(chave)) continue;
             vistos.add(chave);
             events.push({ channel: entry.channel, program });

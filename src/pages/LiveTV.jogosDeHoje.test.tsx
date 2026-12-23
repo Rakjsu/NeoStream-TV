@@ -66,6 +66,7 @@ async function abrirJogosPeloControle() {
 let consultados: number[];
 
 beforeEach(() => {
+    if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = function () { /* jsdom */ };
     installFakeStorage();
     sessionStorage.clear();
     consultados = [];

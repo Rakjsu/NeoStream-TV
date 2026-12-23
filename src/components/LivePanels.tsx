@@ -155,6 +155,8 @@ interface SportsPanelProps {
     isReminded: (event: SportsEvent) => boolean;
 }
 
+const chaveDe = (event: SportsEvent) => `${event.channel.stream_id}-${event.program.start}`;
+
 export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }: SportsPanelProps) {
     const { focusZone } = useFocusZone();
     const [events, setEvents] = useState<SportsEvent[]>([]);
@@ -176,7 +178,12 @@ export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }:
                 if (cancelled) return;
                 if (epg.programs.length === 0) continue;
                 entries.push({ channel, programs: epg.programs });
-                setEvents(collectTodaysEvents(entries, Date.now()));
+                const lista = collectTodaysEvents(entries, Date.now());
+                setEvents(lista);
+                // Prende o foco no jogo que está em cima já na primeira lista:
+                // sem seta, a posição 0 pularia para qualquer jogo mais cedo
+                // que chegasse de outro canal e o OK agiria em outro jogo
+                if (lista.length > 0) setFocoChave(prev => prev ?? chaveDe(lista[0]));
             }
             if (!cancelled) setBuscando(false);
         })();
@@ -185,7 +192,6 @@ export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }:
     }, [channels.length]);
 
     const list = events;
-    const chaveDe = (event: SportsEvent) => `${event.channel.stream_id}-${event.program.start}`;
     const achado = focoChave === null ? -1 : list.findIndex(event => chaveDe(event) === focoChave);
     const safeIndex = achado >= 0 ? achado : 0;
     const focarEm = (index: number) => {

@@ -58,3 +58,26 @@ describe('collectTodaysEvents — mesmo jogo em canais de qualidade diferente', 
         expect(eventos.map(e => e.channel.stream_id)).toEqual([1, 3]);
     });
 });
+
+describe('collectTodaysEvents — título genérico não junta canais diferentes', () => {
+    it('"Ao Vivo" no mesmo horário em Premiere 1, 2 e 3 são três linhas', () => {
+        const agora = em(27, 15);
+        const inicio = em(27, 16);
+        const eventos = collectTodaysEvents([1, 2, 3].map(n => ({
+            channel: canal(n, `Premiere ${n}`),
+            programs: [jogo('Brasileirão Série A - Ao Vivo', inicio)],
+        })), agora);
+        expect(eventos.map(e => e.channel.name)).toEqual(['Premiere 1', 'Premiere 2', 'Premiere 3']);
+    });
+
+    it('mas o mesmo canal em outra qualidade (ou com H265 solto) ainda vale uma vez só', () => {
+        const agora = em(27, 15);
+        const inicio = em(27, 16);
+        const eventos = collectTodaysEvents([
+            { channel: canal(1, 'Premiere 1 FHD'), programs: [jogo('Futebol Ao Vivo', inicio)] },
+            { channel: canal(2, 'Premiere 1 HD'), programs: [jogo('Futebol Ao Vivo', inicio)] },
+            { channel: canal(3, 'Premiere 1 H265'), programs: [jogo('Futebol Ao Vivo', inicio)] },
+        ], agora);
+        expect(eventos.map(e => e.channel.stream_id)).toEqual([1]);
+    });
+});

@@ -99,6 +99,36 @@ describe('agenda do canal com vários dias', () => {
         expect(focado(container)).toBe('Jornal de amanhã');
     });
 
+    it('o cabeçalho sempre diz o dia do programa focado e troca de Hoje para Amanhã ao descer', async () => {
+        const agora = Date.now();
+        const { container } = montar([
+            prog('Jornal de hoje', agora - 10 * MIN),
+            prog('Jornal de amanhã', agora + DIA),
+        ]);
+        await waitFor(() => expect(focado(container)).toBe('Jornal de hoje'));
+        const dia = () => container.querySelector('.agenda-header .agenda-header-dia')?.textContent;
+        expect(dia()).toBe('Hoje');
+        await esvaziar();
+        tecla(BAIXO);
+        expect(dia()).toBe('Amanhã');
+    });
+
+    it('ao subir até o primeiro programa a lista vai ao topo (o título do primeiro dia não fica escondido)', async () => {
+        const agora = Date.now();
+        const { container } = montar([
+            prog('Primeiro', agora - 2 * HORA),
+            prog('No ar agora', agora - 10 * MIN),
+            prog('Depois', agora + 20 * MIN),
+        ]);
+        await waitFor(() => expect(focado(container)).toBe('No ar agora'));
+        await esvaziar();
+        const lista = container.querySelector('.agenda-list') as HTMLElement;
+        lista.scrollTop = 40;
+        tecla(38); // CIMA
+        expect(focado(container)).toBe('Primeiro');
+        expect(lista.scrollTop).toBe(0);
+    });
+
     it('sem programa no ar, o foco abre no próximo a começar (não no último da lista)', async () => {
         const agora = Date.now();
         const { container } = montar([
