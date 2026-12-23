@@ -37,9 +37,45 @@ describe('searchIn — palavras soltas e pontuação', () => {
         expect(searchIn(itens, 'homem aranha', 8)[0].name).toBe('O Homem Aranha');
     });
 
-    it('erro de digitação só entra quando nada mais casou', async () => {
+    it('searchIn não faz palpite de digitação (quem decide é a tela)', async () => {
         const { searchIn } = await import('./searchCatalog');
-        expect(searchIn(lista, 'potther', 8).map(i => i.name)).toEqual(['Harry Potter e o Cálice de Fogo']);
+        expect(searchIn(lista, 'potther', 8)).toEqual([]);
+    });
+
+    it('searchTypo corrige 1 letra em consulta de uma palavra', async () => {
+        const { searchTypo } = await import('./searchCatalog');
+        expect(searchTypo(lista, 'potther', 8).map(i => i.name)).toEqual(['Harry Potter e o Cálice de Fogo']);
+    });
+
+    it('searchTypo não refaz "x men" como letras soltas', async () => {
+        const { searchTypo, searchIn } = await import('./searchCatalog');
+        const fox = [{ name: 'FOX Entertainment' }, { name: 'Max Experimento' }];
+        expect(searchIn(fox, 'x men', 8)).toEqual([]);
+        expect(searchTypo(fox, 'x men', 8)).toEqual([]);
+    });
+});
+
+describe('loadSearchCatalog — troca de conta no meio da carga', () => {
+    it('limpar o cache durante a carga: a resposta atrasada não vira o catálogo', async () => {
+        let liberar: (v: Array<{ name: string }>) => void = () => undefined;
+        const pendente = new Promise<Array<{ name: string }>>(r => { liberar = r; });
+        const getLiveStreams = vi.fn()
+            .mockReturnValueOnce(pendente)
+            .mockResolvedValue([{ name: 'Canal da conta NOVA' }]);
+        vi.doMock('./api', () => ({
+            api: {
+                getLiveStreams, getVODStreams: async () => [], getSeries: async () => [],
+                getLiveCategories: async () => [], getVodCategories: async () => [], getSeriesCategories: async () => [],
+            },
+            aoLimparCacheDeCatalogo: () => undefined,
+        }));
+        const { loadSearchCatalog, clearSearchCatalogCache } = await import('./searchCatalog');
+        const velha = loadSearchCatalog();
+        clearSearchCatalogCache(); // troca de conta
+        liberar([{ name: 'Canal da conta VELHA' }]);
+        await velha;
+        const atual = await loadSearchCatalog();
+        expect(atual.channels.map(c => c.name)).toEqual(['Canal da conta NOVA']);
     });
 });
 

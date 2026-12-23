@@ -20,6 +20,9 @@ let inflight: Promise<SearchCatalogData> | null = null;
 // Relógio que solta o catálogo vencido: sem ele a entrada só saía quando alguém
 // buscava de novo, e numa noite de TV ao vivo as listas ficavam na memória.
 let expiraTimer: ReturnType<typeof setTimeout> | null = null;
+// Sobe a cada clear: carga que estava em andamento e termina depois dele é de
+// outra conta/perfil e não pode gravar o cache.
+let geracao = 0;
 
 export function normalizeText(value: string): string {
     return value
@@ -40,7 +43,8 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
     }
     if (inflight) return inflight;
 
-    inflight = (async () => {
+    const minhaGeracao = geracao;
+    const minha: Promise<SearchCatalogData> = (async () => {
         try {
             const [channels, movies, series, liveCats, vodCats, seriesCats] = await Promise.all([
                 api.getLiveStreams(),
@@ -55,6 +59,7 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
                 movies: kidsFilter.apply(movies, vodCats).items,
                 series: kidsFilter.apply(series, seriesCats).items,
             };
+            if (minhaGeracao !== geracao || kidsFilter.isKidsActive() !== kids) return data;
             const entrada = { at: Date.now(), kids, data };
             cache = entrada;
             if (expiraTimer) clearTimeout(expiraTimer);
@@ -64,10 +69,11 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
             }, CACHE_TTL_MS);
             return data;
         } finally {
-            inflight = null;
+            if (inflight === minha) inflight = null;
         }
     })();
-    return inflight;
+    inflight = minha;
+    return minha;
 }
 
 const SCORE_PALAVRAS = 0.5;
@@ -95,10 +101,11 @@ function temTodasAsPalavras(normalizedName: string, palavras: string[]): boolean
 }
 
 /** Score: começa com o termo = 3 · palavra começa = 2 · contém = 1 ·
- *  todas as palavras soltas = 0,5 · nada = 0 */
-function scoreName(normalizedName: string, query: string): number {
+ *  todas as palavras soltas = 0,5 · nada = 0. `palavras` é a consulta já
+ *  quebrada (igual para todos os itens: quebrar por item custava a cada tecla). */
+function scoreName(normalizedName: string, query: string, palavras: string[]): number {
     if (!normalizedName.includes(query)) {
-        return temTodasAsPalavras(normalizedName, palavrasDaConsulta(query)) ? SCORE_PALAVRAS : 0;
+        return temTodasAsPalavras(normalizedName, palavras) ? SCORE_PALAVRAS : 0;
     }
     if (normalizedName.startsWith(query)) return 3;
     if (normalizedName.includes(' ' + query)) return 2;
@@ -108,27 +115,43 @@ function scoreName(normalizedName: string, query: string): number {
 export function searchIn<T extends { name: string }>(items: T[], query: string, limit: number): T[] {
     const normalizedQuery = normalizeText(query);
     if (normalizedQuery.length < 2) return [];
+    const palavras = palavrasDaConsulta(normalizedQuery);
     const scored: Array<{ item: T; score: number }> = [];
     for (const item of items) {
         // Nome normalizado UMA vez por item (T042), no MESMO cache por objeto
         // da busca de Filmes/Séries (T019): antes cada letra renormalizava as
         // três listas inteiras, e só a consulta muda entre uma tecla e outra.
-        const score = scoreName(searchNameOf(item), normalizedQuery);
+        const score = scoreName(searchNameOf(item), normalizedQuery, palavras);
         if (score > 0) scored.push({ item, score });
-    }
-    // Erro de digitação só quando nada casou: o fuzzy inteiro a cada letra custa
-    // ~8x mais que a regra acima em 40 mil nomes.
-    if (scored.length === 0) {
-        for (const item of items) {
-            if (fuzzyMatches(searchNameOf(item), normalizedQuery)) scored.push({ item, score: SCORE_TYPO });
-        }
     }
     scored.sort((a, b) => b.score - a.score);
     return scored.slice(0, limit).map(entry => entry.item);
 }
 
+/** Palpite para erro de digitação ('vingadres'). Fica FORA do searchIn de
+ *  propósito: a tela busca canais, filmes e séries em listas separadas, e o
+ *  palpite só pode entrar quando NENHUMA das três achou algo — senão ele fica
+ *  acima do resultado certo. Só para consulta de uma palavra: com várias, o
+ *  fuzzy não corrige digitação e desfaria a regra da palavra inteira ('x men').
+ *  Custa uma passada na lista inteira, por isso só roda quando tudo veio vazio. */
+export function searchTypo<T extends { name: string }>(items: T[], query: string, limit: number): T[] {
+    const normalizedQuery = normalizeText(query);
+    if (normalizedQuery.length < 2 || palavrasDaConsulta(normalizedQuery).length !== 1) return [];
+    const found: T[] = [];
+    for (const item of items) {
+        // Sem pontuação: 'vingadores:' colado no ':' ficaria a 2 letras de 'vingadres'.
+        if (fuzzyMatches(searchNameOf(item).replace(/[^a-z0-9]+/g, ' '), normalizedQuery)) {
+            found.push(item);
+            if (found.length >= limit) break;
+        }
+    }
+    return found;
+}
+
 export function clearSearchCatalogCache(): void {
     cache = null;
+    inflight = null;
+    geracao++;
     if (expiraTimer) clearTimeout(expiraTimer);
     expiraTimer = null;
 }
