@@ -73,7 +73,7 @@ function key(kind: CatalogKind): string {
  * daqui.
  *
  * Ele começa com o mesmo prefixo da entrada, então a poda por quota
- * (`pruneCaches`) levam os dois juntos.
+ * (`pruneCaches`) leva os dois juntos.
  */
 function keyAt(kind: CatalogKind): string {
     return `${key(kind)}_at`;

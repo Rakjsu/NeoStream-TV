@@ -147,6 +147,10 @@ function writeOrder(order: number[]): void {
 }
 
 export const favoriteOrder = {
+    get(): number[] {
+        return readOrder();
+    },
+
     /**
      * Aplica a ordem salva; ids desconhecidos (favoritados depois) vão pro
      * fim na ordem original — nunca somem da lista.

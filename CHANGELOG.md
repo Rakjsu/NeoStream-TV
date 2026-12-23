@@ -15,9 +15,13 @@ unchanged: cutting the release is the owner's call.
   letter M no longer takes hundreds of D-pad presses.
 - Movies and Series paint yesterday's catalog instantly on open and refresh it in the background,
   instead of a "loading" screen on every visit. The cache has its own share of the storage quota.
-- Forgotten parental PIN: the IPTV account password now removes it, so Settings are never locked for
-  good. The rescue is tied to the account that owns the PIN.
+- Forgotten parental PIN: the password of the IPTV account saved on the TV now removes it, so Settings
+  are never locked for good.
+- Forgotten profile PIN: "Forgot PIN" removes only that profile's PIN, and only the password of the
+  account that created it works; another account's password does not.
 - The profile PIN is shown as dots and asked twice; kids profiles; emoji avatars.
+- The profile PIN is typed on the on-screen keypad, with the D-pad, not in a text field.
+- An error while playing now has "Try again" on the remote.
 - Reminders can be seen and cancelled from a list, from the Live TV screen.
 - The channel list inside the player jumps a page with CH+/CH- and digits take the focus to that
   channel number. The program guide pages with CH+/CH- too.
@@ -30,7 +34,7 @@ unchanged: cutting the release is the owner's call.
 - A fallback playlist at boot, Back cancels a login in progress, and the setup wizard's TMDB step
   actually saves what you choose.
 - The remote-control guide lists the colored keys of seven screens, and the red key in the player.
-- The "Today's games" list in the program guide is now complete.
+- The "Today's games" panel on Live TV is now complete.
 
 ### Changed
 
@@ -49,11 +53,30 @@ unchanged: cutting the release is the owner's call.
   requests without a deadline are all handled.
 - Dev tooling: `npm audit fix` cleared the 23 known findings, and `README` and the Tizen checklist
   now list the real gates.
+- Back is no longer swallowed on the Movies and Series grids, and both key sources of the remote are
+  read.
 - Dead code removed: unused service functions, two unused settings fields and the three leftover
   Vite template SVGs. `index.html` is in Portuguese (`pt-BR`), titled "NeoStream TV", with its own icon.
 
 ### Fixed
 
+- Leaving and errors: signing out of the account asks for OK twice, so one stray press does not do
+  it; Back closes the app on the error screen instead of looping; the digit 8 on the remote no
+  longer closes the app on that screen; "Try again" in the player no longer restarts the movie from
+  zero and erases the saved position; the error screen of Live TV, Movies and Series is no longer
+  14 px red text.
+- Start-up and login: the language screen ignored the remote and Back did not leave the app; "press
+  again to exit" no longer carries over to the next screen; a broken saved playlist no longer makes a
+  correct login say "invalid URL"; the loading screen could stay over the app forever; the boot
+  spinner now accepts a key and says what it is doing, instead of up to 15 s of silence.
+- Settings: OK did nothing on seven rows of the list.
+- Statistics: hours of play were not counted because the session was only saved on unmount.
+- Live TV: categories at the end of the list were invisible for seconds; the last channel's detail
+  opened by itself and ate the first Back; a broken channel logo no longer repaints the whole grid,
+  and a channel without a logo falls back to the placeholder.
+- Menu: the focus ring of the sidebar stayed on the old page when the page changed from outside.
+- Memory: the program guide has a channel cap and caches really release; Home no longer sorts the
+  whole catalog three times for 40 cards; infinite animations stop while a video plays.
 - Back and the arrow keys: Backspace inside a text field erases a letter instead of acting as Back;
   seven overlays that said "Close" now close with the left arrow; closing the category menu no longer
   leaves the remote dead for 300 ms; Back on Login no longer reloads the whole app; the Login globe
@@ -64,7 +87,7 @@ unchanged: cutting the release is the owner's call.
   starts in the middle of a movie.
 - The live badge and "back to live" button are back in the player's controls; the seek handle and
   the jump keys work with the remote, not only a mouse.
-- Profiles: editing or deleting someone else's profile asks for their PIN, the profile PIN has an
+- Profiles: the X on the Profiles screen showed no focus while OK closed it; editing or deleting someone else's profile asks for their PIN, the profile PIN has an
   attempt limit, Save explains why it did nothing, and the arrows know a row has five profiles.
   The Name field's OK no longer reopens the TV keyboard in a loop.
 - AMOLED and High contrast now cover every screen (language, welcome, login, wizard, profiles), and
@@ -79,7 +102,7 @@ unchanged: cutting the release is the owner's call.
   no network did nothing; Movies and Series skeletons no longer look like Live TV pills.
 - Detail modal: the synopsis stopped at four lines with no way to read the rest; the trailer button
   now has its label.
-- Program guide: a network failure showed "No programming", reminders queue up and say "already
+- Program guide: a row could stay on "Loading" forever; a network failure showed "No programming", reminders queue up and say "already
   started", the agenda shows the day, and Replay is only offered inside the provider's archive window.
 - The A-Z bar no longer covers the sixth column of Movies and Series, even with larger text.
 - Home: Continuing to watch has a cap and a key to remove a card, and focus follows the row when you
