@@ -12,6 +12,7 @@ import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
 import { sectionVisibility } from '../services/sectionVisibility';
+import { homeSnapshot } from '../services/homeSnapshot';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
@@ -58,14 +59,37 @@ interface ContentCounts {
 
 export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const { focusZone, setFocusZone } = useFocusZone();
-    const [loading, setLoading] = useState(true);
-    const [counts, setCounts] = useState<ContentCounts>({ live: 0, vod: 0, series: 0 });
-    const [recentMovies, setRecentMovies] = useState<VODStream[]>([]);
-    const [recentSeries, setRecentSeries] = useState<Series[]>([]);
-    const [recommendations, setRecommendations] = useState<(VODStream | Series)[]>([]);
+    // Seções desligadas nas Configurações: a Home também as esconde (cartão,
+    // atalho, fileiras) e não baixa o catálogo delas
+    const [secoes] = useState(() => sectionVisibility.get());
+    // Retrato da Home da última vez (fileiras já montadas): aparece na hora e
+    // é trocado quando a lista nova chega. Tira o que já foi assistido desde
+    // então; as recomendações ficam como estão para não trocarem sob o foco.
+    const [retrato] = useState(() => {
+        const s = homeSnapshot.read(kidsFilter.isKidsActive(), secoes.tv, secoes.vod);
+        if (!s) return null;
+        const filmesVistos = progressService.getMovieIdsWithProgress();
+        const seriesVistas = progressService.getSeriesIdsWithProgress();
+        const naoVisto = (item: VODStream | Series) => 'stream_id' in item
+            ? !filmesVistos.has(String(item.stream_id))
+            : !seriesVistas.has(String(item.series_id));
+        const itens = s.seedRow ? s.seedRow.itens.filter(naoVisto) : [];
+        return {
+            ...s,
+            recommendations: s.recommendations.filter(naoVisto),
+            seedRow: s.seedRow && itens.length >= 4 ? { nome: s.seedRow.nome, itens } : null,
+            // O selo pode ter sido visto depois do retrato
+            newEpisodesList: s.newEpisodesList.filter(x => newEpisodes.has(String(x.series_id), x.last_modified || '0')),
+        };
+    });
+    const [loading, setLoading] = useState(!retrato);
+    const [counts, setCounts] = useState<ContentCounts>(retrato?.counts ?? { live: 0, vod: 0, series: 0 });
+    const [recentMovies, setRecentMovies] = useState<VODStream[]>(retrato?.recentMovies ?? []);
+    const [recentSeries, setRecentSeries] = useState<Series[]>(retrato?.recentSeries ?? []);
+    const [recommendations, setRecommendations] = useState<(VODStream | Series)[]>(retrato?.recommendations ?? []);
     // "Porque você assistiu X" (item 27): semente EXPLÍCITA e nomeada, ao
     // contrário da fileira de recomendações, que é afinidade anônima
-    const [seedRow, setSeedRow] = useState<{ nome: string; itens: (VODStream | Series)[] } | null>(null);
+    const [seedRow, setSeedRow] = useState<{ nome: string; itens: (VODStream | Series)[] } | null>(retrato?.seedRow ?? null);
     // Foco por ID de seção: as seções condicionais (continue/newepisodes)
     // entram ASSINCRONAMENTE e deslocariam um índice posicional
     const [focusedSectionId, setFocusedSectionId] = useState('stats');
@@ -86,9 +110,6 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // séries" sem uma palavra: o usuário concluía que a lista tinha sido
     // cancelada, não que a rede tinha caído
     const [loadError, setLoadError] = useState('');
-    // Seções desligadas nas Configurações: a Home também as esconde (cartão,
-    // atalho, fileiras) e não baixa o catálogo delas
-    const [secoes] = useState(() => sectionVisibility.get());
     const [playingMovie, setPlayingMovie] = useState<PlayableMovie | null>(null);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
     // T135: OK num card de série do Continuar Assistindo que não achou o que
@@ -97,10 +118,10 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const [avisoSerie, setAvisoSerie] = useState('');
 
     // Top 10 pelos mais assistidos locais (item 33)
-    const [topItems, setTopItems] = useState<Array<VODStream | Series>>([]);
+    const [topItems, setTopItems] = useState<Array<VODStream | Series>>(retrato?.topItems ?? []);
 
     // Novos episódios de séries seguidas + roleta 🎲
-    const [newEpisodesList, setNewEpisodesList] = useState<Series[]>([]);
+    const [newEpisodesList, setNewEpisodesList] = useState<Series[]>(retrato?.newEpisodesList ?? []);
     // Séries cuja ficha já foi aberta nesta visita: o selo some ao voltar
     const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
     const rouletteRef = useRef<{ pool: VODStream[]; affinity: Map<string, number> } | null>(null);
@@ -120,7 +141,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     useEffect(() => {
         async function fetchData() {
             try {
-                setLoading(true);
+                if (!retrato) setLoading(true);
                 // Cada lista cai sozinha (Promise.allSettled não existe no
                 // Chromium 69): uma que trava não leva as outras duas junto.
                 // Seção desligada nas Configurações nem é baixada.
@@ -216,7 +237,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         15,
                     );
                 }
-                setRecommendations(recommended);
+                // Com retrato na tela, as recomendações dele ficam: sortear de
+                // novo trocaria a fileira debaixo do foco
+                if (!retrato || retrato.recommendations.length === 0) setRecommendations(recommended);
 
                 // Fileira com SEMENTE nomeada (item 27). Resolver a semente
                 // contra `movies`/`series` — que já passaram pelo gate kids —
@@ -245,6 +268,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     break;
                 }
                 setSeedRow(fileiraDaSemente);
+                let topFinal: Array<VODStream | Series> = [];
 
                 // Top 10 (item 33): mais assistidos pelo tempo local, casados
                 // com o catálogo por nome normalizado
@@ -285,6 +309,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         if (top.length >= 10) break;
                     }
                     setTopItems(top);
+                    topFinal = top;
                 }
 
                 // Pool da roleta 🎲 (filmes não vistos, ponderados pelo gosto)
@@ -297,11 +322,38 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     seriesId: String(s.series_id),
                     lastModified: s.last_modified || '0',
                 })));
-                setNewEpisodesList(
-                    followedSeries
-                        .filter(s => newEpisodes.has(String(s.series_id), s.last_modified || '0'))
-                        .slice(0, 15)
-                );
+                const novosEpisodios = followedSeries
+                    .filter(s => newEpisodes.has(String(s.series_id), s.last_modified || '0'))
+                    .slice(0, 15);
+                setNewEpisodesList(novosEpisodios);
+
+                // A ficha aberta sobre o item podado do retrato passa ao
+                // completo (com sinopse), como Filmes faz
+                setDetailItem(aberta => {
+                    if (!aberta) return aberta;
+                    const completo = 'stream_id' in aberta
+                        ? movies.find(m => m.stream_id === aberta.stream_id)
+                        : series.find(x => x.series_id === aberta.series_id);
+                    return completo ?? aberta;
+                });
+
+                // Só retrato de lista COMPLETA (nada falhou) e já filtrada
+                // pelo Kids; o Kids fica anotado para o retrato não valer
+                // num perfil que mudou
+                if (falhas.length === 0) {
+                    homeSnapshot.write({
+                        kids: kidsFilter.isKidsActive(),
+                        tv: secoes.tv,
+                        vod: secoes.vod,
+                        counts: { live: streams.length, vod: movies.length, series: series.length },
+                        recentMovies: sortedMovies,
+                        recentSeries: sortedSeries,
+                        recommendations: recommended,
+                        seedRow: fileiraDaSemente,
+                        topItems: topFinal,
+                        newEpisodesList: novosEpisodios,
+                    });
+                }
 
             } catch (error) {
                 console.error('Failed to fetch data:', error);

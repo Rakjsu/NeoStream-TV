@@ -1,0 +1,91 @@
+// Retrato PRONTO da Home (as fileiras já montadas, não o catálogo).
+//
+// A Home esperava baixar canais, filmes e séries inteiros antes de mostrar as
+// fileiras, toda vez que o app abre — e as outras telas já abrem com a lista
+// guardada. Guardar o catálogo para a Home custaria megabytes; guardar o que
+// ela desenha são umas dezenas de KB: contadores e cerca de 90 cards podados.
+//
+// O nome começa com o prefixo do catálogo guardado: o reset, a poda por quota
+// e a limpeza de playlist antiga já o levam junto.
+
+import { readJson, writeJson, removeKey } from './safeStorage';
+import { scopedKey } from './profileScope';
+import { playlistService } from './playlistService';
+import type { VODStream, Series } from '../types';
+
+const BASE_KEY = 'neostream_catalog_cache_home';
+// O mesmo prazo do catálogo guardado
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const VERSAO = 1;
+
+type Item = VODStream | Series;
+
+export interface HomeSnapshot {
+    v: number;
+    at: number;
+    /** O retrato do perfil adulto não pode abrir num perfil que virou Kids: sem as categorias não dá para filtrar de novo */
+    kids: boolean;
+    /** Seções ligadas quando foi gravado (desligar Filmes e Séries invalida) */
+    tv: boolean;
+    vod: boolean;
+    counts: { live: number; vod: number; series: number };
+    recentMovies: VODStream[];
+    recentSeries: Series[];
+    recommendations: Item[];
+    seedRow: { nome: string; itens: Item[] } | null;
+    topItems: Item[];
+    newEpisodesList: Series[];
+}
+
+function key(): string {
+    return scopedKey(`${BASE_KEY}_${playlistService.getActiveId() || 'default'}`);
+}
+
+/** Só o que o card e a navegação usam; sinopse e elenco vêm do fetch real. */
+function podar<T extends Item>(item: T): T {
+    if ('stream_id' in item) {
+        return {
+            num: item.num, name: item.name, stream_id: item.stream_id, stream_icon: item.stream_icon,
+            cover: item.cover, category_id: item.category_id, rating: item.rating,
+            rating_5based: item.rating_5based, added: item.added,
+            container_extension: item.container_extension, release_date: item.release_date,
+        } as unknown as T;
+    }
+    return {
+        num: item.num, name: item.name, series_id: item.series_id, cover: item.cover,
+        category_id: item.category_id, rating: item.rating, rating_5based: item.rating_5based,
+        last_modified: item.last_modified, release_date: item.release_date,
+    } as unknown as T;
+}
+
+export const homeSnapshot = {
+    read(kidsAtivo: boolean, tv: boolean, vod: boolean): HomeSnapshot | null {
+        const s = readJson<HomeSnapshot | null>(key(), null);
+        if (!s || s.v !== VERSAO || !Array.isArray(s.recentMovies)) return null;
+        if (Date.now() - s.at > MAX_AGE_MS) return null;
+        if (s.kids !== kidsAtivo || s.tv !== tv || s.vod !== vod) return null;
+        return s;
+    },
+
+    /** Só chamar com as listas COMPLETAS e já passadas pelo filtro Kids. */
+    write(s: Omit<HomeSnapshot, 'v' | 'at'>): void {
+        const dados: HomeSnapshot = {
+            ...s,
+            v: VERSAO,
+            at: Date.now(),
+            recentMovies: s.recentMovies.map(podar),
+            recentSeries: s.recentSeries.map(podar),
+            recommendations: s.recommendations.map(podar),
+            seedRow: s.seedRow && { nome: s.seedRow.nome, itens: s.seedRow.itens.map(podar) },
+            topItems: s.topItems.map(podar),
+            newEpisodesList: s.newEpisodesList.map(podar),
+        };
+        // Quota cheia: o writeJson poda cache e tenta de novo; sem espaço,
+        // fica sem retrato (a Home abre como antes)
+        if (!writeJson(key(), dados).ok) removeKey(key());
+    },
+
+    clear(): void {
+        removeKey(key());
+    },
+};
