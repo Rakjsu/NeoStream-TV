@@ -5,6 +5,8 @@
 // - detecção de novos episódios de séries seguidas (diff de last_modified)
 // - recomendações por afinidade de categoria (local-first, zero rede)
 
+import { scopedKey } from './profileScope';
+
 export type CatalogSort = 'default' | 'recent' | 'name' | 'rating';
 
 export const SORT_ORDER: CatalogSort[] = ['default', 'recent', 'name', 'rating'];
@@ -18,7 +20,7 @@ export const SORT_LABELS: Record<CatalogSort, string> = {
 
 const SORT_KEY_PREFIX = 'neostream_sort_';
 const HIDE_WATCHED_KEY = 'neostream_hide_watched';
-const NEW_EPISODES_KEY = 'neostream_series_lastmod';
+const NEW_EPISODES_KEY = () => scopedKey('neostream_series_lastmod');
 const NEW_BADGE_DAYS = 7;
 
 function safeWrite(key: string, value: string | null): void {
@@ -103,7 +105,7 @@ export function isRecentlyAdded(item: SortableItem, nowMs: number): boolean {
 
 function readBaseline(): Record<string, string> {
     try {
-        return JSON.parse(localStorage.getItem(NEW_EPISODES_KEY) || '{}');
+        return JSON.parse(localStorage.getItem(NEW_EPISODES_KEY()) || '{}');
     } catch {
         return {};
     }
@@ -120,7 +122,7 @@ export const newEpisodes = {
                 changed = true;
             }
         }
-        if (changed) safeWrite(NEW_EPISODES_KEY, JSON.stringify(baseline));
+        if (changed) safeWrite(NEW_EPISODES_KEY(), JSON.stringify(baseline));
     },
 
     has(seriesId: string, lastModified: string): boolean {
@@ -135,7 +137,7 @@ export const newEpisodes = {
         const baseline = readBaseline();
         if (baseline[seriesId] !== lastModified) {
             baseline[seriesId] = lastModified;
-            safeWrite(NEW_EPISODES_KEY, JSON.stringify(baseline));
+            safeWrite(NEW_EPISODES_KEY(), JSON.stringify(baseline));
         }
     },
 };

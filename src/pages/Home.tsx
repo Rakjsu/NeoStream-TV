@@ -101,6 +101,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
 
     // Novos episódios de séries seguidas + roleta 🎲
     const [newEpisodesList, setNewEpisodesList] = useState<Series[]>([]);
+    // Séries cuja ficha já foi aberta nesta visita: o selo some ao voltar
+    const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
     const rouletteRef = useRef<{ pool: VODStream[]; affinity: Map<string, number> } | null>(null);
     // Card da fileira "Continuar Assistindo" que foi pro player (T132): na
     // volta a fileira se REORDENA (o recém-assistido vai pra frente) e o foco
@@ -422,7 +424,16 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     };
 
     /** Abre a ficha do título (mesmo caminho de Filmes, Séries e Favoritos). */
-    const openDetail = (item: VODStream | Series) => setDetailItem(item);
+    const openDetail = (item: VODStream | Series) => {
+        // Abrir a ficha de uma série, por QUALQUER fileira, é ver o episódio
+        // novo: marca como visto (o selo some, no perfil de quem abriu) e
+        // esconde o selo do card já, sem tirá-lo da fileira (o foco fica)
+        if ('series_id' in item) {
+            newEpisodes.markSeen(String(item.series_id), item.last_modified || '0');
+            setEpisodiosVistos(prev => new Set(prev).add(String(item.series_id)));
+        }
+        setDetailItem(item);
+    };
 
     /**
      * Monta a fila de episódios a partir da ficha e começa a tocar. Sem fila,
@@ -501,11 +512,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             if (item) openDetail(item);
         } else if (section?.id === 'newepisodes') {
             const s = newEpisodesList[focusedItem];
-            if (s) {
-                // Marca como visto (o selo some) e abre a ficha da série
-                newEpisodes.markSeen(String(s.series_id), s.last_modified || '0');
-                openDetail(s);
-            }
+            if (s) openDetail(s);
         } else if (section?.id === 'quick') {
             const atalho = quickItems[focusedItem];
             if (atalho?.id === 'roulette') surpriseMe();
@@ -743,14 +750,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 <button
                                     key={s.series_id}
                                     className={`content-card ${focusedSection === sectionIndex('newepisodes') && focusedItem === index ? 'tv-focused' : ''}`}
-                                    onClick={() => {
-                                        newEpisodes.markSeen(String(s.series_id), s.last_modified || '0');
-                                        openDetail(s);
-                                    }}
+                                    onClick={() => openDetail(s)}
                                 >
                                     <div className="card-image card-image-poster">
                                         <CardCapa src={s.cover} alt={s.name} icon="📺" />
-                                        <div className="new-episodes-badge">NOVOS EPS</div>
+                                        {!episodiosVistos.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
                                     </div>
                                     <div className="card-title">{s.name}</div>
                                 </button>
