@@ -212,11 +212,7 @@ describe('tema padrão (controle: o teste enxerga os orbs e o gradiente)', () =>
         },
     );
 
-    // O idioma fica de fora deste controle: o LanguageSelection.css pinta o
-    // fundo com variáveis que não existem (--color-background,
-    // --color-primary-rgb...). O jsdom devolve o `var(...)` cru; o navegador
-    // descarta a declaração e mostra o body. É outro defeito, não este.
-    it.each(TELAS.filter(t => t.nome !== 'escolha de idioma').map(t => [t.nome, t] as const))(
+    it.each(TELAS.map(t => [t.nome, t] as const))(
         '%s tem o fundo com gradiente próprio',
         (_nome, tela) => {
             const raiz = montarTela(tela);

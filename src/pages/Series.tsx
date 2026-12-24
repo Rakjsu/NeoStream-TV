@@ -34,6 +34,8 @@ function letraDe(item: SeriesType): string {
 
 export function Series() {
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [series, setSeries] = useState<SeriesType[]>([]);
@@ -694,14 +696,14 @@ export function Series() {
             {/* Toolbar: ordenar + esconder assistidos */}
             <div className="catalog-toolbar">
                 <button
-                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
                     onClick={cycleSort}
                     title="Ordenar"
                 >
                     ↕ {SORT_LABELS[sortMode]}
                 </button>
                 <button
-                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
                     onClick={toggleHideWatched}
                     title="Esconder assistidos"
                 >
@@ -709,7 +711,7 @@ export function Series() {
                     🙈 Vistos{hideWatchedOn ? ': ocultos' : ''}
                 </button>
                 <button
-                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
                     onClick={cycleFilters}
                     title="Filtrar por década"
                 >
@@ -717,7 +719,7 @@ export function Series() {
                 </button>
                 {generosDoCatalogo.length > 0 && (
                     <button
-                        className={`toolbar-btn ${genero ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
+                        className={`toolbar-btn ${genero ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
                         onClick={cycleGenero}
                         title="Filtrar por gênero"
                     >
@@ -725,7 +727,7 @@ export function Series() {
                     </button>
                 )}
                 <button
-                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
                     onClick={cycleNota}
                     title="Nota mínima"
                 >
@@ -809,7 +811,7 @@ export function Series() {
                             return (
                             <div
                                 key={item.series_id}
-                                className={`series-card ${focusArea === 'series' && safeSeriesIndex === index ? 'tv-focused' : ''} ${selectedSeries?.series_id === item.series_id ? 'selected' : ''}`}
+                                className={`series-card ${noConteudo && focusArea === 'series' && safeSeriesIndex === index ? 'tv-focused' : ''} ${selectedSeries?.series_id === item.series_id ? 'selected' : ''}`}
                                 onClick={() => openSeriesModal(item)}
                                 style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
                             >
@@ -849,7 +851,7 @@ export function Series() {
                     {letrasDaBarra.map((letter, position) => (
                         <button
                             key={letter}
-                            className={`alphabet-letter ${letterFilter === letter ? 'active' : ''} ${focusArea === 'alphabet' && alphabetIndexFocus === position ? 'tv-focused' : ''}`}
+                            className={`alphabet-letter ${letterFilter === letter ? 'active' : ''} ${noConteudo && focusArea === 'alphabet' && alphabetIndexFocus === position ? 'tv-focused' : ''}`}
                             onClick={() => jumpToLetter(letter)}
                         >
                             {letter}

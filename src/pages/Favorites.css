@@ -453,7 +453,7 @@
     padding: 16px;
     /* Sólido: com o degradê até transparente o nome do card aparecia por trás da legenda */
     background: #0f0f1a;
-    color: rgba(156, 163, 175, 0.8);
+    color: var(--text-secondary);
     font-size: 18px;
     z-index: 20;
 }

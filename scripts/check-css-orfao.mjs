@@ -43,6 +43,13 @@ function arquivos(dir, ext) {
 
 const ehTeste = c => /\.test\.(ts|tsx)$/.test(c) || c.includes(`${join(srcDir, 'testing')}`);
 
+/** Os literais entre aspas/crases do código (junto, com espaço), sem comentários. */
+export function soTextos(codigo) {
+    const sem = codigo.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
+    const achados = sem.match(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g) ?? [];
+    return achados.join('\n');
+}
+
 /** Classes que o seletor declara (sem comentário, sem @keyframes, sem número). */
 function classesDe(css) {
     const limpo = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -69,7 +76,10 @@ export function conferir(src) {
     const css = arquivos(src, ['.css']);
     const codigo = arquivos(src, ['.ts', '.tsx']).filter(c => !ehTeste(c));
     const index = join(src, '..', 'index.html');
-    const textos = codigo.map(c => ({ c, t: readFileSync(c, 'utf8') }));
+    // Só o que está entre aspas ou crases, sem comentário: a palavra solta
+    // (`const watched = ...`) não é classe. Uma `.watched` morta passava porque
+    // outra parte do código tinha uma variável com esse nome.
+    const textos = codigo.map(c => ({ c, t: soTextos(readFileSync(c, 'utf8')) }));
     if (existsSync(index)) textos.push({ c: index, t: readFileSync(index, 'utf8') });
 
     const usa = (t, nome) => new RegExp(`(?<![\\w-])${nome.replace(/[-]/g, '\\-')}(?![\\w-])`).test(t);
@@ -84,7 +94,7 @@ export function conferir(src) {
             if (PREFIXOS_DINAMICOS.some(p => nome.startsWith(p))) continue;
             const usos = textos.filter(x => usa(x.t, nome));
             if (usos.length === 0) {
-                erros.push(`${curto}:${linha}  .${nome} não é citada em nenhum TS/TSX\n      → apague a regra (e a do flex-gap-fallback.css, se houver)`);
+                erros.push(`${curto}:${linha}  .${nome} não aparece em nenhum texto entre aspas ou crases de TS/TSX\n      → apague a regra (e a do flex-gap-fallback.css, se houver)`);
                 continue;
             }
             if (dona && existsSync(dona) && !usos.some(x => x.c === dona)) {

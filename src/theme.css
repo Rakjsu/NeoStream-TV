@@ -136,8 +136,20 @@ html[data-contrast="alto"] .seek-focused .progress-handle {
 html[data-contrast="alto"] .sysov-btn.tv-focused,
 html[data-contrast="alto"] .pin-key.tv-focused,
 html[data-contrast="alto"] .wizard-option.tv-focused,
-html[data-contrast="alto"] .error-screen-retry.tv-focused {
+html[data-contrast="alto"] .error-screen-retry.tv-focused,
+html[data-contrast="alto"] .pin-forgot.tv-focused,
+html[data-contrast="alto"] .welcome-card-primary.focused,
+html[data-contrast="alto"] .login-btn-primary.focused,
+html[data-contrast="alto"] .settings-button.primary.focused,
+html[data-contrast="alto"] .pm-btn-save.focused,
+html[data-contrast="alto"] .play-btn.focused {
+    /* `background` inteiro: o degradê da página também sai */
     background: #000;
+    color: #fff;
+}
+
+/* A descrição do cartão principal das Boas-vindas era branco a 80% sobre o degradê */
+html[data-contrast="alto"] .welcome-card-primary .welcome-card-desc {
     color: #fff;
 }
 

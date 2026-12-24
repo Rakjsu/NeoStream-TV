@@ -57,6 +57,16 @@ describe('classe de CSS órfã (T081)', () => {
         expect(erros[0]).toContain('.morta');
     });
 
+    it('a palavra solta no código (variável, comentário) não salva a classe morta', () => {
+        const src = pastaFalsa(
+            { 'a.css': '.watched { opacity: 0.6; }\n.viva { color: red; }\n' },
+            { 'a.tsx': "const watched = 1; // .watched antigo\nexport const A = () => <div className={watched ? 'viva' : ''} />;\n" },
+        );
+        const erros: string[] = conferir(src);
+        expect(erros).toHaveLength(1);
+        expect(erros[0]).toContain('.watched');
+    });
+
     it('acusa a classe da folha de uma tela que só outra tela usa (o botão Assistir roxo)', () => {
         const src = pastaFalsa(
             {
@@ -115,7 +125,6 @@ describe('foco na cor de destaque (73)', () => {
         'components/ProfileManager/ProfileManager.css|.pm-btn.pm-btn-danger.tv-focused',
         'components/ProfileManager/ProfileManager.css|.pm-btn-edit.focused',
         'components/Sidebar/Sidebar.css|.logout-btn.tv-focused',
-        'components/ContentDetailModal.css|.favorite-btn.focused', // coração vermelho
         'pages/Settings.css|.settings-accent.focused', // bolinha da própria cor
         'theme.css', // o amarelo do alto contraste é de propósito
     ]);
@@ -167,6 +176,27 @@ describe('foco na cor de destaque (73)', () => {
             expect(r.some(x => x.decl.includes('var(--ns-focus-ring-vao)')), `${arq} ${sel}`).toBe(true);
         }
     });
+
+    it('toda regra de foco com fundo na cor de destaque leva o vão escuro (não só a lista fixa)', () => {
+        const sem: string[] = [];
+        for (const arq of folhas(SRC)) {
+            for (const r of regras(readFileSync(arq, 'utf8'))) {
+                if (!/\.(tv-)?focused\b/.test(r.seletor)) continue;
+                if (!/(?<![\w-])background(-color)?:\s*var\(--ns-accent\)\s*(;|$)/m.test(r.decl)) continue;
+                if (!r.decl.includes('var(--ns-focus-ring-vao)')) sem.push(`${rel(arq)}:${r.linha} ${r.seletor.replace(/\s+/g, ' ')}`);
+            }
+        }
+        expect(sem).toEqual([]);
+    });
+
+    it('o alto contraste pinta de preto todo botão focado que tem fundo na cor de destaque ou degradê', () => {
+        const theme = readFileSync(join(SRC, 'theme.css'), 'utf8');
+        const bloco = /([^{}]*)\{\s*\/\*[^*]*\*\/\s*background:\s*#000;\s*color:\s*#fff;/.exec(theme)?.[1] ?? '';
+        for (const sel of ['.pin-forgot.tv-focused', '.welcome-card-primary.focused', '.login-btn-primary.focused',
+            '.settings-button.primary.focused', '.pm-btn-save.focused', '.play-btn.focused', '.sysov-btn.tv-focused']) {
+            expect(bloco, sel).toContain(`html[data-contrast="alto"] ${sel}`);
+        }
+    });
 });
 
 describe('alto contraste alcança o texto cinza (76)', () => {
@@ -174,6 +204,9 @@ describe('alto contraste alcança o texto cinza (76)', () => {
     const AINDA_FIXOS: Record<string, number> = {
         'components/VideoPlayer/VideoPlayer.css': 12,
     };
+
+    /** Cinzas azulados fixos que ainda restam (por folha); só encolhe. */
+    const CINZAS_QUE_RESTAM: Record<string, number> = {};
 
     it('nenhuma folha crava color: rgba(255,255,255,<0.7) além da lista (e a lista só encolhe)', () => {
         const achados: Record<string, number> = {};
@@ -186,11 +219,41 @@ describe('alto contraste alcança o texto cinza (76)', () => {
         expect(achados).toEqual(AINDA_FIXOS);
     });
 
-    it('::placeholder usa a variável de texto', () => {
+    /** Cinza azulado de texto (canais próximos, nem escuro nem claro): o alto
+     *  contraste não o alcança se ele for cravado na folha. */
+    function cinzasFixos(css: string): number {
+        let n = 0;
+        for (const m of css.matchAll(/(?<![\w-])color:\s*(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}|rgba?\([^)]*\))/g)) {
+            const v = m[1];
+            let c: number[];
+            if (v.startsWith('#')) {
+                const h = v.length === 4 ? v.slice(1).replace(/./g, x => x + x) : v.slice(1);
+                c = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+            } else {
+                c = v.slice(v.indexOf('(') + 1, -1).split(',').slice(0, 3).map(x => parseFloat(x));
+            }
+            const [mx, mn] = [Math.max(...c), Math.min(...c)];
+            if (c.every(x => x === 255)) continue; // branco: o teste de cima mede
+            if (mx - mn <= 60 && mx <= 215 && (c[0] + c[1] + c[2]) / 3 >= 100) n++;
+        }
+        return n;
+    }
+
+    it('nenhuma folha crava cinza azulado de texto (hex ou rgba) além da lista', () => {
+        const achados: Record<string, number> = {};
+        for (const arq of folhas(SRC)) {
+            const n = cinzasFixos(semComentario(readFileSync(arq, 'utf8')));
+            if (n > 0) achados[rel(arq)] = n;
+        }
+        expect(achados).toEqual(CINZAS_QUE_RESTAM);
+    });
+
+    it('::placeholder usa a variável de texto, nunca cor fixa', () => {
         for (const arq of folhas(SRC)) {
             const css = semComentario(readFileSync(arq, 'utf8'));
             for (const m of css.matchAll(/::placeholder\s*\{([^}]*)\}/g)) {
-                if (/rgba\(\s*255/.test(m[1])) throw new Error(`${rel(arq)}: placeholder com branco fixo`);
+                const cor = /(?<![\w-])color:\s*([^;]+)/.exec(m[1])?.[1].trim();
+                if (cor && !cor.startsWith('var(')) throw new Error(`${rel(arq)}: placeholder com cor fixa (${cor})`);
             }
         }
     });
@@ -210,5 +273,26 @@ describe('logo de canal em Favoritos aparece inteiro', () => {
         expect(r, 'falta a regra do logo').toBeDefined();
         expect(r!.decl).toMatch(/object-fit:\s*contain/);
         expect(r!.decl).toMatch(/padding:\s*\d+px/);
+    });
+});
+
+describe('variável de CSS que ninguém define (T083)', () => {
+    it('todo var(--x) sem reserva aponta para algo declarado em CSS ou em TS/TSX', () => {
+        const definidas = new Set<string>();
+        const ts = (dir: string): string[] => readdirSync(dir).flatMap(n => {
+            const c = join(dir, n);
+            if (statSync(c).isDirectory()) return ts(c);
+            return /\.(ts|tsx)$/.test(n) && !/\.test\./.test(n) ? [c] : [];
+        });
+        for (const arq of folhas(SRC)) for (const m of semComentario(readFileSync(arq, 'utf8')).matchAll(/(--[\w-]+)\s*:/g)) definidas.add(m[1]);
+        for (const arq of ts(SRC)) for (const m of readFileSync(arq, 'utf8').matchAll(/['"`](--[\w-]+)/g)) definidas.add(m[1]);
+        const soltas: string[] = [];
+        for (const arq of folhas(SRC)) {
+            for (const m of semComentario(readFileSync(arq, 'utf8')).matchAll(/var\(\s*(--[\w-]+)\s*\)/g)) {
+                if (!definidas.has(m[1])) soltas.push(`${rel(arq)}: ${m[1]}`);
+            }
+        }
+        // o orb que usava --color-primary/--color-secondary nunca foi desenhado
+        expect([...new Set(soltas)]).toEqual([]);
     });
 });

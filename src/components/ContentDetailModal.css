@@ -605,10 +605,6 @@
     border-color: rgba(var(--ns-accent-rgb), 0.4);
 }
 
-.episode-item.watched {
-    opacity: 0.6;
-}
-
 .episode-number {
     /* Caixa de tamanho fixo nunca deve encolher, aconteça o que acontecer
        com o resto da linha */
@@ -626,10 +622,6 @@
 
 .episode-number.default {
     background: rgba(var(--ns-accent-rgb), 0.3);
-}
-
-.episode-number.watched {
-    background: linear-gradient(135deg, #10b981, #059669);
 }
 
 .episode-title {
@@ -817,43 +809,43 @@
     background: rgba(var(--ns-accent-rgb), 0.6);
     border-color: var(--ns-accent);
     transform: scale(1.15);
-    box-shadow: 0 0 25px rgba(var(--ns-accent-rgb), 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .action-btn.focused {
     transform: translateY(-3px) scale(1.05);
-    box-shadow: 0 0 30px rgba(var(--ns-accent-rgb), 0.7);
-    outline: 3px solid rgba(var(--ns-accent-rgb), 0.8);
-    outline-offset: 3px;
+    box-shadow: var(--ns-focus-ring);
 }
 
 .play-btn.focused {
     animation: none;
-    box-shadow: 0 0 40px rgba(var(--ns-accent-rgb), 0.8), 0 8px 30px rgba(236, 72, 153, 0.5);
+    /* O fundo já é da cor de destaque: o vão escuro separa o anel dele */
+    box-shadow: var(--ns-focus-ring-vao), 0 8px 30px rgba(236, 72, 153, 0.5);
 }
 
 .secondary-btn.focused {
     border-color: var(--ns-accent);
     background: rgba(var(--ns-accent-rgb), 0.3);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .favorite-btn.focused {
     transform: scale(1.2);
-    box-shadow: 0 0 25px rgba(239, 68, 68, 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .season-tab.focused {
     border-color: var(--ns-accent) !important;
     background: linear-gradient(135deg, rgba(var(--ns-accent-rgb), 0.5), rgba(236, 72, 153, 0.3)) !important;
     transform: scale(1.1);
-    box-shadow: 0 0 20px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .episode-item.focused {
     background: linear-gradient(135deg, rgba(var(--ns-accent-rgb), 0.35), rgba(236, 72, 153, 0.25));
     border-color: var(--ns-accent);
     transform: scale(1.02);
-    box-shadow: 0 0 15px rgba(var(--ns-accent-rgb), 0.4);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* Versões do mesmo título (item 21) + classificação (item 35) */
@@ -915,7 +907,10 @@
 .saga-row {
     display: flex;
     overflow-x: auto;
-    padding-bottom: 6px;
+    /* Respiro para o anel de foco do 1º card (o overflow corta o que passa):
+       a margem negativa devolve o espaço */
+    padding: 6px 6px 12px;
+    margin: -6px;
 }
 
 .saga-row::-webkit-scrollbar {

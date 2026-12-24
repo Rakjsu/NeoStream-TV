@@ -101,7 +101,10 @@
     position: relative;
     display: flex;
     gap: 12px;
-    margin-bottom: 28px;
+    /* Respiro para o anel de foco (4px + 2px de afastamento): o overflow
+       abaixo corta o que passa da aba. A margem negativa devolve o espaço. */
+    padding: 12px;
+    margin: -12px -12px 16px;
     /* A fileira cresce com as listas nomeadas e passa da largura da tela.
        Sem rolar, a aba focada saia de vista — e o scrollIntoView do TSX
        so funciona se houver por onde rolar. */
@@ -545,7 +548,7 @@
 .mylist-overlay-dica {
     margin: 0 0 18px;
     font-size: 16px;
-    color: #8b93b5;
+    color: var(--text-secondary);
 }
 
 .mylist-sugestoes {
