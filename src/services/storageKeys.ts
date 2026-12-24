@@ -16,6 +16,8 @@ export const KEYS_CONTA = [
     'neostream_parental_lock',
     // Categorias que o adulto liberou/bloqueou no Kids, por perfil e por lista
     'neostream_kids_categorias',
+    // Quais chaves antigas dessa tabela já tiveram os bloqueios somados à chave do provedor
+    'neostream_kids_semeadas',
     // Tentativas erradas do PIN de cada perfil (T048): estado do aparelho
     'neostream_profile_pin_lock',
     'neostream_account_info',

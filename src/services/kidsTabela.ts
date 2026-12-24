@@ -86,33 +86,57 @@ function somarEscolhas(partes: readonly EscolhasKids[], soBloqueios = false): Es
     return { liberadas: Array.from(liberadas), bloqueadas: Array.from(bloqueadas) };
 }
 
+/** Chaves antigas (`lista-<hash>`) cujos bloqueios já entraram na chave do provedor. */
+const SEMEADAS_KEY = 'neostream_kids_semeadas';
+
+function lerSemeadas(): string[] {
+    try {
+        const lista: unknown = JSON.parse(localStorage.getItem(SEMEADAS_KEY) || '[]');
+        return Array.isArray(lista) ? lista.filter((m): m is string => typeof m === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
 /**
  * Copia a escolha antiga para a chave nova, de todos os perfis que ainda não
- * têm a nova. Com várias reservas (contas diferentes no mesmo servidor) os
- * bloqueios de todas valem; a LIBERAÇÃO vem só da conta em uso (`reservaAtiva`)
- * e, sem ela, só do que todas liberaram: a conta que nunca liberou nada não
- * passa a ver a categoria que só a outra tinha liberado. Devolve true se gravou
- * (ou se nada havia a fazer).
+ * têm a nova. A escolha é por SERVIDOR: com várias contas no mesmo servidor
+ * (várias reservas) os bloqueios de todas valem e a liberação é só o que TODAS
+ * liberaram, qualquer que seja a conta em uso no momento. Assim a conta que nunca
+ * liberou nada não passa a ver a categoria que só a outra tinha liberado, e o
+ * resultado não depende de qual conta estava ativa no primeiro boot.
+ * Conta que entra na lista depois (a chave do provedor já existe) tem os bloqueios
+ * somados UMA vez: as chaves já somadas ficam anotadas, para um bloqueio que o
+ * adulto desfez depois não ressuscitar. Devolve true se gravou (ou se nada havia a fazer).
  */
-export function semearEscolhas(listaId: string, reservas: readonly string[], reservaAtiva?: string): boolean {
+export function semearEscolhas(listaId: string, reservas: readonly string[]): boolean {
     const tabela = lerTabelaKids();
+    const jaSomadas = new Set(lerSemeadas());
+    const novas = reservas.filter(r => !jaSomadas.has(r));
     let mudou = false;
     for (const porLista of Object.values(tabela)) {
-        if (porLista[listaId]) continue;
+        const existente = porLista[listaId];
+        if (existente) {
+            const bloqueios = novas.flatMap(r => porLista[r]?.bloqueadas ?? []).filter(c => !existente.bloqueadas.includes(c));
+            if (bloqueios.length === 0) continue;
+            const bloqueadas = Array.from(new Set([...existente.bloqueadas, ...bloqueios]));
+            porLista[listaId] = { liberadas: existente.liberadas.filter(c => !bloqueadas.includes(c)), bloqueadas };
+            mudou = true;
+            continue;
+        }
         const antigas = reservas.map(r => porLista[r]).filter((e): e is EscolhasKids => !!e);
         if (antigas.length === 0) continue;
         const soma = somarEscolhas(antigas);
         if (reservas.length > 1) {
             const vazia: EscolhasKids = { liberadas: [], bloqueadas: [] };
-            const liberacao = reservaAtiva && reservas.includes(reservaAtiva)
-                ? (porLista[reservaAtiva] ?? vazia).liberadas
-                : soma.liberadas.filter(c => reservas.every(r => (porLista[r] ?? vazia).liberadas.includes(c)));
-            soma.liberadas = liberacao.filter(c => !soma.bloqueadas.includes(c));
+            soma.liberadas = soma.liberadas.filter(c => reservas.every(r => (porLista[r] ?? vazia).liberadas.includes(c)));
         }
         porLista[listaId] = soma;
         mudou = true;
     }
-    return mudou ? gravarTabelaKids(tabela) : true;
+    if (mudou && !gravarTabelaKids(tabela)) return false;
+    if (novas.length > 0) writeRaw(SEMEADAS_KEY, JSON.stringify([...jaSomadas, ...novas]));
+    return true;
 }
 
 /**

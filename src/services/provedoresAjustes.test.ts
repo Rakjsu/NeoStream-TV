@@ -80,7 +80,9 @@ describe('o Kids semeado é o da playlist, não o da credencial', () => {
         tvAntiga([{ id: 'a', ...A }, { id: 'a2', ...u2 }], 'a');
         garantirDonoDosDados();
         expect(escolhasAtivas().bloqueadas).toEqual(['kids barulhento']);
-        expect(escolhasAtivas().liberadas).toEqual(['filmes']);
+        // A escolha é por servidor: a liberação que só uma das contas tinha não vale para a outra
+        // (antes ela valia para a conta do primeiro boot e aparecia na outra ao trocar de conta)
+        expect(escolhasAtivas().liberadas).toEqual([]);
     });
 });
 

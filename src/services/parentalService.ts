@@ -161,13 +161,15 @@ export const parentalService = {
      * Guarda a escolha de UMA categoria ('padrao' apaga a escolha e volta à
      * regra de fábrica). FALSE quando não coube: a tela mantém o estado.
      */
-    setKidsEscolha(perfilId: string, listaId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao', reserva?: string): boolean {
+    setKidsEscolha(perfilId: string, listaId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao', reserva?: string, bloqueiosDaOrigem: readonly string[] = []): boolean {
         if (!chave) return false;
         const tabela = lerTabelaKids();
         // Sem entrada nova, parte do que já estava valendo pela chave antiga
         const atual = escolhasDaLista(tabela, perfilId, listaId, reserva);
-        const liberadas = atual.liberadas.filter(c => c !== chave);
-        const bloqueadas = atual.bloqueadas.filter(c => c !== chave);
+        // Os bloqueios que a tela já mostrava vindos da origem passam a ser da escolha própria
+        const bloqueios = Array.from(new Set([...atual.bloqueadas, ...bloqueiosDaOrigem]));
+        const liberadas = atual.liberadas.filter(c => c !== chave && !bloqueios.includes(c));
+        const bloqueadas = bloqueios.filter(c => c !== chave);
         if (estado === 'liberar') liberadas.push(chave);
         if (estado === 'bloquear') bloqueadas.push(chave);
         tabela[perfilId] = { ...tabela[perfilId], [listaId]: { liberadas, bloqueadas } };

@@ -7,8 +7,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../services/api';
 import { profileService } from '../services/profileService';
 import { parentalService } from '../services/parentalService';
+import { bloqueiosKidsDaReserva } from '../services/profileScope';
 import {
-    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId, listaAtivaIdAntigo,
+    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId, listaAtivaIdAntigo, escolhasDoKids,
     type EstadoDaCategoria,
 } from '../services/kidsFilter';
 import { useTVNavigation, teclaAtualRepete } from '../hooks/useTVNavigation';
@@ -95,7 +96,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
 
     const escolhas = useMemo(() => {
         void versao;
-        const g = perfil ? parentalService.getKidsEscolhas(perfil.id, listaId, reserva) : { liberadas: [], bloqueadas: [] };
+        const g = perfil ? escolhasDoKids(perfil.id) : { liberadas: [], bloqueadas: [] };
         return { liberadas: new Set(g.liberadas), bloqueadas: new Set(g.bloqueadas) };
     }, [perfil, listaId, reserva, versao]);
 
@@ -135,7 +136,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
             const liberar = !estaLiberada(estado);
             // Voltar ao que a regra de fábrica já faz apaga a escolha
             const alvo = liberar === liberadaPorPadrao(linha.nome) ? 'padrao' : liberar ? 'liberar' : 'bloquear';
-            if (parentalService.setKidsEscolha(perfil.id, listaId, linha.chave, alvo, reserva)) {
+            if (parentalService.setKidsEscolha(perfil.id, listaId, linha.chave, alvo, reserva, bloqueiosKidsDaReserva(perfil.id))) {
                 setAviso('');
                 setVersao(v => v + 1);
             } else {
