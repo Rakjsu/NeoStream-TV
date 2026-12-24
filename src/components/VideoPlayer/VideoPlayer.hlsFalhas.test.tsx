@@ -389,6 +389,18 @@ describe('ajustes da revisão — engasgo recuperado, replay já assistido, avis
         expect(telaDeErro()).toBeNull();
     });
 
+    it('assistindo o replay e a rede cai: o selo "Pausado" não aparece (a pessoa não pausou) e o OK pausa de verdade', () => {
+        const video = assistindoReplay(vi.fn());
+        rede(); rede();
+        passar(2000); // a recarga: o load() pausa o <video> e o 'emptied' derruba o playing
+        act(() => { video.dispatchEvent(new Event('emptied')); });
+        expect(overlay()).toContain('Reconectando');
+        expect(document.querySelector('.paused-live-badge'), 'selo de pausa sem a pessoa ter pausado').toBeNull();
+
+        fireEvent.click(video); // a pausa de verdade
+        expect(document.querySelector('.paused-live-badge')?.textContent ?? '').toContain('Pausado');
+    });
+
     it('replay já assistido com a rede caída 5 vezes: fica no replay, na tela de erro com OK, sem failover', () => {
         const falhou = vi.fn();
         assistindoReplay(falhou);

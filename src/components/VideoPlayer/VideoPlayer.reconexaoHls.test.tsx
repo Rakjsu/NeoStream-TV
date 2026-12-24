@@ -244,6 +244,40 @@ describe('canal HLS — o que o hls.js não conta sozinho', () => {
         expect(pausado, 'a pausa da pessoa foi engolida e o canal voltou tocando').toBe(true);
     });
 
+    it('durante o "Reconectando" o rótulo do botão (Guia de Voz) segue o ícone: Pausar enquanto a pessoa quer tocar', () => {
+        const { video } = montar();
+        comecarATocar(video);
+        const rotulo = () => [...document.querySelectorAll('.control-btn')]
+            .map(b => b.getAttribute('aria-label')).find(l => l === 'Pausar' || l === 'Reproduzir');
+        rede(); rede();
+        passar(2000);
+        act(() => { video.dispatchEvent(new Event('emptied')); });
+        expect(overlay()).toContain('Reconectando');
+        expect(rotulo(), 'a voz diria Reproduzir com o ícone de pausa e o OK pausaria').toBe('Pausar');
+
+        fireEvent.click(video); // pausa de verdade
+        expect(rotulo()).toBe('Reproduzir');
+    });
+
+    it('queda de 40 s em que cada recarga leva UM fatal só (hls.js real): volta sozinha, sem trocar de variante', () => {
+        const { video, falhou } = montar();
+        comecarATocar(video);
+        rede(); // 1º fatal: religa
+        let ultima = ultimo();
+        for (let t = 0; t < 40; t++) {
+            passar(1000);
+            // cada recarga leva um único fatal (o startLoad do hls.js não repete o manifesto)
+            if (ultimo() !== ultima) { ultima = ultimo(); rede(); }
+        }
+        expect(falhou, 'desistiu antes do que a main desistia').not.toHaveBeenCalled();
+        expect(telaDeErro()).toBeNull();
+        // a rede volta: o trecho chega e a imagem anda
+        carregou(video);
+        act(() => ultimo().emit('fragLoaded'));
+        assistir(video, 20);
+        expect(telaDeErro()).toBeNull();
+    });
+
     it('a tecla Pause dedicada também vale durante a recarga', () => {
         const { video } = montar();
         comecarATocar(video);

@@ -338,7 +338,7 @@ function medir(e: Estado, s: Instante): void {
 
 /** Fora do tick: só mede com 1 s de intervalo, para o passo ser maior que o ruído do relógio. */
 function medirNoEvento(e: Estado, s: Instante): void {
-    if (e.vigia && s.t - e.vigia.t >= 1000) medir(e, s);
+    if (e.vigia && Math.abs(s.t - e.vigia.t) >= 1000) medir(e, s);
 }
 
 /** Única porta de entrada de falha. Só é chamada com fase 'carregando' ou 'aberta'. */
@@ -360,7 +360,7 @@ function falhar(c: Ctx, causa: Causa, origem: 'timer' | 'pipeline', hls = false)
         if (saudavel(e, s)) zerarCiclo(e);
     }
     const imagemParada = !!e.vigia && e.vigia.paradoMs >= STALL_MS;
-    if (causa === 'network' && hls && e.fase === 'aberta' && !e.religou && !imagemParada) {
+    if (causa === 'network' && hls && !e.religou && !imagemParada) {
         e.religou = true;
         armar(c, 'religar', RELIGAR_MS);
         c.fx.push({ tipo: 'religar' });
@@ -520,7 +520,10 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
         }
 
         case 'byte': {
-            if (fase === 'carregando') e.byteT = s.t;
+            if (fase === 'carregando') {
+                e.byteT = s.t;
+                if (ev.trecho && e.religou) { e.religou = false; armar(c, 'silencio', SILENCIO_MS); }
+            }
             else if (fase === 'aberta') {
                 e.byteT = s.t;
                 if (ev.trecho && e.religou) {
@@ -565,7 +568,8 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
         }
 
         case 'timer': {
-            if (fase === 'carregando') {
+            if (e.timer?.tipo === 'religar') falhar(c, 'network', 'timer');
+            else if (fase === 'carregando') {
                 // Relógio da TV corrigido para trás: traz os marcos para o relógio novo antes da conta
                 e.byteT = Math.min(e.byteT, s.t);
                 e.cargaT = Math.min(e.cargaT, s.t);
@@ -574,8 +578,7 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
                 if (restante > 0 && s.t - e.cargaT < TETO_CARGA_MS) armar(c, 'silencio', restante);
                 else falhar(c, 'network', 'timer');
             } else if (fase === 'aberta') {
-                if (e.timer?.tipo === 'religar') falhar(c, 'network', 'timer');
-                else tick(c);
+                tick(c);
             } else if (fase === 'esperando') {
                 // O vídeo ainda não passou por load(): a pessoa pode ter pulado na espera
                 e.posRetomar = capturar(e, s);

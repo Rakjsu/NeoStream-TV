@@ -284,6 +284,8 @@ export function VideoPlayer({
 
     // Video state
     const [playing, setPlaying] = useState(false);
+    // Botão e rótulo (lido pelo Guia de Voz) seguem a MESMA conta: a intenção da pessoa durante a recarga
+    const mostraPausa = vista.pelaIntencao ? vista.quer === 'tocar' : playing;
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [buffered, setBuffered] = useState(0);
@@ -1718,7 +1720,7 @@ export function VideoPlayer({
             )}
 
             {/* Pausado no ao vivo (item 8) */}
-            {emReplay && !playing && (
+            {emReplay && !playing && vista.quer === 'pausar' && (
                 <div className="paused-live-badge">
                     ⏸ Pausado — retomar continua de onde parou
                 </div>
@@ -1846,9 +1848,9 @@ export function VideoPlayer({
                         <button
                             className={`control-btn ${focusedControl === 'play' && playerFocus === 'controls' ? 'focused' : ''}`}
                             onClick={togglePlay}
-                            aria-label={playing ? 'Pausar' : 'Reproduzir'}
+                            aria-label={mostraPausa ? 'Pausar' : 'Reproduzir'}
                         >
-                            {(vista.pelaIntencao ? vista.quer === 'tocar' : playing) ? <FaPause /> : <FaPlay />}
+                            {mostraPausa ? <FaPause /> : <FaPlay />}
                         </button>
 
                         {/* Next Episode */}

@@ -47,7 +47,7 @@ o executor tem fila (evento que chega durante a execução, como o `loadedmetada
 | pedido | onde |
 |---|---|
 | falha de rede: 4 tentativas (2/4/8/16 s), aviso discreto, depois troca de variante ou tela de erro com OK | `falhar` passo "contar"; `terminar` |
-| oscilação curta do hls.js não corta a imagem | 1ª falha de rede com o vídeo aberto só religa (`startLoad`); trecho em 5 s encerra, senão conta |
+| oscilação curta do hls.js não corta a imagem | 1ª falha de rede do hls.js só religa (`startLoad`), com o vídeo aberto ou em recarga (`carregando`), como na main: a recarga cujo manifesto falha espera 5 s antes de contar, então uma queda de 35 a 50 s ainda volta sozinha; trecho em 5 s encerra, senão conta |
 | decodificação passageira volta sozinha; repetida conta; codec vai direto para outra variante | `recuperou` (uma recuperação silenciosa por prova de saúde); `codec` -> `terminar` |
 | 404/403 em canal que já tocava: uma recarga; congelado e "toca e quebra" chegam à troca | `recusaT` (60 s); `saudavel` exige 15 s de imagem e lista nova |
 | pausa da pessoa vence tudo | regra 1; `meta` emite `pausar`; `tocando` com `quer = 'pausar'` emite `pausar` |

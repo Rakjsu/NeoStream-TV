@@ -855,7 +855,7 @@ function conferir(antes: Estado, ev: Evento, r: Resultado, replayDe: Estado | nu
     // 4. um timer só
     const armas = fx.filter(f => f.tipo === 'armar');
     erros.push(ok(armas.length <= 1 && (armas.length === 0 || fx[0].tipo === 'armar'), 'mais de um armar ou armar fora do primeiro lugar'));
-    if (d.fase === 'carregando') erros.push(ok(d.timer?.tipo === 'silencio', 'carregando sem silêncio'));
+    if (d.fase === 'carregando') erros.push(ok(d.timer?.tipo === 'silencio' || (d.timer?.tipo === 'religar' && d.religou), 'carregando sem silêncio'));
     if (d.fase === 'esperando') erros.push(ok(d.timer?.tipo === 'espera' || (d.timer === null && d.pendente), 'esperando sem espera'));
     if (d.fase === 'erro') erros.push(ok(d.timer === null, 'timer na tela de erro'));
     if (d.fase === 'aberta') {
@@ -1200,6 +1200,20 @@ describe('ajustes da 6ª revisão (cada achado, uma sequência)', () => {
             sim.enviar({ tipo: 'byte', trecho: true });
         }
         expect(sim.e.tentativa).toBeGreaterThan(0);
+    });
+
+    it('relógio corrigido para trás com a imagem parada e falhas em sequência: a falha ainda conta (sem laço religar/trecho sem fim)', () => {
+        const sim = new Sim({ vivo: false });
+        sim.abrir();
+        sim.avancar(2000);
+        sim.t -= 3_600_000; // a TV acerta o relógio com o player aberto
+        for (let i = 0; i < 60 && sim.e.tentativa === 0; i++) {
+            sim.falha('network', true);
+            sim.avancar(500);
+            sim.enviar({ tipo: 'byte', trecho: true });
+            sim.avancar(500);
+        }
+        expect(sim.e.tentativa, 'a imagem parada nunca foi medida e o laço não acabou').toBeGreaterThan(0);
     });
 
     it('relógio corrigido para trás: o silêncio vence em até 2 prazos, não no tamanho da correção', () => {
