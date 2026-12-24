@@ -42,7 +42,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
 
     // Reprodução dentro do overlay
     const [playingChannel, setPlayingChannel] = useState<LiveStream | null>(null);
-    const [playingMovie, setPlayingMovie] = useState<VODStream | null>(null);
+    const [playingMovie, setPlayingMovie] = useState<VODStream & { playStreamId?: number; idDoProgresso?: string } | null>(null);
     const [modalSeries, setModalSeries] = useState<Series | null>(null);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
 
@@ -107,12 +107,20 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         }
     };
 
-    // Qual versão toca. Versão pedida pelo nome ('duna dub'): ela. Senão o
-    // grupo (mesmo id do card em Filmes; o player retoma na versão em que a
-    // pessoa parou); quem parou numa versão pelo id dela, em busca de antes,
-    // continua dali, com o container dela.
-    const versaoParaTocar = (filme: VODStream): VODStream => {
+    // Qual versão toca. Versão pedida pelo nome ('duna dub'): ela, mas com o
+    // progresso no id do GRUPO (como a ficha de Filmes), senão 'duna' e 'duna dub'
+    // guardariam o ponto em lugares diferentes. Sem etiqueta é o grupo (mesmo id
+    // do card em Filmes; o player retoma na versão em que a pessoa parou); quem
+    // parou numa versão pelo id dela, em busca de antes, continua dali, com o
+    // container dela.
+    const versaoParaTocar = (filme: VODStream): VODStream & { playStreamId?: number; idDoProgresso?: string } => {
         const id = String(filme.stream_id);
+        const grupo = catalog?.groupOf.get(id);
+        if (grupo && grupo !== id) {
+            return progressService.getMovieResumeTime(id) != null
+                ? filme
+                : { ...filme, idDoProgresso: grupo, playStreamId: filme.stream_id };
+        }
         const versoes = catalog?.versionsOf.get(id);
         if (!versoes || progressService.getMovieResumeTime(id) != null) return filme;
         return versoes.find(v => progressService.getMovieResumeTime(String(v.stream_id)) != null) ?? filme;
@@ -264,7 +272,8 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
             {playingMovie && (
                 <MoviePlayer
                     isOverlayOwner
-                    movieId={String(playingMovie.stream_id)}
+                    movieId={playingMovie.idDoProgresso ?? String(playingMovie.stream_id)}
+                    streamId={playingMovie.playStreamId}
                     title={playingMovie.name}
                     poster={playingMovie.stream_icon || playingMovie.cover}
                     container={playingMovie.container_extension}

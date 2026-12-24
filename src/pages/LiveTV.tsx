@@ -761,6 +761,14 @@ export function LiveTV() {
             exigirPin('Mostrar canal oculto', 'Digite o PIN parental para mostrar este canal de novo.', () => toggleChannelHidden(stream));
         } else {
             toggleChannelHidden(stream);
+            // No Kids o oculto aberto é a exceção do 🔴 e da ficha, que só vale para
+            // quem entrou pelo PIN: a criança não pode ocultar o canal que está
+            // vendo para ganhá-la. Ocultou, a ficha fecha.
+            if (kidsAtivo) {
+                setSelectedChannel(null);
+                setShowAgenda(false);
+                setFocusArea('channels');
+            }
         }
     };
     const alternarOcultos = () => {
@@ -773,6 +781,11 @@ export function LiveTV() {
                 () => setHiddenCatIds(new Set(hiddenCategories.toggle(id))));
         } else {
             setHiddenCatIds(new Set(hiddenCategories.toggle(id)));
+            // Mesma razão: a grade da categoria recém-oculta não pode ficar aberta
+            if (kidsAtivo && id === selectedCategory) {
+                canalPraFocar.current = null;
+                setSelectedCategory('all');
+            }
         }
     };
 

@@ -203,6 +203,42 @@ describe('Kids com PIN: ocultos só voltam com o PIN (#55)', () => {
         expect(document.querySelectorAll('.pin-dot.filled').length).toBe(0);
     });
 
+    it('ocultar na ficha fecha a ficha: o canal recém-oculto não toca sem PIN', async () => {
+        await abrir();
+        tecla('Enter'); // ficha do Canal Alfa
+        await assentar();
+        expect(document.querySelector('.preview-details')).not.toBeNull();
+        tecla('ColorF3Blue');
+        await assentar();
+        expect([...hiddenChannels.get()].sort()).toEqual([1, 2]);
+        expect(document.querySelector('.preview-details')).toBeNull();
+        tecla('Enter'); // agora é a ficha do Charlie, não o player do Alfa
+        await assentar();
+        expect(screen.queryByTestId('player')).toBeNull();
+    });
+
+    it('ocultar a categoria aberta leva para Todos: a grade dela não fica na tela', async () => {
+        await abrir();
+        tecla('ArrowUp');
+        tecla('ArrowRight');
+        tecla('Enter'); // menu de categorias
+        await assentar();
+        tecla('ArrowDown'); tecla('ArrowDown');
+        tecla('Enter'); // Infantil
+        await assentar();
+        expect(nomesNaGrade()).toEqual(['Canal Alfa']);
+        await act(async () => { await new Promise(r => setTimeout(r, 400)); }); // o menu termina de fechar
+        tecla('ArrowUp'); // o topo lembra o botão do menu
+        tecla('Enter');
+        await assentar();
+        tecla('ColorF3Blue'); // oculta a categoria sob o foco
+        await assentar();
+        expect(hiddenCategories.get().has('1')).toBe(true);
+        tecla('Escape');
+        await assentar();
+        expect(nomesNaGrade()).toEqual(['Canal Charlie']);
+    });
+
     it('o painel ⭐ Agora não traz canal oculto', async () => {
         storage.toggleFavorite({ id: '2', type: 'channel', title: 'Canal Bravo' });
         storage.toggleFavorite({ id: '1', type: 'channel', title: 'Canal Alfa' });

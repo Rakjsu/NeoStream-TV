@@ -71,7 +71,8 @@ describe('busca global: sobra e versões', () => {
         act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
         act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
         act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
-        expect(player.props).toMatchObject({ movieId: '1', title: 'Duna DUB' });
+        // o ponto fica no id do grupo, a versão pedida vai à parte
+        expect(player.props).toMatchObject({ movieId: '3', streamId: 1, title: 'Duna DUB' });
         cleanup();
         await buscar('duna leg');
         expect(linhas()).toEqual(['🎬Duna LEGFilme']);
@@ -82,6 +83,15 @@ describe('busca global: sobra e versões', () => {
         act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
         act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
         expect(player.props).toMatchObject({ movieId: '3', title: 'Duna 4K' });
+    });
+
+    it('quem parou na dublada pela ficha (ponto no grupo) retoma ao buscar "duna dub"', async () => {
+        progressService.saveMovie({ id: '3', name: 'Duna DUB', container: 'mp4', time: 600, duration: 6000, streamId: 1 });
+        await buscar('duna dub');
+        act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
+        act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+        expect(player.props).toMatchObject({ movieId: '3', streamId: 1 });
+        expect(progressService.getMovieResumeTime(String(player.props!.movieId))).toBe(600);
     });
 
     it('quem parou numa versão pelo id dela continua dali', async () => {
