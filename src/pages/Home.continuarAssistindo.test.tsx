@@ -4,8 +4,8 @@
 // card de lá.
 //
 // Era a única fileira da Home sem corte: até 50 filmes + 50 séries em
-// progresso viravam 100 cards na primeira fileira da primeira tela. E o
-// progressService.removeMovie/removeSeries não tinha UM chamador: o filme
+// progresso viravam 100 cards na primeira fileira da primeira tela. E
+// nenhuma tecla tirava o card: o filme
 // largado aos 4 minutos ficava na posição de honra até o LRU de 50 expulsá-lo.
 //
 // O teste monta a Home DE VERDADE (só a rede e o aviso de validade são

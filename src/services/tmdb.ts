@@ -300,11 +300,10 @@ export interface TMDBSeriesDetails {
  * Get backdrop/poster image URL from TMDB
  */
 /**
- * Tamanhos do TMDB. Numa grade de TV o card tem ~220 px de largura: baixar
- * w780 pra exibir em 220 gasta ~4x mais banda e memória de decodificação — e
- * numa TV de 1 GB de RAM a memória é o recurso que acaba primeiro.
+ * Tamanhos do TMDB. Baixar mais pixels do que a TV mostra gasta banda e
+ * memória de decodificação — e numa TV de 1 GB de RAM a memória é o recurso
+ * que acaba primeiro.
  */
-export const IMAGE_SIZE_GRADE = 'w342';
 export const IMAGE_SIZE_FICHA = 'w500';
 export const IMAGE_SIZE_FUNDO = 'w1280';
 

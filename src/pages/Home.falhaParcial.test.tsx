@@ -79,7 +79,7 @@ describe('Home — seção desligada', () => {
         // Categorias VAZIAS com itens fazem o filtro recusar a lista (não há
         // como saber o que é adulto), então as listas que estão certas
         // precisam das categorias de verdade neste teste
-        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([{ category_id: '1', category_name: 'Abertos', parent_id: 0 }]);
+        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([{ category_id: '1', category_name: 'Desenhos', parent_id: 0 }]);
         vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([{ category_id: '2', category_name: 'Infantil', parent_id: 0 }]);
         montar();
         await waitFor(() => expect(valores()).toEqual(['4', '0', '1']));
@@ -92,7 +92,7 @@ describe('Home — seção desligada', () => {
     // deixaria o título adulto passar para a tela de um perfil que era Kids.
     it('perfil Kids que vira adulto durante a carga: o título adulto não aparece nem é gravado', async () => {
         const perfil = vi.spyOn(profileService, 'getActiveProfile').mockReturnValue({ id: 'k', name: 'K', isKids: true } as never);
-        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([{ category_id: '1', category_name: 'Abertos', parent_id: 0 }]);
+        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([{ category_id: '1', category_name: 'Desenhos', parent_id: 0 }]);
         vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([{ category_id: '2', category_name: 'Infantil', parent_id: 0 }]);
         vi.spyOn(api, 'getVodCategories').mockResolvedValue([
             { category_id: '8', category_name: 'Desenhos', parent_id: 0 },

@@ -15,7 +15,7 @@ export interface SearchCatalogData {
     series: Series[];
 }
 
-let cache: { at: number; kids: boolean; data: SearchCatalogData } | null = null;
+let cache: { at: number; assinatura: string; data: SearchCatalogData } | null = null;
 let inflight: Promise<SearchCatalogData> | null = null;
 // Relógio que solta o catálogo vencido: sem ele a entrada só saía quando alguém
 // buscava de novo, e numa noite de TV ao vivo as listas ficavam na memória.
@@ -33,9 +33,10 @@ export function normalizeText(value: string): string {
 }
 
 export async function loadSearchCatalog(): Promise<SearchCatalogData> {
-    const kids = kidsFilter.isKidsActive();
+    // Quem enxerga o quê: perfil, lista e escolhas do adulto, não só "é Kids"
+    const assinatura = kidsFilter.assinatura();
     if (cache) {
-        if (cache.kids === kids && Date.now() - cache.at < CACHE_TTL_MS) return cache.data;
+        if (cache.assinatura === assinatura && Date.now() - cache.at < CACHE_TTL_MS) return cache.data;
         // Vencida ou de outro perfil: soltar. Este cache guarda o catálogo
         // INTEIRO — e as mesmas instâncias que o cache do api.ts, porque o
         // kidsFilter devolve o array original com o modo infantil desligado.
@@ -60,8 +61,8 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
                 movies: kidsFilter.apply(movies, vodCats).items,
                 series: kidsFilter.apply(series, seriesCats).items,
             };
-            if (minhaGeracao !== geracao || kidsFilter.isKidsActive() !== kids) return data;
-            const entrada = { at: Date.now(), kids, data };
+            if (minhaGeracao !== geracao || kidsFilter.assinatura() !== assinatura) return data;
+            const entrada = { at: Date.now(), assinatura, data };
             cache = entrada;
             if (expiraTimer) clearTimeout(expiraTimer);
             expiraTimer = setTimeout(() => {

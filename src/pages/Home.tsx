@@ -11,6 +11,7 @@ import { addedEpoch, categoryAffinity, scoreRecommendations, spinRoulette, newEp
 import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
 import { sectionVisibility } from '../services/sectionVisibility';
 import { homeSnapshot } from '../services/homeSnapshot';
 import { ContentDetailModal } from '../components/ContentDetailModal';
@@ -79,12 +80,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // não recarrega o app, e a carga em andamento não pode ler o perfil novo
     // na hora de filtrar ou de gravar
     const [kidsActive] = useState(() => kidsFilter.isKidsActive());
+    const [kidsAssinatura] = useState(() => kidsFilter.assinatura());
     const [chaveRetrato] = useState(() => homeSnapshot.chave());
     // Retrato da Home da última vez (fileiras já montadas): aparece na hora e
     // é trocado quando a lista nova chega. Tira o que já foi assistido desde
     // então; as recomendações ficam como estão para não trocarem sob o foco.
     const [retrato] = useState(() => {
-        const s = homeSnapshot.read(kidsActive, secoes.tv, secoes.vod);
+        const s = homeSnapshot.read(kidsAssinatura, secoes.tv, secoes.vod);
         if (!s) return null;
         const filmesVistos = progressService.getMovieIdsWithProgress();
         const seriesVistas = progressService.getSeriesIdsWithProgress();
@@ -493,7 +495,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 // ativo agora gravaria o catálogo adulto na chave do Kids
                 if (falhas.length === 0) {
                     homeSnapshot.write({
-                        kids: kidsActive,
+                        kids: kidsAssinatura,
                         tv: secoes.tv,
                         vod: secoes.vod,
                         counts: { live: streams.length, vod: movies.length, series: series.length },
@@ -959,6 +961,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 ))}
             </section>
             )}
+            {!Object.values(carregando).some(Boolean) && <KidsSemCategoriaAviso tipo="todos" />}
 
             {/* Content Rows - Matching Original App */}
             <section className="home-content">
