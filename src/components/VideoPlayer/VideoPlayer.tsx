@@ -418,7 +418,14 @@ export function VideoPlayer({
     if (src !== lastSrc) {
         setLastSrc(src);
         setJaTocou(false);
-        if (canZap && title) setZapBanner({ num: channelList?.find(c => c.stream_id === currentChannelId)?.num, name: title });
+        // O botão Voltar ao vivo some com a troca: o foco volta ao play de verdade
+        setFocusedControl(prev => prev === 'golive' ? 'play' : prev);
+        if (canZap && title) {
+            // O número é o do canal que abriu: o representante do grupo só vale se o nome for o dele
+            const rep = channelList?.find(c => c.stream_id === currentChannelId);
+            const dono = rep?.name === title ? rep : [...(channelList ?? []), ...(variantesDaLista ?? [])].find(c => c.name === title);
+            setZapBanner({ num: dono?.num, name: title });
+        }
         setLoading(true);
         setDigitBuffer('');
         setAspectMode(contentKey ? aspectPrefs.get(contentKey) : 'original');
@@ -632,6 +639,9 @@ export function VideoPlayer({
         buttons.push('aspect');
         return buttons;
     }, [canGoPrevious, canGoNext, onPreviousEpisode, onNextEpisode, canZap, isLiveContent, isBehindLive]);
+    // Voltar ao vivo some quando o canal alcança o vivo: o foco guardado nele
+    // virava o OK que deixava o play aceso e mandava ao vivo na pausa seguinte
+    if (focusedControl === 'golive' && !getControlButtons().includes('golive')) setFocusedControl('play');
 
     // ----- Zapping helpers (live) -----
     const currentChannelIndex = useMemo(() => {
@@ -695,11 +705,10 @@ export function VideoPlayer({
         return () => clearTimeout(timeout);
     }, [avisoNumero]);
 
-    const varianteDigitadaRef = useRef<number | null>(null);
-    // Mexer na lista (ou fechá-la) descarta a variante digitada que esperava o OK
-    useEffect(() => {
-        varianteDigitadaRef.current = null;
-    }, [zapIndex, playerFocus]);
+    // Variante escondida que o OK vai abrir. Vive o mesmo tempo que o aviso na
+    // tela (fica aceso até a próxima tecla): o OK nunca troca por algo que a
+    // pessoa não está vendo
+    const [variantePendente, setVariantePendente] = useState<{ id: number; texto: string } | null>(null);
 
     // Digit-jump: número digitado vira canal após pequena pausa. Na lista
     // agrupada o canal pode ser uma variante escondida (FHD/HD/SD): a troca
@@ -721,8 +730,8 @@ export function VideoPlayer({
             if (naLista && index < 0) {
                 // Variante escondida pelo agrupamento: não há linha para acender,
                 // então o OK seguinte troca para ela (T004: quem troca é o OK)
-                varianteDigitadaRef.current = variantesDaLista![variante].stream_id;
-                setAvisoNumero(`Canal ${num}: OK troca`);
+                const v = variantesDaLista![variante];
+                setVariantePendente({ id: v.stream_id, texto: `Canal ${num}, ${v.name}: OK troca` });
                 return;
             }
             // Com a lista 📺 aberta o número só leva o FOCO ao canal (T004):
@@ -795,6 +804,7 @@ export function VideoPlayer({
         const ultimo = channelList!.length - 1;
         const paginarLista = (passo: number) => {
             setDigitBuffer('');
+            setVariantePendente(null);
             setZapIndex(prev => Math.max(0, Math.min(ultimo, prev + passo)));
         };
         const handleExtraKeys = (event: KeyboardEvent) => {
@@ -821,6 +831,7 @@ export function VideoPlayer({
                 cancelZap();
                 const digit = /^[0-9]$/.test(key) ? key : String(code >= 96 ? code - 96 : code - 48);
                 setAvisoNumero(null);
+                setVariantePendente(null);
                 setDigitBuffer(prev => (prev + digit).slice(0, 4));
             }
         };
@@ -891,12 +902,14 @@ export function VideoPlayer({
     // digit-jump desarma a pausa quando o buffer esvazia.
     const openZapList = useCallback(() => {
         setDigitBuffer('');
+        setVariantePendente(null);
         setPlayerFocus('zap-list');
         setZapIndex(currentChannelIndex >= 0 ? currentChannelIndex : 0);
     }, [currentChannelIndex]);
 
     const closeZapList = useCallback(() => {
         setDigitBuffer('');
+        setVariantePendente(null);
         setPlayerFocus('controls');
     }, []);
 
@@ -1446,6 +1459,8 @@ export function VideoPlayer({
 
         if (playerFocus === 'zap-list') {
             const total = channelList?.length || 0;
+            // Qualquer seta (mesmo na ponta, sem mudar a linha) cancela o "OK troca"
+            setVariantePendente(null);
             // Voltar pro D-pad descarta um número digitado (T004): sem isso o
             // foco seria puxado pro número segundos depois de o usuário andar
             if (direction === 'up' || direction === 'down') setDigitBuffer('');
@@ -1513,6 +1528,17 @@ export function VideoPlayer({
             tentarDeNovo();
             return;
         }
+        // Número + OK na barra: o OK confirma o número agora, como na lista de
+        // canais. Pausar o canal por baixo deixava 'Pausado' junto do aviso
+        if (playerFocus === 'controls' && digitBuffer) {
+            const num = Number(digitBuffer);
+            const index = indiceDoNumero(channelList, num);
+            const variante = index < 0 ? indiceDoNumero(variantesDaLista, num) : -1;
+            setDigitBuffer('');
+            if (index < 0 && variante < 0) setAvisoNumero(`Canal ${num} não está nesta lista`);
+            else onSwitchChannel?.((index >= 0 ? channelList![index] : variantesDaLista![variante]).stream_id);
+            return;
+        }
         // Com a barra escondida, o primeiro OK só TRAZ os controles de volta.
         // Executar o botão que por acaso estava focado fechava o player na
         // cara de quem só queria ver a barra.
@@ -1532,12 +1558,12 @@ export function VideoPlayer({
             // Variante escondida pelo agrupamento: digitada agora ou já avisada
             const idVariante = digitBuffer
                 ? (alvo < 0 ? variantesDaLista?.[indiceDoNumero(variantesDaLista, num)]?.stream_id ?? null : null)
-                : varianteDigitadaRef.current;
+                : variantePendente?.id ?? null;
             if (digitBuffer && alvo < 0 && idVariante == null) setAvisoNumero(`Canal ${num} não está nesta lista`);
             setDigitBuffer('');
             const channel = channelList?.[alvo];
             if (idVariante != null) {
-                varianteDigitadaRef.current = null;
+                setVariantePendente(null);
                 onSwitchChannel?.(idVariante);
                 closeZapList();
             } else if (channel) {
@@ -1556,7 +1582,7 @@ export function VideoPlayer({
             executeControlAction();
         }
     }, [playerFocus, menuIndex, menuEntries, executeControlAction, resetHideControlsTimer,
-        channelList, variantesDaLista, zapIndex, onSwitchChannel, closeZapList, commitSeek, togglePlay, digitBuffer,
+        channelList, variantesDaLista, variantePendente, zapIndex, onSwitchChannel, closeZapList, commitSeek, digitBuffer,
         stillWatching, confirmStillWatching, showControls, error, tentarDeNovo]);
 
     const handleBack = useCallback(() => {
@@ -1738,8 +1764,8 @@ export function VideoPlayer({
             {digitBuffer && (
                 <div className="digit-osd">{digitBuffer}</div>
             )}
-            {!digitBuffer && avisoNumero && (
-                <div className="digit-osd digit-osd-aviso" role="status">{avisoNumero}</div>
+            {!digitBuffer && (avisoNumero ?? (playerFocus === 'zap-list' ? variantePendente?.texto : null)) && (
+                <div className="digit-osd digit-osd-aviso" role="status">{avisoNumero ?? variantePendente?.texto}</div>
             )}
 
             {/* Overlay de zapping (lista de canais) */}
@@ -1812,7 +1838,7 @@ export function VideoPlayer({
             )}
 
             {/* Central Play Button */}
-            {!playing && !loading && !error && (
+            {!playing && !loading && !error && !seekDisplay && (
                 <div className="central-play-button" onClick={togglePlay}>
                     <div className="central-play-icon">
                         <FaPlay />
@@ -1821,9 +1847,9 @@ export function VideoPlayer({
             )}
 
             {/* Loading Spinner */}
-            {loading && !error && !isRadio && (
+            {loading && !error && !isRadio && !reconnecting && (
                 <div className="video-player-loading">
-                    {logoDoCanal && !jaTocou && !reconnecting && (
+                    {logoDoCanal && !jaTocou && (
                         <>
                             <LogoCanal src={logoDoCanal} alt="" className="loading-logo" classeVazio="loading-logo loading-logo-fallback" vazio="📺" />
                             {title && <div className="loading-nome">{title}</div>}
@@ -1861,7 +1887,7 @@ export function VideoPlayer({
                 <div className="video-player-error">
                     <p>⚠️ {error}</p>
                     <div className="video-player-error-actions">
-                        <button className="tv-focused" onClick={tentarDeNovo}>Tentar de novo (OK)</button>
+                        <button className={playerFocus === 'menu' || playerFocus === 'zap-list' ? undefined : 'tv-focused'} onClick={tentarDeNovo}>Tentar de novo (OK)</button>
                         {onClose && <button onClick={handleClose}>Fechar (Voltar)</button>}
                     </div>
                 </div>
@@ -1920,12 +1946,12 @@ export function VideoPlayer({
                 {!isLive && contentType !== 'live' && (
                     <div
                         ref={progressRef}
-                        className={`progress-container ${playerFocus === 'seekbar' ? 'seek-focused' : ''}`}
+                        className={`progress-container ${playerFocus === 'seekbar' && !error ? 'seek-focused' : ''}`}
                         onClick={handleProgressClick}
                         onMouseMove={handleProgressHover}
                         onMouseLeave={() => setHoverTime(null)}
                     >
-                        {playerFocus === 'seekbar' && (
+                        {playerFocus === 'seekbar' && !error && (
                             <div className="seek-hint">← → pulam · OK confirma · ↓ volta</div>
                         )}
                         {hoverTime !== null && (
@@ -1961,7 +1987,7 @@ export function VideoPlayer({
                             <button
                                 className={`control-btn ${botaoFocado('prev') ? 'focused' : ''}`}
                                 onClick={onPreviousEpisode}
-                                aria-label="Episódio anterior"
+                                aria-label={etiquetaDoBotao('prev')}
                             >
                                 <FaStepBackward />
                             </button>
@@ -1981,7 +2007,7 @@ export function VideoPlayer({
                             <button
                                 className={`control-btn ${botaoFocado('next') ? 'focused' : ''}`}
                                 onClick={onNextEpisode}
-                                aria-label="Próximo episódio"
+                                aria-label={etiquetaDoBotao('next')}
                             >
                                 <FaStepForward />
                             </button>

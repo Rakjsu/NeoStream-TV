@@ -395,3 +395,213 @@ describe('92 — faixas de áudio de filme', () => {
         }
     });
 });
+
+// ---------------------------------------------------------------------------
+// Ajuste da revisão: o OK só faz o que está na tela
+// ---------------------------------------------------------------------------
+const VARIANTE: PlayerChannel = { stream_id: 7777, num: 402, name: 'Canal 402 HD' };
+const tocando = () => {
+    Object.defineProperty(video(), 'paused', { configurable: true, get: () => false });
+    act(() => { video().dispatchEvent(new Event('play')); video().dispatchEvent(new Event('playing')); });
+};
+const falhar = (code: number) => {
+    const v = video();
+    Object.defineProperty(v, 'error', { configurable: true, get: () => ({ code }) });
+    act(() => { v.dispatchEvent(new Event('error')); });
+};
+const abrirLista = () => act(() => { fireEvent.click(document.querySelector('button[title="Lista de canais"]')!); });
+const osd = () => document.querySelector('.digit-osd')?.textContent ?? null;
+
+describe('29 — variante digitada com a lista aberta: o OK só troca enquanto o aviso está na tela', () => {
+    it('o aviso fica aceso até a próxima tecla, e o OK troca para a variante', () => {
+        const trocas = abrirAoVivo({ variantesDaLista: [VARIANTE] });
+        abrirLista();
+        digitar('402');
+        passar(1400);
+        passar(60000);
+        expect(osd()).toContain('402');
+        expect(osd()).toContain('OK troca');
+        ok();
+        expect(trocas).toEqual([7777]);
+    });
+
+    it('digitar depois o número da própria linha acesa: o OK abre a linha, não a variante', () => {
+        const trocas = abrirAoVivo({ variantesDaLista: [VARIANTE] });
+        abrirLista();
+        digitar('402');
+        passar(1400);
+        digitar('1');
+        passar(1500);
+        expect(osd()).toBeNull();
+        ok();
+        expect(trocas).toEqual([1000]);
+    });
+
+    it('digitar depois um número inexistente: o OK não abre a variante', () => {
+        const trocas = abrirAoVivo({ variantesDaLista: [VARIANTE] });
+        abrirLista();
+        digitar('402');
+        passar(1400);
+        digitar('999');
+        passar(1400);
+        expect(osd()).toBe('Canal 999 não está nesta lista');
+        ok();
+        expect(trocas).toEqual([1000]);
+    });
+
+    it('seta no topo da lista (sem mudar a linha) cancela o OK troca', () => {
+        const trocas = abrirAoVivo({ variantesDaLista: [VARIANTE] });
+        abrirLista();
+        digitar('402');
+        passar(1400);
+        cima();
+        expect(osd()).toBeNull();
+        ok();
+        expect(trocas).toEqual([1000]);
+    });
+
+    it('← fecha a lista e leva o aviso junto', () => {
+        abrirAoVivo({ variantesDaLista: [VARIANTE] });
+        abrirLista();
+        digitar('402');
+        passar(1400);
+        esquerda();
+        expect(document.querySelector('.zap-overlay')).toBeNull();
+        expect(osd()).toBeNull();
+    });
+});
+
+describe('29 — número digitado com a lista fechada', () => {
+    it('o banner mostra o número da variante que abriu, não o do representante', () => {
+        const trocas: number[] = [];
+        const lista = canais(30);
+        const props = {
+            isLive: true, contentType: 'live', autoPlay: true, channelList: lista,
+            variantesDaLista: [VARIANTE] as PlayerChannel[], onSwitchChannel: (id: number) => { trocas.push(id); }, onClose: () => {},
+        } as const;
+        const { rerender } = render(<VideoPlayer {...props} src="http://provedor.invalid/live/1.ts" title="Canal 1" currentChannelId={1000} />);
+        tocando();
+        passar(3100); // o banner só aparece com a barra escondida
+        rerender(<VideoPlayer {...props} src="http://provedor.invalid/live/7777.ts" title="Canal 402 HD" currentChannelId={1000} />);
+        expect(document.querySelector('.zap-banner-num')?.textContent).toBe('402');
+    });
+
+    it('número + OK na barra troca de canal e não pausa', () => {
+        const trocas = abrirAoVivo();
+        const pausa = HTMLMediaElement.prototype.pause as unknown as ReturnType<typeof vi.fn>;
+        tocando();
+        pausa.mockClear();
+        esquerda();
+        digitar('7');
+        ok();
+        expect(trocas).toEqual([1006]);
+        passar(2000);
+        expect(trocas).toEqual([1006]);
+        expect(pausa).not.toHaveBeenCalled();
+    });
+
+    it('número inexistente + OK avisa e não pausa', () => {
+        abrirAoVivo();
+        const pausa = HTMLMediaElement.prototype.pause as unknown as ReturnType<typeof vi.fn>;
+        tocando();
+        pausa.mockClear();
+        esquerda();
+        digitar('999');
+        ok();
+        expect(osd()).toBe('Canal 999 não está nesta lista');
+        expect(pausa).not.toHaveBeenCalled();
+    });
+});
+
+describe('28 — erro: um único foco aceso', () => {
+    // Queda de rede em série até o player desistir (2, 4, 8 e 16 s de espera)
+    function erro() {
+        for (const espera of [2000, 4000, 8000, 16000]) { falhar(2); passar(espera); }
+        falhar(2);
+        passar(100);
+    }
+
+    it('filme que cai com a barra focada: o foco da barra se apaga', () => {
+        abrirFilme();
+        cima();
+        erro();
+        expect(document.querySelector('.video-player-error')).not.toBeNull();
+        expect(document.querySelector('.progress-container.seek-focused')).toBeNull();
+        expect(document.querySelector('.seek-hint')).toBeNull();
+    });
+
+    it('canal que cai com a lista aberta: o Tentar de novo não fica aceso junto', () => {
+        abrirAoVivo();
+        abrirLista();
+        erro();
+        expect(document.querySelector('.zap-item.focused')).not.toBeNull();
+        expect(document.querySelector('.video-player-error .tv-focused')).toBeNull();
+    });
+});
+
+describe('38 — botão que sumiu não segura o foco', () => {
+    it('Voltar ao vivo some na troca de canal: o foco volta ao play de verdade', () => {
+        const REPLAY = 'http://provedor.invalid/timeshift/x.ts';
+        const props = {
+            isLive: true, contentType: 'live', autoPlay: true, channelList: canais(30),
+            onSwitchChannel: () => {}, onRequestPauseLive: () => REPLAY, onClose: () => {},
+        } as const;
+        const { rerender } = render(<VideoPlayer {...props} src="http://provedor.invalid/live/1.ts" title="Globo SP" currentChannelId={1000} />);
+        tocando();
+        ok(); // pausa: nasce o botão Voltar ao vivo
+        direita();
+        expect(etiqueta()).toBe('Voltar ao vivo');
+        rerender(<VideoPlayer {...props} src="http://provedor.invalid/live/2.ts" title="Outro" currentChannelId={1001} />);
+        tocando();
+        ok(); // pausa de novo: o botão reaparece, mas o foco é do play
+        expect(etiqueta()).not.toBe('Voltar ao vivo');
+        expect(etiqueta()).toBe('Reproduzir');
+    });
+
+    it('arquivo do programa: o leitor de voz diz programa, como a tela', () => {
+        abrirAoVivo({ logo: 'http://img.invalid/l.png', src: 'http://provedor.invalid/timeshift/1.ts', isLive: false, contentType: 'movie', canGoPrevious: true, canGoNext: true, onNextEpisode: () => {}, onPreviousEpisode: () => {} } as never);
+        direita();
+        expect(etiqueta()).toBe('Próximo programa');
+        const foco = document.querySelector('.control-btn.focused');
+        expect(foco?.getAttribute('aria-label')).toBe(etiqueta());
+    });
+});
+
+describe('71 — o menu rola até a linha focada', () => {
+    it('abrir o menu pede a rolagem da linha focada, no mínimo necessário', () => {
+        const rolou: Element[] = [];
+        (Element.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = function (this: Element, opcoes: unknown) {
+            expect(opcoes).toEqual({ block: 'nearest' });
+            rolou.push(this);
+        };
+        try {
+            abrirAoVivo();
+            direita();
+            ok();
+            expect(rolou.length).toBeGreaterThan(0);
+            expect(rolou[rolou.length - 1].classList.contains('quality-menu-item')).toBe(true);
+            expect(rolou[rolou.length - 1].classList.contains('focused')).toBe(true);
+        } finally {
+            delete (Element.prototype as unknown as { scrollIntoView?: unknown }).scrollIntoView;
+        }
+    });
+});
+
+describe('28 — carregando', () => {
+    it('com a reconexão em curso só o aviso de reconexão, sem o anel por baixo', () => {
+        abrirFilme();
+        falhar(2);
+        passar(2000); // a recarga deixa o vídeo em "carregando"
+        expect(document.querySelector('.reconnect-overlay')).not.toBeNull();
+        expect(document.querySelector('.video-player-loading')).toBeNull();
+    });
+
+    it('filme pausado com o pulo na tela: o play central não tapa o tempo de destino', () => {
+        const v = abrirFilme();
+        act(() => { v.dispatchEvent(new Event('pause')); });
+        cima();
+        direita();
+        expect(document.querySelector('.seek-osd')).not.toBeNull();
+        expect(document.querySelector('.central-play-button')).toBeNull();
+    });
+});

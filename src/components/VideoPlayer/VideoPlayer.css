@@ -784,11 +784,15 @@
 .live-badge-behind {
     font-size: 18px;
     cursor: pointer;
-    background: rgba(var(--ns-accent-rgb), 0.35);
-    border: 1px solid var(--ns-accent);
+    background: rgba(255, 255, 255, 0.15);
+    border: 1px solid rgba(255, 255, 255, 0.5);
 }
 
+/* Só o focado ganha a cor de destaque: ao lado do play focado, dois botões
+   roxos pareciam os dois selecionados */
 .live-badge-behind.focused {
+    background: rgba(var(--ns-accent-rgb), 0.35);
+    border-color: var(--ns-accent);
     box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
 }
 
