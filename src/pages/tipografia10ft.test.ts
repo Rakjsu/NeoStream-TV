@@ -153,6 +153,35 @@ const LOGIN = `
   </div>
 </div></div>`;
 
+const WELCOME = `
+<div class="welcome-container"><div class="welcome-content">
+  <div class="welcome-badge"><span>IPTV</span></div>
+  <div class="welcome-message"><h2>Bem-vindo</h2><p>Adicione sua lista para começar.</p></div>
+  <div class="welcome-cards"><button class="welcome-card welcome-card-primary"><div class="welcome-card-text">
+    <span class="welcome-card-title">Adicionar lista</span><span class="welcome-card-desc">Entre com seu provedor</span></div></button></div>
+  <p class="welcome-footer">Você pode mudar isso depois.</p>
+  <div class="welcome-hint"><span>Setas navegam</span></div>
+</div></div>`;
+
+const TV_FICHA = `
+<div class="livetv-page"><div class="channel-preview">
+  <span class="live-badge">AO VIVO</span>
+  <div class="preview-epg"><span class="epg-label">AGORA</span><span class="epg-title">Jornal</span>
+    <span class="epg-label">A SEGUIR</span><span class="epg-title-next">Novela</span><span class="epg-time">20:30</span></div>
+  <button class="variant-btn">FHD</button>
+</div><div class="livetv-hints"><span>OK Assistir</span></div></div>`;
+
+const GUIA = `
+<div class="epgrid-overlay"><div class="epgrid-day">Hoje</div><div class="epgrid-tick">20:00</div>
+  <div class="epgrid-channel-name">Canal</div><div class="epgrid-prog"><span class="epgrid-prog-time">20:00</span><span class="epgrid-prog-title">Jornal</span></div>
+  <div class="epgrid-hints">OK</div></div>`;
+
+const AGENDA = `
+<div class="agenda-overlay"><div class="agenda-day">Hoje</div><span class="agenda-badge-live">NO AR</span><div class="agenda-hints">OK</div></div>`;
+
+const BUSCA = `
+<div class="gs-overlay"><span class="gs-result-type">Filme</span><div class="gs-hints">OK</div></div>`;
+
 /** [tela, seletor dentro da tela, piso em px] */
 const PISOS: Array<[string, string, number]> = [
     ['home', '.home-page .content-card .card-title', LEITURA],
@@ -193,9 +222,31 @@ const PISOS: Array<[string, string, number]> = [
     ['login', '.login-container .login-checkbox', LEITURA],
     ['login', '.login-container .login-btn', LEITURA],
     ['login', '.login-container .login-hint', LEITURA],
+    ['boas-vindas', '.welcome-container .welcome-badge', SELO],
+    ['boas-vindas', '.welcome-container .welcome-message p', LEITURA],
+    ['boas-vindas', '.welcome-container .welcome-card-title', LEITURA],
+    ['boas-vindas', '.welcome-container .welcome-card-desc', SELO],
+    ['boas-vindas', '.welcome-container .welcome-footer', SELO],
+    ['boas-vindas', '.welcome-container .welcome-hint', SELO],
+    ['ficha do canal', '.channel-preview .epg-label', SELO],
+    ['ficha do canal', '.channel-preview .epg-title', LEITURA],
+    ['ficha do canal', '.channel-preview .epg-title-next', LEITURA],
+    ['ficha do canal', '.channel-preview .epg-time', SELO],
+    ['ficha do canal', '.channel-preview .variant-btn', SELO],
+    ['ficha do canal', '.livetv-hints span', SELO],
+    ['guia', '.epgrid-overlay .epgrid-prog-title', LEITURA],
+    ['guia', '.epgrid-overlay .epgrid-prog-time', SELO],
+    ['guia', '.epgrid-overlay .epgrid-channel-name', LEITURA],
+    ['guia', '.epgrid-overlay .epgrid-tick', SELO],
+    ['guia', '.epgrid-overlay .epgrid-hints', SELO],
+    ['agenda', '.agenda-overlay .agenda-badge-live', SELO],
+    ['agenda', '.agenda-overlay .agenda-hints', SELO],
+    ['busca global', '.gs-overlay .gs-result-type', SELO],
+    ['busca global', '.gs-overlay .gs-hints', SELO],
 ];
 
-const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN };
+const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN,
+    'boas-vindas': WELCOME, 'ficha do canal': TV_FICHA, guia: GUIA, agenda: AGENDA, 'busca global': BUSCA };
 
 let estilos: HTMLStyleElement[] = [];
 
@@ -283,6 +334,15 @@ describe.each(ORDENS)('piso de 10-foot nas telas de leitura (%s)', (_nome, ordem
         expect(estilo.whiteSpace).not.toBe('nowrap');
         const duasLinhas = 2 * alturaDeLinhaEmPx(titulo) + px(estilo.paddingTop) + px(estilo.paddingBottom);
         expect(px(estilo.height)).toBeGreaterThanOrEqual(duasLinhas);
+    });
+
+    // Os quatro botões da ficha (Assistir, Assistir Depois, coração, Trailer
+    // com o rótulo longo da TV) têm de caber numa linha: com 920px o Trailer
+    // caía para a de baixo.
+    it('ficha: a ficha é larga o bastante para os botões numa linha', () => {
+        montar('ficha');
+        const ficha = getComputedStyle(elemento('.modal-container'));
+        expect(px(ficha.maxWidth)).toBeGreaterThanOrEqual(1200);
     });
 
     // A caixa corta no padding, não no conteúdo: sem o clamp a terceira linha

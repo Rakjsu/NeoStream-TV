@@ -51,7 +51,7 @@
 }
 
 .epgrid-day {
-    font-size: 17px;
+    font-size: 18px;
     color: var(--text-secondary);
     text-transform: capitalize;
 }
@@ -79,7 +79,7 @@
 .epgrid-tick {
     position: absolute;
     bottom: 4px;
-    font-size: 15px;
+    font-size: 16px;
     color: var(--text-secondary);
     transform: translateX(-2px);
     border-left: 1px solid rgba(255, 255, 255, 0.14);
@@ -156,7 +156,7 @@
 }
 
 .epgrid-channel-name {
-    font-size: 16px;
+    font-size: 18px;
     color: #e8ecff;
     white-space: nowrap;
     overflow: hidden;
@@ -178,7 +178,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 15px;
+    font-size: 16px;
     color: var(--text-muted);
     background: rgba(255, 255, 255, 0.03);
     border: 1px dashed rgba(255, 255, 255, 0.1);
@@ -224,13 +224,13 @@
 }
 
 .epgrid-prog-time {
-    font-size: 13px;
+    font-size: 16px;
     color: var(--text-secondary);
     white-space: nowrap;
 }
 
 .epgrid-prog-title {
-    font-size: 15px;
+    font-size: 18px;
     color: #fff;
     white-space: nowrap;
     overflow: hidden;
@@ -266,7 +266,7 @@
 
 .epgrid-detail-desc {
     margin: 6px 0 0;
-    font-size: 15px;
+    font-size: 16px;
     line-height: 1.35;
     color: var(--text-secondary);
     display: -webkit-box;
@@ -278,7 +278,7 @@
 .epgrid-aviso {
     display: inline-block;
     margin-top: 6px;
-    font-size: 15px;
+    font-size: 16px;
     color: #ffd166;
 }
 
@@ -288,7 +288,7 @@
     align-items: center;
     flex-wrap: wrap;
     margin-top: 10px;
-    font-size: 14px;
+    font-size: 16px;
     color: var(--text-secondary);
 }
 
