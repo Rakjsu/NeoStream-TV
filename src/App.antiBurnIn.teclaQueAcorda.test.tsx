@@ -15,8 +15,8 @@ import App from './App';
 
 const OCIOSO = 5 * 60_000;
 
-function tecla(key: string, keyCode: number): void {
-    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, bubbles: true, cancelable: true })); });
+function tecla(key: string, keyCode: number, repeat = false): void {
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, repeat, bubbles: true, cancelable: true })); });
 }
 
 const escura = () => document.documentElement.classList.contains('app-dimmed');
@@ -75,6 +75,23 @@ describe('tecla que acorda a tela escurecida', () => {
         expect(escura()).toBe(false);
         expect(screen.queryByText(/Pressione Voltar de novo/)).toBeNull();
 
+        tecla('Escape', 10009);
+
+        expect(screen.getByText(/Pressione Voltar de novo/)).toBeTruthy();
+    });
+
+    it('quem SEGURA Voltar para acordar a tela: as repetições da mesma pressão também não armam a saída', async () => {
+        await montarNasBoasVindas();
+        deixarParada();
+
+        tecla('Escape', 10009);
+        tecla('Escape', 10009, true);
+        tecla('Escape', 10009, true);
+        tecla('Escape', 10009, true);
+
+        expect(screen.queryByText(/Pressione Voltar de novo/)).toBeNull();
+
+        // Soltou e apertou de novo: agora vale
         tecla('Escape', 10009);
 
         expect(screen.getByText(/Pressione Voltar de novo/)).toBeTruthy();

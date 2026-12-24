@@ -45,6 +45,10 @@ import './aspect-ratio-fallback.css';
 import './App.css';
 import './components/LivePanels.css';
 
+// Quanto tempo escondido vale como "desligou a TV" (e não como um intervalo).
+// Número a combinar com o dono: abaixo disso a espera é curta e não pergunta.
+const ESPERA_LONGA_MS = 4 * 60 * 60 * 1000;
+
 type Page = 'home' | 'live' | 'movies' | 'series' | 'mylist' | 'favorites' | 'settings';
 type AuthState = 'loading' | 'languageSelection' | 'welcome' | 'login' | 'authenticated' | 'offline' | 'escolhendoPerfil';
 
@@ -312,10 +316,10 @@ function ReminderToast({ reminder, jaComecou, onWatch, onDismiss }: {
  * Resultado: nessas telas a saída podia ser armada sem nenhum aviso na tela.
  * Como componente, o mesmo aviso serve os dois caminhos.
  */
-function ExitToast({ visivel }: { visivel: boolean }) {
+function ExitToast({ visivel, sobreTelaCheia = false }: { visivel: boolean; sobreTelaCheia?: boolean }) {
   if (!visivel) return null;
   return (
-    <div className="app-exit-toast" role="status">
+    <div className={`app-exit-toast${sobreTelaCheia ? ' app-exit-toast-sobre-tela' : ''}`} role="status">
       Pressione Voltar de novo para sair do NeoStream
     </div>
   );
@@ -323,6 +327,13 @@ function ExitToast({ visivel }: { visivel: boolean }) {
 
 function App() {
   const [authState, setAuthState] = useState<AuthState>('loading');
+  // Espelho para ouvintes que vivem fora do render (visibilitychange)
+  const authStateRef = useRef<AuthState>('loading');
+  useEffect(() => {
+    authStateRef.current = authState;
+  }, [authState]);
+  const escondidoEm = useRef<number | null>(null);
+  const lembretesArmados = useRef(false);
   const [currentPage, setCurrentPage] = useState<Page>('home');
   const [focusZone, setFocusZone] = useState<FocusZone>('content');
   const [showProfileManager, setShowProfileManager] = useState(false);
@@ -442,11 +453,25 @@ function App() {
     // uma lista de ouvintes VAZIA — quem ligasse a TV 20s depois da hora
     // simplesmente nunca via o aviso, e ele não era reagendado.
     const cancelar = reminderService.subscribe(reminder => showReminderToast(reminder));
-    reminderService.init();
+    // O init mora no efeito logo abaixo: com a pergunta "Quem está assistindo?"
+    // o perfil dono dos lembretes só se sabe depois da escolha
     // TV em espera pausa o JavaScript: ao voltar, reagenda pela hora de verdade
     // (true: o lembrete que venceu durante a espera avisa "já começou")
     const aoVoltar = () => {
-      if (document.visibilityState === 'visible') reminderService.reset(true);
+      if (document.visibilityState === 'hidden') {
+        escondidoEm.current = Date.now();
+        return;
+      }
+      if (document.visibilityState !== 'visible') return;
+      const ficouFora = escondidoEm.current === null ? 0 : Date.now() - escondidoEm.current;
+      escondidoEm.current = null;
+      // Uma noite de espera é "ligar a TV" de novo: o perfil da véspera não
+      // continua aberto (e o PIN dele, muito menos). Espera curta não pergunta.
+      if (ficouFora >= ESPERA_LONGA_MS && authStateRef.current === 'authenticated' && escolhaDePerfil.devePerguntar()) {
+        setAuthState('escolhendoPerfil');
+        return;
+      }
+      reminderService.reset(true);
     };
     document.addEventListener('visibilitychange', aoVoltar);
     return () => {
@@ -455,12 +480,21 @@ function App() {
     };
   }, [showReminderToast]);
 
-  // O aviso some sozinho depois de 45s
+  // Lembretes só armam com o perfil decidido (o boot em 'loading' e a escolha
+  // ainda não sabem de quem são). Um aviso que vence na escolha espera ali e
+  // aparece na Home.
   useEffect(() => {
-    if (!activeReminder) return;
+    if (authState === 'loading' || authState === 'escolhendoPerfil' || lembretesArmados.current) return;
+    lembretesArmados.current = true;
+    reminderService.init();
+  }, [authState]);
+
+  // O aviso some sozinho depois de 45s, contados de quando ele aparece na tela
+  useEffect(() => {
+    if (!activeReminder || authState !== 'authenticated') return;
     const timeout = setTimeout(() => hideReminderToast(), 45000);
     return () => clearTimeout(timeout);
-  }, [activeReminder, hideReminderToast]);
+  }, [activeReminder, hideReminderToast, authState]);
 
   // O wizard cobre a tela inteira: sem mudar a zona de foco, a página por
   // baixo (que só testa `=== 'content'`) continuaria recebendo as MESMAS
@@ -610,6 +644,13 @@ function App() {
 
   const handleLoginSuccess = () => {
     setAddingPlaylist(false);
+    // Boot sem conexão + "Usar outro login": é o mesmo ligar da TV, e sem
+    // passar pela escolha o último perfil entrava sem o PIN dele
+    if (!addingPlaylist && !perfilDecidido.current && escolhaDePerfil.devePerguntar()) {
+      setAuthState('escolhendoPerfil');
+      return;
+    }
+    perfilDecidido.current = true;
     setAuthState('authenticated');
     // Primeira vez: fecha o fluxo de configuração (fundo, cor, tamanho).
     // Ao ADICIONAR uma playlist extra o assistente não volta.
@@ -682,11 +723,11 @@ function App() {
     return (
       <>
         <ProfileManager
-          escolher={{ onVoltar: pedirSaida }}
+          escolher={{ onVoltar: pedirSaida, onMexer: desarmarSaida }}
           onClose={entrarNoApp}
           onProfileSwitched={aoTrocarDePerfil}
         />
-        <ExitToast visivel={exitArmado} />
+        <ExitToast visivel={exitArmado} sobreTelaCheia />
       </>
     );
   }

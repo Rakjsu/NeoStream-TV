@@ -16,7 +16,11 @@ interface ProfileManagerProps {
      * Adicionar nem X; OK entra no perfil (o ativo também, porque é o PIN dele
      * que está em jogo) e Voltar não fecha, pede a saída do app.
      */
-    escolher?: { onVoltar: () => void };
+    escolher?: {
+        onVoltar: () => void;
+        /** Qualquer tecla que anda ou entra: quem anda pelos perfis não quer mais sair do app. */
+        onMexer?: () => void;
+    };
 }
 
 const DEFAULT_AVATAR = '👤';
@@ -58,6 +62,7 @@ const ROTULO_ACAO: Record<AcaoPerfil, string> = {
 
 export function ProfileManager({ onClose, onProfileSwitched, escolher }: ProfileManagerProps) {
     const escolhendo = !!escolher;
+    const aoMexer = escolher?.onMexer;
     const [profiles, setProfiles] = useState<Profile[]>([]);
     const [activeProfile, setActiveProfile] = useState<Profile | null>(null);
     const [mode, setMode] = useState<ModalMode>('list');
@@ -278,6 +283,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
 
     // Handle navigation
     const handleNavigate = useCallback((direction: 'up' | 'down' | 'left' | 'right') => {
+        aoMexer?.();
         if (mode === 'delete-confirm') {
             // ←→ escolhem entre Cancelar e Excluir
             if (direction === 'left') setDeleteFocusIndex(0);
@@ -388,7 +394,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             }
         }
     }, [mode, totalItems, editFocusZone, avatarFocusIndex, closeButtonFocused, focusedIndex,
-        editingProfile, profiles, cardZone, activeProfile, formPin, kidsCount, opcoesAvatar, escolhendo]);
+        editingProfile, profiles, cardZone, activeProfile, formPin, kidsCount, opcoesAvatar, escolhendo, aoMexer]);
 
     const handleDeleteProfile = useCallback(() => {
         if (!deleteTarget) return;
@@ -422,6 +428,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
         // OK vindo de dentro do campo Nome/PIN já fechou o teclado; seguir
         // adiante refocaria o mesmo campo e o IME do Tizen subiria em laço
         if (fromInput) return;
+        aoMexer?.();
         if (mode === 'delete-confirm') {
             if (deleteFocusIndex === 1) handleDeleteProfile();
             else { setMode('list'); setDeleteTarget(null); }
@@ -505,7 +512,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
         }
     }, [mode, closeButtonFocused, focusedIndex, profiles, activeProfile, onClose, editFocusZone,
         buttonFocusIndex, avatarFocusIndex, startEdit, handleCreateProfile, handleEditProfile,
-        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete, opcoesAvatar, escolhendo]);
+        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete, opcoesAvatar, escolhendo, aoMexer]);
 
     const handleBack = useCallback(() => {
         if (mode === 'list') {

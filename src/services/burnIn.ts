@@ -42,8 +42,16 @@ function estaEscura(): boolean {
 // Fase de captura, antes do useTVNavigation: a tecla que acorda a tela escura
 // só acende. Sem isto o OK que a pessoa apertou para ver a TV também abria o
 // item focado (ou, na Home, armava a saída do app).
+//
+// Quem SEGURA a tecla manda repetições da mesma pressão: sem engoli-las, a
+// primeira acenderia a tela e a segunda já seria um Voltar de verdade.
+let engolindoPressao = false;
+
 function aoApertarTecla(e: Event): void {
-    if (estaEscura()) {
+    const repeticao = (e as KeyboardEvent).repeat === true;
+    if (!repeticao) engolindoPressao = false;
+    if (estaEscura() || (engolindoPressao && repeticao)) {
+        engolindoPressao = true;
         e.stopImmediatePropagation();
         e.preventDefault();
     }
@@ -87,6 +95,7 @@ export const burnIn = {
     uninstall(): void {
         if (!installed) return;
         installed = false;
+        engolindoPressao = false;
         window.removeEventListener('keydown', aoApertarTecla, true);
         window.removeEventListener('mousemove', wake);
         if (timer) clearTimeout(timer);
