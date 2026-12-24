@@ -28,6 +28,9 @@ export const KEYS_CONTA = [
     'neostream_wizard_done',
     'neostream_scope_migrated',
     'neostream_scope_migrated_v2',
+    // Qual provedor é dono das chaves sem marca, e de quais já se perguntou da herança
+    'neostream_data_owner',
+    'neostream_heranca_perguntada',
     'neostream_schema_version',
 ] as const;
 
@@ -105,6 +108,9 @@ export const PREFIXOS_CACHE = [
 
 /** Sufixo que o escopo por perfil acrescenta às chaves de dado. */
 export const SUFIXO_PERFIL = '__p_';
+
+/** Sufixo da marca do provedor, depois do de perfil (ver profileScope). */
+export const SUFIXO_PROVEDOR = '__v_';
 
 /** Toda chave conhecida — usada em conferências e no diagnóstico. */
 export const TODAS_AS_BASES: readonly string[] = [

@@ -17,6 +17,7 @@ import { Sidebar } from './components/Sidebar';
 import { ProfileManager } from './components/ProfileManager';
 import { GlobalSearch } from './components/GlobalSearch';
 import { SetupWizard } from './components/SetupWizard';
+import { HerancaDeProvedor } from './components/HerancaDeProvedor';
 import { BootLoading } from './components/BootLoading';
 import { setupWizard } from './services/wizardState';
 import { playlistService, type PlaylistEntry } from './services/playlistService';
@@ -24,7 +25,7 @@ import type { Credentials } from './types';
 import { parentalService } from './services/parentalService';
 import { PinPrompt, PinRecovery } from './components/PinPrompt';
 import { profileService } from './services/profileService';
-import { migrateScopeOnce, migrateHiddenScope } from './services/profileScope';
+import { migrateScopeOnce, migrateHiddenScope, garantirDonoDosDados, devoOferecerHeranca } from './services/profileScope';
 import { storageSchema } from './services/storageSchema';
 import { accountService } from './services/accountService';
 import { bootLastChannel } from './services/liveExtras';
@@ -335,6 +336,13 @@ function App() {
   const [activeReminder, setActiveReminder] = useState<{ reminder: Reminder; jaComecou: boolean } | null>(null);
   // Assistente de primeira configuração (item 60): só depois do primeiro login
   const [showWizard, setShowWizard] = useState(false);
+  // Provedor novo sem dado, com favoritos e progresso em outro: pergunta uma vez (item 18)
+  const [perguntaHeranca, setPerguntaHeranca] = useState(false);
+  const perguntarHerancaSeCabe = () => {
+    if (!devoOferecerHeranca()) return;
+    setPerguntaHeranca(true);
+    setFocusZone('overlay');
+  };
   // Remontar a LiveTV à força: é assim que o "Assistir agora" de um lembrete
   // funciona quando o usuário JÁ está na TV ao Vivo (trocar de página seria
   // um no-op e a flag de autoplay ficaria armada pra uma visita futura)
@@ -422,6 +430,8 @@ function App() {
     // Segunda leva: a ocultação de canais virou dado de perfil depois
     migrateHiddenScope();
     playlistService.migrate();
+    // O dado que já existe passa a ser do provedor ativo (item 18)
+    garantirDonoDosDados();
     themeService.apply();
     a11yService.apply();
     // Tizen 5.5/6.0 não têm `gap` em flexbox: sem isto, os itens de 102
@@ -526,6 +536,7 @@ function App() {
         }
         setAuthState('authenticated');
         if (!setupWizard.isDone()) openWizard();
+        perguntarHerancaSeCabe();
       } else {
         // No credentials saved - show welcome screen
         setAuthState('welcome');
@@ -579,6 +590,7 @@ function App() {
   const handleLoginSuccess = () => {
     setAddingPlaylist(false);
     setAuthState('authenticated');
+    perguntarHerancaSeCabe();
     // Primeira vez: fecha o fluxo de configuração (fundo, cor, tamanho).
     // Ao ADICIONAR uma playlist extra o assistente não volta.
     if (!setupWizard.isDone() && !addingPlaylist) openWizard();
@@ -735,6 +747,16 @@ function App() {
         )}
 
         {showWizard && <SetupWizard onFinish={closeWizard} />}
+
+        {perguntaHeranca && !showWizard && (
+          <HerancaDeProvedor
+            enabled={!activeReminder}
+            onDone={() => {
+              setPerguntaHeranca(false);
+              setFocusZone('content');
+            }}
+          />
+        )}
 
         {pedindoPinSair && resgatandoSair && (
           <PinRecovery

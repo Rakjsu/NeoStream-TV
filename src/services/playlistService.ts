@@ -4,7 +4,7 @@
 
 import { storage } from './storage';
 import { normalizarUrlDoServidor } from './api';
-import { scopedKey } from './profileScope';
+import { garantirDonoDosDados } from './profileScope';
 import { removeKey, writeJson } from './safeStorage';
 import type { Credentials } from '../types';
 
@@ -143,6 +143,8 @@ export const playlistService = {
 
     /** Registra (ou reaproveita) a playlist do login e a torna ativa. */
     registerFromLogin(credentials: Credentials): void {
+        // O dado de hoje fica com o provedor de hoje, antes de o ativo mudar
+        garantirDonoDosDados();
         const data = read();
         // Compara pela URL NORMALIZADA dos dois lados: entradas antigas
         // guardaram o link m3u inteiro (com usuário e senha na query) e agora
@@ -184,6 +186,7 @@ export const playlistService = {
         const data = read();
         const entry = data.playlists.find(p => p.id === id);
         if (!entry) return false;
+        garantirDonoDosDados();
         data.activeId = id;
         // Sem gravar a lista, NÃO troca a credencial: a lista e o espelho
         // apontariam para provedores diferentes depois do reload
@@ -193,14 +196,11 @@ export const playlistService = {
         try {
             localStorage.setItem('includeTV', String(entry.includeTV !== false));
             localStorage.setItem('includeVOD', String(entry.includeVOD !== false));
-            // Estado específico do provedor anterior (ids não valem no novo).
-            // Tem que ser a chave ESCOPADA: com um perfil próprio ativo, o
-            // dado real mora em `..__p_<id>` e apagar a base crua não fazia
-            // nada — "ligar e assistir" abria um canal do provedor anterior.
-            removeKey(scopedKey('neostream_last_channel'));
-            removeKey(scopedKey('neostream_zap_history'));
+            // Último canal e histórico de zap não são mais apagados aqui: ids
+            // não valem entre provedores, então cada provedor tem os seus
+            // (profileScope) e voltar para o A reencontra o que era dele.
         } catch {
-            // quota — segue sem limpar
+            // quota — as flags ficam como estavam
         }
         return true;
     },
