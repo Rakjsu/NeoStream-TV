@@ -9,6 +9,9 @@
 // ORIGINAIS: quem tem um provedor só não vê nada mudar e nada é copiado ou
 // apagado. Os outros provedores usam `<chave>[__p_<perfil>]__v_<marca>`.
 // Tema, texto, PIN e estatísticas de tempo são do aparelho/gosto: sem marca.
+// Endereço novo do mesmo provedor: a pergunta de herança oferece o dado de cada outro
+// provedor que tenha favoritos, listas, progresso ou ocultos (selo de episódios e
+// lembretes o app grava sozinho: vêm junto, mas não contam), até a pessoa responder.
 // O dono e o registro de uso dos provedores (`KEYS_ESCOPO_PROVEDOR`) vivem
 // enquanto o dado que eles descrevem existir: nenhum "apagar" os alcança.
 //
@@ -79,41 +82,60 @@ function marcaDoEndereco(limpa: string): string {
     return h.toString(36);
 }
 
+export interface Provedor { marca: string; nome: string; usuario: string }
+
+function provedorDeUrl(url: string | undefined | null, usuario: string | undefined | null): Provedor | null {
+    const endereco = url ? enderecoDoServidor(url) : null;
+    return endereco ? { marca: marcaDoEndereco(endereco), nome: endereco, usuario: (usuario ?? '').toLowerCase() } : null;
+}
+
+/** Provedor da playlist ativa na LISTA (sem olhar a credencial). */
+function provedorDaLista(): Provedor | null {
+    try {
+        const dados = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) || '{}') as {
+            activeId?: string; playlists?: Array<{ id?: string; url?: string; username?: string }>;
+        };
+        const p = dados.playlists?.find(x => x?.id === dados.activeId);
+        return provedorDeUrl(p?.url, p?.username);
+    } catch {
+        return null;
+    }
+}
+
 // Mesmo cuidado do activeProfileId: scopedKey roda em todo isFavorite()
 let marcaRaw = '';
-let marcaCache: string | null = null;
-let nomeCache = '';
+let provedorCache: Provedor | null = null;
 
-/** Marca do provedor ATIVO (playlist ativa; sem lista, a credencial), ou null. */
-export function marcaDoProvedorAtivo(): string | null {
+/** Provedor ATIVO: o da credencial em uso (é com ela que o app conversa); sem ela, o da lista. */
+function provedorAtivo(): Provedor | null {
     try {
         const lista = localStorage.getItem(PLAYLISTS_KEY) || '';
         const cred = localStorage.getItem(CREDENTIALS_KEY) || '';
         const raw = `${lista}|${cred}`;
         if (raw !== marcaRaw) {
             marcaRaw = raw;
-            let url: string | null = null;
+            let doCred: Provedor | null = null;
             try {
-                const dados = JSON.parse(lista || '{}') as { activeId?: string; playlists?: Array<{ id?: string; url?: string }> };
-                url = dados.playlists?.find(p => p?.id === dados.activeId)?.url ?? null;
+                const c = JSON.parse(cred || 'null') as { url?: string; username?: string } | null;
+                doCred = provedorDeUrl(c?.url, c?.username);
             } catch {
-                url = null;
+                doCred = null;
             }
-            if (!url) {
-                try {
-                    url = (JSON.parse(cred || 'null') as { url?: string } | null)?.url ?? null;
-                } catch {
-                    url = null;
-                }
-            }
-            const endereco = url ? enderecoDoServidor(url) : null;
-            marcaCache = endereco ? marcaDoEndereco(endereco) : null;
-            nomeCache = endereco ?? '';
+            provedorCache = doCred ?? provedorDaLista();
         }
-        return marcaCache;
+        return provedorCache;
     } catch {
         return null;
     }
+}
+
+/**
+ * Marca do provedor ATIVO, ou null. Vem da credencial, não da lista: se a
+ * lista não coube na memória (login com TV cheia) a credencial já aponta o
+ * provedor novo, e a marca da lista misturaria o dado dos dois.
+ */
+export function marcaDoProvedorAtivo(): string | null {
+    return provedorAtivo()?.marca ?? null;
 }
 
 function donoDosDados(): string | null {
@@ -125,13 +147,13 @@ function donoDosDados(): string | null {
 }
 
 /** Anota o provedor ativo como "usado agora": é a ordem que decide de onde vem a herança. */
-function registrarUso(): void {
-    const marca = marcaDoProvedorAtivo();
-    if (!marca) return;
-    const mapa = readJson<Record<string, { em: number; nome: string }>>(USO_KEY, {});
+function registrarUso(p: Provedor | null): void {
+    if (!p) return;
+    const marca = p.marca;
+    const mapa = readJson<Record<string, { em: number; nome: string; usuario?: string }>>(USO_KEY, {});
     // Sempre à frente dos outros, mesmo com o relógio da TV parado ou voltando
     const maisRecente = Math.max(0, ...Object.values(mapa).map(v => v?.em ?? 0));
-    mapa[marca] = { em: Math.max(Date.now(), maisRecente + 1), nome: nomeCache };
+    mapa[marca] = { em: Math.max(Date.now(), maisRecente + 1), nome: p.nome, usuario: p.usuario };
     const recentes = Object.entries(mapa).sort((x, y) => y[1].em - x[1].em).slice(0, 20);
     writeJson(USO_KEY, Object.fromEntries(recentes));
 }
@@ -148,15 +170,22 @@ function gravarDono(marca: string | null): boolean {
  * usado. Chamar no boot e ANTES de trocar de provedor, para o dado antigo
  * ficar com o provedor de onde ele veio. Devolve false se o dono não coube:
  * quem vai trocar de provedor não deve trocar, ou o dado do anterior passaria
- * a ser do novo.
+ * a ser do novo. `de`: o provedor que ERA o ativo, quando a credencial já é a
+ * do novo (login); sem ele vale o ativo.
  */
-export function garantirDonoDosDados(): boolean {
+export function garantirDonoDosDados(de?: Provedor | null): boolean {
     try {
-        registrarUso();
-        return gravarDono(marcaDoProvedorAtivo());
+        const p = de ?? provedorAtivo();
+        registrarUso(p);
+        return gravarDono(p?.marca ?? null);
     } catch {
         return false;
     }
+}
+
+/** Provedor da playlist ativa na lista: o "de antes" no login, que grava a credencial nova primeiro. */
+export function provedorAnterior(): Provedor | null {
+    return provedorDaLista();
 }
 
 /** Segunda tentativa do dono depois da troca, com a marca de ANTES dela. */
@@ -335,10 +364,15 @@ const BASES_DA_HERANCA = [
 ];
 
 /**
- * "Provedor vazio" não conta lembrete: o app arma e dispara lembretes sozinho
- * (um aviso aberto antes de a pessoa responder não pode matar a pergunta).
+ * O que decide "este provedor tem dado seu" (para perguntar, e para escolher a
+ * origem). Lembrete e selo de episódios novos copiam no "sim" mas não contam:
+ * o app os grava sozinho (abrir uma ficha de série já marca o selo), e um
+ * provedor só com isso não tem favorito nem progresso para trazer, nem para
+ * esconder a pergunta.
  */
-const BASES_DO_VAZIO = BASES_DA_HERANCA.filter(base => base !== 'neostream_reminders');
+const BASES_QUE_CONTAM = BASES_DA_HERANCA.filter(
+    base => base !== 'neostream_reminders' && base !== 'neostream_series_lastmod'
+);
 
 const vazio = (valor: string | null) => !valor || valor === '[]' || valor === '{}';
 
@@ -361,17 +395,17 @@ function chavesComDado(marca: string, bases: readonly string[] = BASES_DA_HERANC
 }
 
 /** Marcas que já deixaram dado ou rastro de uso, fora a do provedor ativo. */
-function marcasConhecidas(): Map<string, { em: number; nome: string }> {
-    const mapa = new Map<string, { em: number; nome: string }>();
-    const uso = readJson<Record<string, { em?: number; nome?: string }>>(USO_KEY, {});
-    for (const [marca, v] of Object.entries(uso)) mapa.set(marca, { em: v?.em ?? 0, nome: v?.nome ?? '' });
+function marcasConhecidas(): Map<string, { em: number; nome: string; usuario: string }> {
+    const mapa = new Map<string, { em: number; nome: string; usuario: string }>();
+    const uso = readJson<Record<string, { em?: number; nome?: string; usuario?: string }>>(USO_KEY, {});
+    for (const [marca, v] of Object.entries(uso)) mapa.set(marca, { em: v?.em ?? 0, nome: v?.nome ?? '', usuario: v?.usuario ?? '' });
     const dono = donoDosDados();
-    if (dono && !mapa.has(dono)) mapa.set(dono, { em: 0, nome: '' });
+    if (dono && !mapa.has(dono)) mapa.set(dono, { em: 0, nome: '', usuario: '' });
     try {
         for (let i = 0; i < localStorage.length; i++) {
             const nome = localStorage.key(i);
             const marca = nome ? partesDaChave(nome).marca : null;
-            if (marca && !mapa.has(marca)) mapa.set(marca, { em: 0, nome: '' });
+            if (marca && !mapa.has(marca)) mapa.set(marca, { em: 0, nome: '', usuario: '' });
         }
     } catch {
         // fica com o que já achou
@@ -379,58 +413,103 @@ function marcasConhecidas(): Map<string, { em: number; nome: string }> {
     return mapa;
 }
 
-/** De onde vem a herança: o provedor usado mais recentemente (antes do atual) que tem dado. */
-export function origemDaHeranca(): { marca: string; nome: string } | null {
-    const atual = marcaDoProvedorAtivo();
-    if (!atual) return null;
-    const candidatas = Array.from(marcasConhecidas())
-        .filter(([marca]) => marca !== atual && chavesComDado(marca).length > 0)
-        .sort((x, y) => y[1].em - x[1].em);
-    return candidatas.length ? { marca: candidatas[0][0], nome: candidatas[0][1].nome } : null;
+export interface OrigemDaHeranca { marca: string; nome: string }
+
+/**
+ * De onde pode vir a herança: todo outro provedor com dado seu. Primeiro o da
+ * mesma conta (mesmo usuário: é o painel que só mudou de endereço), depois o
+ * usado mais recentemente.
+ */
+export function origensDaHeranca(): OrigemDaHeranca[] {
+    const ativo = provedorAtivo();
+    if (!ativo) return [];
+    const mesmaConta = (v: { usuario: string }) => (ativo.usuario && v.usuario === ativo.usuario ? 1 : 0);
+    return Array.from(marcasConhecidas())
+        .filter(([marca]) => marca !== ativo.marca && chavesComDado(marca, BASES_QUE_CONTAM).length > 0)
+        .sort((x, y) => mesmaConta(y[1]) - mesmaConta(x[1]) || y[1].em - x[1].em)
+        .map(([marca, v]) => ({ marca, nome: v.nome }));
 }
 
-function jaPerguntou(marca: string): boolean {
+/** A origem que a pergunta oferece primeiro. */
+export function origemDaHeranca(): OrigemDaHeranca | null {
+    return origensDaHeranca()[0] ?? null;
+}
+
+const PENDENTE_KEY = 'neostream_heranca_pendente';
+
+function lerMarcas(chave: string): string[] {
     try {
-        const lista: unknown = JSON.parse(localStorage.getItem(HERANCA_KEY) || '[]');
-        return Array.isArray(lista) && lista.includes(marca);
+        const lista: unknown = JSON.parse(localStorage.getItem(chave) || '[]');
+        return Array.isArray(lista) ? lista.filter((m): m is string => typeof m === 'string') : [];
     } catch {
-        return false;
+        return [];
     }
 }
 
-function marcarPerguntada(marca: string): void {
-    try {
-        const lista: unknown = JSON.parse(localStorage.getItem(HERANCA_KEY) || '[]');
-        const novos = Array.isArray(lista) ? lista : [];
-        if (!novos.includes(marca)) novos.push(marca);
-        writeJson(HERANCA_KEY, novos);
-    } catch {
-        // sem espaço: pergunta de novo na próxima abertura, sem dano
-    }
+function anexarMarca(chave: string, marca: string): void {
+    const lista = lerMarcas(chave);
+    if (lista.includes(marca)) return;
+    // sem espaço: pergunta de novo na próxima abertura, sem dano
+    writeJson(chave, [...lista, marca]);
 }
 
-/** Provedor ativo sem dado nenhum e outro com dado: vale perguntar (uma vez). */
+/**
+ * Provedor ativo com dado de outro e sem dado seu: vale perguntar. Pergunta
+ * até a pessoa responder Sim ou Não: depois de um Voltar ("decide depois") o
+ * provedor segue pendente mesmo que ela já tenha assistido algo nele.
+ */
 export function devoOferecerHeranca(): boolean {
     const marca = marcaDoProvedorAtivo();
-    if (!marca || !donoDosDados() || jaPerguntou(marca)) return false;
-    if (chavesComDado(marca, BASES_DO_VAZIO).length > 0) return false;
-    return origemDaHeranca() !== null;
+    if (!marca || !donoDosDados() || lerMarcas(HERANCA_KEY).includes(marca)) return false;
+    if (origensDaHeranca().length === 0) return false;
+    if (lerMarcas(PENDENTE_KEY).includes(marca)) return true;
+    return chavesComDado(marca, BASES_QUE_CONTAM).length === 0;
 }
 
-/** Responde "não": não pergunta mais para este provedor. */
+/** "Decide depois" (Voltar, Assistir agora): segue perguntando mesmo depois de o provedor ganhar dado. */
+export function adiarHeranca(): void {
+    const marca = marcaDoProvedorAtivo();
+    if (marca && !lerMarcas(HERANCA_KEY).includes(marca)) anexarMarca(PENDENTE_KEY, marca);
+}
+
+/** Responde "não": não pergunta mais para este provedor (as Configurações reabrem). */
 export function recusarHeranca(): void {
     const marca = marcaDoProvedorAtivo();
-    if (marca) marcarPerguntada(marca);
+    if (marca) anexarMarca(HERANCA_KEY, marca);
+}
+
+/**
+ * Junta o dado do provedor de origem ao que o ativo já tem, sem perder nada
+ * do ativo: listas somam o que falta, mapas (progresso) ficam com o do ativo
+ * nos ids que os dois têm.
+ */
+function juntar(destino: string, origem: string): string {
+    try {
+        const d: unknown = JSON.parse(destino);
+        const o: unknown = JSON.parse(origem);
+        if (Array.isArray(d) && Array.isArray(o)) {
+            const tem = new Set(d.map(x => JSON.stringify(x)));
+            return JSON.stringify([...d, ...o.filter(x => !tem.has(JSON.stringify(x)))]);
+        }
+        if (d && o && typeof d === 'object' && typeof o === 'object' && !Array.isArray(d) && !Array.isArray(o)) {
+            return JSON.stringify({ ...o, ...d });
+        }
+    } catch {
+        // conteúdo estranho: fica o do ativo
+    }
+    return destino;
 }
 
 /**
  * Responde "sim": COPIA (nunca move) o dado do provedor de origem para o ativo,
- * de todos os perfis. Sem espaço, desfaz o que copiou nesta chamada, devolve
- * false e não marca como respondida: o provedor segue vazio e a pergunta volta.
+ * de todos os perfis, juntando ao que o ativo já tem. Sem espaço, desfaz o que
+ * copiou nesta chamada, devolve false e não marca como respondida.
  */
-export function aceitarHeranca(): boolean {
+export function aceitarHeranca(marcaDaOrigem?: string): boolean {
     const atual = marcaDoProvedorAtivo();
-    const origem = origemDaHeranca();
+    const origem = marcaDaOrigem
+        ? origensDaHeranca().find(o => o.marca === marcaDaOrigem) ?? null
+        : origemDaHeranca();
     if (!atual || !origem) return false;
     const sufixo = atual === donoDosDados() ? '' : `${SUFIXO_PROVEDOR}${atual}`;
     const feitas: Array<{ chave: string; antes: string | null }> = [];
@@ -445,8 +524,10 @@ export function aceitarHeranca(): boolean {
         const destino = `${p.base}${p.perfil !== null ? `${SUFFIX}${p.perfil}` : ''}${sufixo}`;
         try {
             const antes = localStorage.getItem(destino);
-            if (!vazio(antes)) continue; // já tem conteúdo próprio
-            if (!writeRaw(destino, localStorage.getItem(nome) as string).ok) {
+            const doOrigem = localStorage.getItem(nome) as string;
+            const novo = vazio(antes) ? doOrigem : juntar(antes as string, doOrigem);
+            if (novo === antes) continue;
+            if (!writeRaw(destino, novo).ok) {
                 desfazer();
                 return false;
             }
@@ -456,6 +537,6 @@ export function aceitarHeranca(): boolean {
             return false;
         }
     }
-    marcarPerguntada(atual);
+    anexarMarca(HERANCA_KEY, atual);
     return true;
 }

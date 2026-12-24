@@ -25,7 +25,7 @@ import type { Credentials } from './types';
 import { parentalService } from './services/parentalService';
 import { PinPrompt, PinRecovery } from './components/PinPrompt';
 import { profileService } from './services/profileService';
-import { migrateScopeOnce, migrateHiddenScope, garantirDonoDosDados, devoOferecerHeranca } from './services/profileScope';
+import { migrateScopeOnce, migrateHiddenScope, garantirDonoDosDados, devoOferecerHeranca, adiarHeranca } from './services/profileScope';
 import { storageSchema } from './services/storageSchema';
 import { accountService } from './services/accountService';
 import { bootLastChannel } from './services/liveExtras';
@@ -427,6 +427,8 @@ function App() {
   // Pergunta de herança (item 18). Com um aviso de lembrete no ar a zona é
   // dele: ele devolve 'overlay' (a pergunta) ao fechar, não 'content'.
   const perguntarHerancaSeCabe = useCallback(() => {
+    // A resposta vale para a casa toda: não é para a criança dar (as Configurações a reabrem)
+    if (profileService.getActiveProfile()?.isKids) return;
     if (!devoOferecerHeranca()) return;
     setPerguntaHeranca(true);
     if (abertoRef.current) zoneBeforeReminder.current = 'overlay';
@@ -764,6 +766,7 @@ function App() {
               setPedindoPinSair(false);
               setResgatandoSair(false);
               // A pergunta de herança fica pendente: volta na próxima abertura
+              if (perguntaHeranca) adiarHeranca();
               setPerguntaHeranca(false);
               setFocusZone(proximo ? 'overlay' : 'content');
             }}

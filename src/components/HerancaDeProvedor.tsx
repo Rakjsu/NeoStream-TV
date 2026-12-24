@@ -1,10 +1,11 @@
-// Pergunta única ao entrar num provedor sem dado nenhum quando outro tem
-// favoritos e progresso (item 18): o provedor que só mudou de endereço traz
-// tudo de volta com um OK; um provedor de verdade novo recebe "Não".
+// Pergunta ao entrar num provedor sem dado nenhum quando outro tem favoritos e
+// progresso (item 18): o provedor que só mudou de endereço traz tudo de volta
+// com um OK; um provedor de verdade novo recebe "Não". Também abre pelas
+// Configurações, para quem respondeu Não (ou Voltar) e se arrependeu.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
-import { aceitarHeranca, recusarHeranca, origemDaHeranca } from '../services/profileScope';
+import { aceitarHeranca, recusarHeranca, adiarHeranca, origensDaHeranca } from '../services/profileScope';
 import './SystemOverlays.css';
 
 interface Props {
@@ -14,34 +15,49 @@ interface Props {
     enabled?: boolean;
 }
 
-export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
-    // 0 = Trazer, 1 = Não trazer. O padrão é a escolha que não copia nada
-    const [indice, setIndice] = useState(1);
-    const [aviso, setAviso] = useState('');
-    // Lido uma vez: depois de copiar, a origem muda
-    const [origem] = useState(() => origemDaHeranca()?.nome || 'o provedor anterior');
+/** O OK de quem apertou de novo achando que o login não pegou não pode virar um "Não" */
+const SEM_OK_ATE_MS = 1000;
 
-    const escolher = (trazer: boolean) => {
-        if (trazer) {
-            if (!aceitarHeranca()) {
+export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
+    // Lido uma vez: depois de copiar, as origens mudam
+    const [origens] = useState(() => origensDaHeranca());
+    const nomeDe = (i: number) => origens[i].nome || (origens.length > 1 ? `provedor anterior ${i + 1}` : 'o provedor anterior');
+    // 0..n-1 = trazer de cada origem, n = Não trazer. O padrão é a escolha que não copia nada
+    const naoTrazer = origens.length;
+    const [indice, setIndice] = useState(naoTrazer);
+    const [aviso, setAviso] = useState('');
+    const [passouOPrimeiroSegundo, setPassou] = useState(false);
+    useEffect(() => {
+        const t = setTimeout(() => setPassou(true), SEM_OK_ATE_MS);
+        return () => clearTimeout(t);
+    }, []);
+
+    const escolher = (i: number) => {
+        if (i < naoTrazer) {
+            if (!aceitarHeranca(origens[i].marca)) {
                 setAviso('Sem espaço na TV para trazer tudo. Tente de novo depois de limpar algo em Configurações.');
                 return;
             }
-        } else {
-            recusarHeranca();
+            onDone(true);
+            return;
         }
-        onDone(trazer);
+        if (!passouOPrimeiroSegundo) return;
+        recusarHeranca();
+        onDone(false);
     };
 
     useTVNavigation({
         enabled,
         onNavigate: (direction) => {
-            if (direction === 'left') setIndice(0);
-            else if (direction === 'right') setIndice(1);
+            if (direction === 'left' || direction === 'up') setIndice(i => Math.max(0, i - 1));
+            else setIndice(i => Math.min(naoTrazer, i + 1));
         },
-        onEnter: () => escolher(indice === 0),
+        onEnter: () => escolher(indice),
         // Voltar é "não agora": pergunta de novo na próxima abertura, sem copiar nada
-        onBack: () => onDone(false),
+        onBack: () => {
+            adiarHeranca();
+            onDone(false);
+        },
     });
 
     return (
@@ -50,15 +66,19 @@ export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
                 <h2 className="sysov-title">Trazer favoritos e progresso?</h2>
                 <p className="sysov-subtitle">Este provedor ainda não tem nada seu</p>
                 <p className="sysov-empty">
-                    Se ele só mudou de endereço, traga de {origem} os favoritos, as listas, o Continuar Assistindo,
-                    os lembretes e os canais ocultos. Se é outro provedor, escolha Não: os números dos canais e filmes não são os mesmos.
+                    {origens.length > 1
+                        ? 'Se ele só mudou de endereço, escolha de qual endereço trazer os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.'
+                        : `Se ele só mudou de endereço, traga de ${nomeDe(0)} os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.`}
+                    {' '}Se é outro provedor, escolha Não: os números dos canais e filmes não são os mesmos.
                 </p>
                 {aviso && <p className="sysov-empty">{aviso}</p>}
                 <div className="sysov-actions">
-                    <button className={`sysov-btn ${indice === 0 ? 'tv-focused' : ''}`} onClick={() => escolher(true)}>
-                        Trazer tudo
-                    </button>
-                    <button className={`sysov-btn ${indice === 1 ? 'tv-focused' : ''}`} onClick={() => escolher(false)}>
+                    {origens.map((o, i) => (
+                        <button key={o.marca} className={`sysov-btn ${indice === i ? 'tv-focused' : ''}`} onClick={() => escolher(i)}>
+                            {origens.length > 1 ? `Trazer de ${nomeDe(i)}` : 'Trazer tudo'}
+                        </button>
+                    ))}
+                    <button className={`sysov-btn ${indice === naoTrazer ? 'tv-focused' : ''}`} onClick={() => escolher(naoTrazer)}>
                         Não trazer
                     </button>
                 </div>

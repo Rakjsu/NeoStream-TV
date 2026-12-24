@@ -10,6 +10,7 @@ import { progressService } from './progressService';
 import { hiddenChannels } from './liveExtras';
 import {
     scopedKey, garantirDonoDosDados, devoOferecerHeranca, aceitarHeranca, recusarHeranca, purgeProfileData, origemDaHeranca,
+    origensDaHeranca, adiarHeranca,
 } from './profileScope';
 import { keysOfGroup, resetGroup } from './dataReset';
 
@@ -391,5 +392,129 @@ describe('o que a herança traz', () => {
         expect(devoOferecerHeranca()).toBe(true);
         expect(aceitarHeranca()).toBe(true);
         expect(hiddenChannels.get().has(7)).toBe(true);
+    });
+});
+
+describe('o que decide "este provedor tem dado seu"', () => {
+    const A2 = { ...A, url: 'http://a2.tv' };
+    const selo = () => localStorage.setItem(scopedKey('neostream_series_lastmod'), JSON.stringify({ '77': '1700000000' }));
+
+    function comFavoritoNoA() {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
+    }
+
+    it('abrir a ficha de uma série (o selo de episódios novos) não encerra a pergunta', () => {
+        comFavoritoNoA();
+        entrar(A2);
+        selo(); // sem Voltar: só o selo gravado pelo app não faz o provedor "ter dado"
+        expect(devoOferecerHeranca()).toBe(true);
+        adiarHeranca(); // Voltar: "decide depois"
+        expect(devoOferecerHeranca()).toBe(true);
+    });
+
+    it('provedor só com selo ou só com lembrete não vira a origem no lugar do que tem favoritos', () => {
+        comFavoritoNoA();
+        entrar(B);
+        selo();
+        localStorage.setItem(scopedKey('neostream_reminders'), JSON.stringify([{ id: 'r', startMs: 1 }]));
+        entrar(A2);
+        expect(origemDaHeranca()?.nome).toContain('painel-a.tv');
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
+    });
+
+    it('o selo e os lembretes do provedor de origem vêm junto no "sim"', () => {
+        comFavoritoNoA();
+        selo();
+        localStorage.setItem(scopedKey('neostream_reminders'), JSON.stringify([{ id: 'r', startMs: 1 }]));
+        entrar(A2);
+        expect(aceitarHeranca()).toBe(true);
+        expect(localStorage.getItem(scopedKey('neostream_series_lastmod'))).toContain('1700000000');
+        expect(localStorage.getItem(scopedKey('neostream_reminders'))).toContain('"r"');
+    });
+
+    it('Voltar e depois assistir algo no provedor novo: a pergunta continua, e o "sim" junta sem perder o que é dele', () => {
+        comFavoritoNoA();
+        progressService.saveMovie(filme('500'));
+        entrar(A2);
+        adiarHeranca();
+        progressService.saveMovie(filme('900', 60));
+        storage.addFavorite({ id: '5', type: 'channel', title: 'do novo' });
+        expect(devoOferecerHeranca()).toBe(true);
+        expect(aceitarHeranca()).toBe(true);
+        expect(progressService.getMovie('500')).not.toBeNull();
+        expect(progressService.getMovie('900')).not.toBeNull();
+        expect(storage.getFavorites().map(f => f.title).sort()).toEqual(['Globo', 'do novo']);
+        expect(devoOferecerHeranca()).toBe(false);
+    });
+
+    it('sem o Voltar, quem já assistiu algo no provedor novo não é perguntado', () => {
+        comFavoritoNoA();
+        entrar(A2);
+        progressService.saveMovie(filme('900', 60));
+        expect(devoOferecerHeranca()).toBe(false);
+    });
+
+    it('depois do Não a pergunta não volta, mesmo adiada antes', () => {
+        comFavoritoNoA();
+        entrar(A2);
+        adiarHeranca();
+        recusarHeranca();
+        expect(devoOferecerHeranca()).toBe(false);
+    });
+});
+
+describe('qual provedor oferecer quando há mais de um com dado', () => {
+    const UB = { ...B, username: 'ub' };
+    const B2 = { url: 'http://b-novo.tv', username: 'ub', password: 'p' };
+
+    it('o painel novo da mesma conta vem primeiro, e o outro continua na lista (nada some com um Não)', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'do A' });
+        entrar(UB);
+        storage.addFavorite({ id: '2', type: 'channel', title: 'do B' });
+        const idA = playlistService.list().find(p => p.url.includes('painel-a'))!.id;
+        playlistService.setActive(idA); // usa o A enquanto o B está fora
+        entrar(B2);
+        const origens = origensDaHeranca();
+        expect(origens.map(o => o.nome)).toEqual(['painel-b.tv', 'painel-a.tv:8080']);
+        recusarHeranca();
+        expect(devoOferecerHeranca()).toBe(false);
+        // O caminho de volta pelas Configurações oferece as duas, e cada uma traz só o que é dela
+        expect(origensDaHeranca()).toHaveLength(2);
+        expect(aceitarHeranca(origens[1].marca)).toBe(true);
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['do A']);
+    });
+
+    it('sem a mesma conta, vale o provedor usado por último, inclusive o que a pessoa escolheu em "Usar outra playlist"', () => {
+        const UA = { ...A, username: 'ua' };
+        entrar(UA);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'do A' });
+        entrar(UB);
+        storage.addFavorite({ id: '2', type: 'channel', title: 'do B' });
+        const id = (parte: string) => playlistService.list().find(p => p.url.includes(parte))!.id;
+        playlistService.setActive(id('painel-a')); // boot no A
+        playlistService.setActive(id('painel-b')); // "Usar B" na tela sem conexão, sem recarregar
+        playlistService.clearAll();
+        storage.clearCredentials();
+        entrar({ url: 'http://novo.tv', username: 'uc', password: 'p' });
+        expect(origemDaHeranca()?.nome).toBe('painel-b.tv');
+    });
+});
+
+describe('login com a memória cheia demais para a lista de playlists', () => {
+    it('a credencial manda: o provedor novo não mostra nem grava no dado do anterior', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
+        comTeto(60);
+        entrar({ url: 'http://b.tv', username: 'u', password: 'p' }); // a credencial cabe (é menor); a entrada nova da lista não
+        expect(playlistService.list()).toHaveLength(1);
+        expect(storage.getCredentials()?.url).toBe('http://b.tv');
+        expect(storage.getFavorites()).toEqual([]);
     });
 });

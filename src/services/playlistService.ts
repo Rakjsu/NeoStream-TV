@@ -4,7 +4,7 @@
 
 import { storage } from './storage';
 import { normalizarUrlDoServidor } from './api';
-import { garantirDonoDosDados, garantirDonoDe, marcaDoProvedorAtivo } from './profileScope';
+import { garantirDonoDosDados, garantirDonoDe, provedorAnterior } from './profileScope';
 import { removeKey, writeJson } from './safeStorage';
 import type { Credentials } from '../types';
 
@@ -143,9 +143,10 @@ export const playlistService = {
 
     /** Registra (ou reaproveita) a playlist do login e a torna ativa. */
     registerFromLogin(credentials: Credentials): void {
-        // O dado de hoje fica com o provedor de hoje, antes de o ativo mudar
-        const anterior = marcaDoProvedorAtivo();
-        garantirDonoDosDados();
+        // O dado de hoje fica com o provedor de hoje, antes de o ativo mudar. O
+        // Login já gravou a credencial NOVA: o "de antes" é o da lista.
+        const anterior = provedorAnterior();
+        garantirDonoDosDados(anterior);
         const data = read();
         // Compara pela URL NORMALIZADA dos dois lados: entradas antigas
         // guardaram o link m3u inteiro (com usuário e senha na query) e agora
@@ -183,7 +184,7 @@ export const playlistService = {
         // Sem espaço para o dono lá em cima, tenta de novo com a marca de ANTES
         // da troca (o write acima já podou o que era descartável). Sem
         // anterior é o primeiro login: o dado que vier é deste provedor.
-        if (!garantirDonoDe(anterior)) return;
+        if (!garantirDonoDe(anterior?.marca ?? null)) return;
         garantirDonoDosDados();
     },
 
@@ -199,6 +200,8 @@ export const playlistService = {
         // apontariam para provedores diferentes depois do reload
         if (!write(data)) return false;
         storage.saveCredentials({ url: entry.url, username: entry.username, password: entry.password });
+        // O provedor novo também conta como "usado agora" (é de onde a herança escolhe a origem)
+        garantirDonoDosDados();
         // Flags de TV/VOD acompanham a playlist
         try {
             localStorage.setItem('includeTV', String(entry.includeTV !== false));

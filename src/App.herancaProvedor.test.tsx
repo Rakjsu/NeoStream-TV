@@ -14,7 +14,7 @@ import { storage } from './services/storage';
 import { playlistService } from './services/playlistService';
 import { progressService } from './services/progressService';
 import { reminderService } from './services/reminderService';
-import { garantirDonoDosDados, scopedKey } from './services/profileScope';
+import { garantirDonoDosDados, scopedKey, devoOferecerHeranca } from './services/profileScope';
 import { useFocusZone } from './contexts/FocusContext';
 import { useTVNavigation } from './hooks/useTVNavigation';
 import type { AuthResponse } from './types';
@@ -59,14 +59,22 @@ vi.mock('./pages/Login', () => ({
         }} />
     ),
 }));
+vi.mock('./pages/Welcome', () => ({
+    Welcome: ({ onGoToLogin }: { onGoToLogin: () => void }) => <button data-testid="boas-vindas" onClick={onGoToLogin} />,
+}));
 vi.mock('./components/Sidebar', () => ({
-    Sidebar: ({ onItemSelect }: { onItemSelect: (p: string) => void }) => (
-        <button data-testid="ir-config" onClick={() => onItemSelect('settings')} />
+    Sidebar: ({ onItemSelect, onLogout }: { onItemSelect: (p: string) => void; onLogout: () => void }) => (
+        <>
+            <button data-testid="ir-config" onClick={() => onItemSelect('settings')} />
+            <button data-testid="sair" onClick={onLogout} />
+        </>
     ),
 }));
 vi.mock('./components/ProfileManager', () => ({ ProfileManager: () => null }));
 vi.mock('./components/GlobalSearch', () => ({ GlobalSearch: () => null }));
-vi.mock('./components/SetupWizard', () => ({ SetupWizard: () => null }));
+vi.mock('./components/SetupWizard', () => ({
+    SetupWizard: ({ onFinish }: { onFinish: () => void }) => <button data-testid="assistente" onClick={onFinish} />,
+}));
 
 const A = { url: 'http://painel-a.tv', username: 'u', password: 'p' };
 const B = { url: 'http://painel-b.tv', username: 'u', password: 'p' };
@@ -186,6 +194,39 @@ describe('pergunta de herança no boot', () => {
         expect(teclasDaPagina).toEqual(['live:left']);
         expect(storage.getFavorites()).toEqual([]);
         expect(localStorage.getItem('neostream_heranca_perguntada')).toBeNull();
+        // Pendente de verdade: mesmo depois de assistir algo no provedor novo, ela volta
+        progressService.saveMovie({ id: '900', name: 'Outro', time: 60, duration: 7200 });
+        expect(devoOferecerHeranca()).toBe(true);
+    });
+});
+
+describe('perfil Kids ativo', () => {
+    it('não recebe a pergunta (a resposta valeria para a casa toda) e ela não é dada como respondida', async () => {
+        localStorage.setItem('neostream_tv_profiles', JSON.stringify({
+            profiles: [{ id: 'kids-default', name: 'Kids', avatar: '👶', isKids: true, createdAt: '', lastUsed: '' }],
+            activeProfileId: 'kids-default',
+        }));
+        tvComOADoA();
+        await montar();
+        expect(pergunta()).toBeNull();
+        expect(zona()).toBe('content');
+        expect(localStorage.getItem('neostream_heranca_perguntada')).toBeNull();
+    });
+});
+
+describe('assistente de primeira configuração com a pergunta pendente', () => {
+    it('fechar o assistente devolve a zona à pergunta: a página de baixo segue muda', async () => {
+        tvComOADoA();
+        localStorage.removeItem('neostream_wizard_done');
+        await montar();
+        screen.getByTestId('assistente');
+        expect(pergunta(), 'a pergunta espera o assistente').toBeNull();
+
+        act(() => { screen.getByTestId('assistente').click(); });
+        expect(pergunta()).not.toBeNull();
+        expect(zona()).toBe('overlay');
+        esquerda();
+        expect(teclasDaPagina).toEqual([]);
     });
 });
 
@@ -222,6 +263,55 @@ describe('➕ Adicionar playlist', () => {
         deslocamento = 4.5 * 60_000;
         act(() => { vi.advanceTimersByTime(4.5 * 60_000); });
         expect(aviso(), 'o aviso do provedor antigo não pode subir no novo').toBeNull();
+    });
+});
+
+describe('Sair e entrar em outro provedor', () => {
+    it('o lembrete do A não avisa dentro do B', async () => {
+        entrar(A);
+        garantirDonoDosDados();
+        await montar();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const agora = Date.now();
+        let deslocamento = 0;
+        vi.spyOn(Date, 'now').mockImplementation(() => agora + deslocamento);
+        act(() => {
+            reminderService.toggle({ streamId: 120, channelName: 'Globo A', programTitle: 'Jogo do A', startMs: agora + 5 * 60_000 });
+        });
+
+        const disparos: string[] = [];
+        const cancelar = reminderService.subscribe(r => disparos.push(r.programTitle));
+
+        act(() => { screen.getByTestId('sair').click(); });
+        // Sem provedor ativo não há lembrete para armar: nada dispara na tela de boas-vindas
+        deslocamento = 4.5 * 60_000;
+        act(() => { vi.advanceTimersByTime(4.5 * 60_000); });
+        expect(disparos, 'o Sair tem de desarmar os timers do provedor anterior').toEqual([]);
+
+        act(() => { screen.getByTestId('boas-vindas').click(); });
+        act(() => { screen.getByTestId('entrar-b').click(); });
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(aviso(), 'o aviso do provedor antigo não pode subir depois do Sair').toBeNull();
+        cancelar();
+    });
+});
+
+describe('"Trazer tudo" com lembrete próximo', () => {
+    it('o lembrete trazido ganha timer na hora e o aviso sobe', async () => {
+        tvComOADoA();
+        const comeca = Date.now() + 61_500; // avisa 1 min antes: sobe em ~1,5 s
+        // O lembrete é do A: grava na chave dele (a do dono, sem marca)
+        localStorage.setItem('neostream_reminders', JSON.stringify([
+            { id: '9|1', streamId: 9, channelName: 'Canal 9', programTitle: 'Jogo do A', startMs: comeca },
+        ]));
+        await montar();
+        esquerda();
+        ok();
+        expect(pergunta()).toBeNull();
+        expect(aviso()).toBeNull();
+
+        await act(async () => { await new Promise(r => setTimeout(r, 2200)); });
+        expect(aviso(), 'sem reminderService.reset() depois de trazer, o lembrete trazido não tem timer').toContain('Jogo do A');
     });
 });
 
