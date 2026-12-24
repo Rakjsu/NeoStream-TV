@@ -11,7 +11,7 @@
 //   - ← dava toques mortos (o índice andava, o anel não);
 //   - ← mandava o foco pra barra lateral com o anel no MEIO da linha (a
 //     coluna era calculada sobre o índice fantasma, que estava na coluna 0);
-//   - ↑ subia pra coluna errada (andava 6 a partir do fantasma).
+//   - ↑ subia pra coluna errada (andava uma linha a partir do fantasma).
 //
 // O teste monta a PÁGINA DE VERDADE e dirige tudo pelo controle. Só a rede
 // (API/EPG) e o player são dublês.
@@ -29,6 +29,7 @@ vi.mock('../components/VideoPlayer', () => ({
 }));
 
 import { LiveTV } from './LiveTV';
+import { COLUNAS_DA_GRADE } from './liveTvGrade';
 
 // Nomes sem número nem sufixo de qualidade: o 🧬 agrupar variantes não pode
 // juntar dois deles num card só
@@ -119,81 +120,86 @@ afterEach(async () => {
     vi.restoreAllMocks();
 });
 
+// As colunas vêm da mesma constante que o CSS e o D-pad usam: o teste vale para
+// qualquer número, desde que NOMES tenha canais para 2 linhas cheias + 1.
+const COLS = COLUNAS_DA_GRADE;
+
 describe('TV ao vivo: o anel de foco e o índice das setas são o MESMO número (T126)', () => {
     it('ocultar o último card da grade e apertar ← anda um card, não foge pra barra lateral', async () => {
-        // 13 canais: 2 linhas cheias de 6 + "Mike" sozinho na coluna 0 da 3ª
-        await montarPagina(13);
+        // 2 linhas cheias + o último sozinho na coluna 0 da 3ª (Kilo, com 5 colunas)
+        await montarPagina(2 * COLS + 1);
         await tecla('ArrowDown');
         await tecla('ArrowDown');
-        expect(anel()).toBe('Mike');
+        expect(anel()).toBe(NOMES[2 * COLS]);
 
-        // 🔵 oculta o Mike: o anel cai no novo último card, Lima (coluna 5)
+        // 🔵 oculta o último: o anel cai no novo último card, na última coluna
         await tecla('ColorF3Blue');
-        expect(screen.queryByText('Mike')).toBeNull();
-        expect(anel()).toBe('Lima');
+        expect(screen.queryByText(NOMES[2 * COLS])).toBeNull();
+        expect(anel()).toBe(NOMES[2 * COLS - 1]);
 
-        // ← com o anel na coluna 5 vai pra coluna 4. Antes a coluna era
-        // calculada sobre o índice do Mike (coluna 0) e o foco ia pra sidebar.
+        // ← com o anel na última coluna vai pra penúltima. Antes a coluna era
+        // calculada sobre o índice do card ocultado (coluna 0) e o foco ia pra sidebar.
         await tecla('ArrowLeft');
         expect(setFocusZone).not.toHaveBeenCalledWith('sidebar');
-        expect(anel()).toBe('Kilo');
+        expect(anel()).toBe(NOMES[2 * COLS - 2]);
     });
 
     it('depois de ocultar o último card, ↑ sobe na MESMA coluna que o anel mostra', async () => {
-        await montarPagina(13);
+        await montarPagina(2 * COLS + 1);
         await tecla('ArrowDown');
         await tecla('ArrowDown');
         await tecla('ColorF3Blue');
-        expect(anel()).toBe('Lima');
+        expect(anel()).toBe(NOMES[2 * COLS - 1]);
 
-        // Lima está na linha 2, coluna 5 → ↑ é Foxtrot (linha 1, coluna 5).
-        // Antes subia 6 a partir do índice fantasma e caía em Golf (coluna 0).
+        // O anel está na linha 1, última coluna → ↑ é o card da linha 0 na mesma
+        // coluna. Antes subia uma linha a partir do índice fantasma e caía na coluna 0.
         await tecla('ArrowUp');
-        expect(anel()).toBe('Foxtrot');
+        expect(anel()).toBe(NOMES[COLS - 1]);
         expect(setFocusZone).not.toHaveBeenCalled();
     });
 
     it('várias ocultações seguidas no fim da grade: cada ← move o anel (nenhum toque morto)', async () => {
-        // 12 canais: 2 linhas cheias; o anel vai pro último (Lima, coluna 5)
-        await montarPagina(12);
+        // 2 linhas cheias; o anel vai pro último card (última coluna da linha 1)
+        await montarPagina(2 * COLS);
         await tecla('ArrowDown');
-        for (let i = 0; i < 5; i++) await tecla('ArrowRight');
-        expect(anel()).toBe('Lima');
+        for (let i = 0; i < COLS - 1; i++) await tecla('ArrowRight');
+        expect(anel()).toBe(NOMES[2 * COLS - 1]);
 
-        // Quatro 🔵 seguidos: Lima, Kilo, Juliet e India somem; o anel acaba em Hotel
-        for (const nome of ['Lima', 'Kilo', 'Juliet', 'India']) {
-            expect(anel()).toBe(nome);
+        // Ocultações seguidas até sobrar o anel na coluna 1 da linha 1
+        const sobram = COLS + 2;
+        for (let i = 2 * COLS - 1; i >= sobram; i--) {
+            expect(anel()).toBe(NOMES[i]);
             await tecla('ColorF3Blue');
-            expect(screen.queryByText(nome)).toBeNull();
+            expect(screen.queryByText(NOMES[i])).toBeNull();
         }
-        expect(anel()).toBe('Hotel');
+        expect(anel()).toBe(NOMES[COLS + 1]);
 
-        // Hotel é linha 1, coluna 1: o PRIMEIRO ← já tem de ir pro Golf
+        // Linha 1, coluna 1: o PRIMEIRO ← já tem de ir pra coluna 0
         await tecla('ArrowLeft');
-        expect(anel()).toBe('Golf');
+        expect(anel()).toBe(NOMES[COLS]);
         // e o segundo (coluna 0) é o que sai pra barra lateral
         expect(setFocusZone).not.toHaveBeenCalled();
         await tecla('ArrowLeft');
         expect(setFocusZone).toHaveBeenCalledWith('sidebar');
-        expect(anel()).toBe('Golf');
+        expect(anel()).toBe(NOMES[COLS]);
     });
 
     it('a grade encolheu pra uma linha só: ↑ vai pro cabeçalho, não pro primeiro card', async () => {
-        // 8 canais: Hotel é linha 1, coluna 1
-        await montarPagina(8);
+        // Uma linha cheia + 2: o anel começa na linha 1, coluna 1
+        await montarPagina(COLS + 2);
         await tecla('ArrowDown');
         await tecla('ArrowRight');
-        expect(anel()).toBe('Hotel');
+        expect(anel()).toBe(NOMES[COLS + 1]);
 
-        // Ocultar Hotel e Golf: sobram 6 canais, uma linha só; o anel cai em Foxtrot
+        // Ocultar os dois da linha 1: sobra uma linha só; o anel cai no último card
         await tecla('ColorF3Blue');
-        expect(anel()).toBe('Golf');
+        expect(anel()).toBe(NOMES[COLS]);
         await tecla('ColorF3Blue');
-        expect(anel()).toBe('Foxtrot');
+        expect(anel()).toBe(NOMES[COLS - 1]);
 
-        // Foxtrot está na PRIMEIRA linha: ↑ sai da grade pro cabeçalho.
-        // Antes o índice fantasma (7, linha 1) fazia ↑ "subir uma linha" e o
-        // anel saltava pro Bravo (7 - 6), sem chegar ao cabeçalho neste toque.
+        // O anel está na PRIMEIRA linha: ↑ sai da grade pro cabeçalho.
+        // Antes o índice fantasma (linha 1) fazia ↑ "subir uma linha" e o
+        // anel saltava pra outro card, sem chegar ao cabeçalho neste toque.
         await tecla('ArrowUp');
         expect(anel()).toBeNull();
         // O cabeçalho entra pela busca (índice 0 da zona)
@@ -201,8 +207,8 @@ describe('TV ao vivo: o anel de foco e o índice das setas são o MESMO número 
     });
 
     it('🟡 dentro de ⭐ Favoritos: desfavoritar o último card e apertar ← anda um card', async () => {
-        // Os 7 primeiros canais já são favoritos (o mesmo storage que o 🟡 usa)
-        for (let id = 1; id <= 7; id++) {
+        // Os COLS+1 primeiros canais já são favoritos (o mesmo storage que o 🟡 usa)
+        for (let id = 1; id <= COLS + 1; id++) {
             storage.toggleFavorite({ id: String(id), type: 'channel', title: NOMES[id - 1] });
         }
         await montarPagina(13);
@@ -217,54 +223,54 @@ describe('TV ao vivo: o anel de foco e o índice das setas são o MESMO número 
         // O painel fecha no fim da animação (timer de 300 ms do menu); só aí a
         // página volta a ouvir o controle. Teto folgado pra máquina carregada.
         await waitFor(() => expect(document.querySelector('.category-panel')).toBeNull(), { timeout: 3000 });
-        expect(screen.queryByText('India')).toBeNull();
+        expect(screen.queryByText(NOMES[COLS + 2])).toBeNull();
 
-        // Golf é o 7º favorito: linha 1, coluna 0
+        // O último favorito está na linha 1, coluna 0
         await tecla('ArrowDown');
         await tecla('ArrowDown');
-        expect(anel()).toBe('Golf');
+        expect(anel()).toBe(NOMES[COLS]);
 
-        // 🟡 desfavorita o Golf: ele some da ⭐ e o anel cai em Foxtrot (coluna 5)
+        // 🟡 desfavorita o último: ele some da ⭐ e o anel cai na última coluna da linha 0
         await tecla('ColorF2Yellow');
-        expect(screen.queryByText('Golf')).toBeNull();
-        expect(anel()).toBe('Foxtrot');
+        expect(screen.queryByText(NOMES[COLS])).toBeNull();
+        expect(anel()).toBe(NOMES[COLS - 1]);
 
-        // Antes a coluna vinha do índice do Golf (coluna 0) e o ← ia pra sidebar
+        // Antes a coluna vinha do índice do card removido (coluna 0) e o ← ia pra sidebar
         await tecla('ArrowLeft');
         expect(setFocusZone).not.toHaveBeenCalled();
-        expect(anel()).toBe('Eco');
+        expect(anel()).toBe(NOMES[COLS - 2]);
     });
 
     it('as setas que já funcionavam continuam: → e ↓ no fim da grade encolhida ficam no último card', async () => {
-        await montarPagina(13);
+        await montarPagina(2 * COLS + 1);
         await tecla('ArrowDown');
         await tecla('ArrowDown');
         await tecla('ColorF3Blue');
-        expect(anel()).toBe('Lima');
+        expect(anel()).toBe(NOMES[2 * COLS - 1]);
 
         await tecla('ArrowRight');
-        expect(anel()).toBe('Lima');
+        expect(anel()).toBe(NOMES[2 * COLS - 1]);
         await tecla('ArrowDown');
-        expect(anel()).toBe('Lima');
+        expect(anel()).toBe(NOMES[2 * COLS - 1]);
         // E daí o ← segue andando normalmente
         await tecla('ArrowLeft');
-        expect(anel()).toBe('Kilo');
+        expect(anel()).toBe(NOMES[2 * COLS - 2]);
         expect(setFocusZone).not.toHaveBeenCalled();
     });
 
     it('com a grade intacta, ↑ sobe UMA linha por vez na mesma coluna e só a 1ª linha vai pro cabeçalho', async () => {
-        // 13 canais: Mike é linha 2, coluna 0
-        await montarPagina(13);
+        // O último card é a linha 2, coluna 0
+        await montarPagina(2 * COLS + 1);
         await tecla('ArrowDown');
         await tecla('ArrowDown');
-        expect(anel()).toBe('Mike');
+        expect(anel()).toBe(NOMES[2 * COLS]);
 
-        // ↑ anda 6 a partir do anel: linha 2 → linha 1 (não pula pra 1ª linha)
+        // ↑ anda uma linha a partir do anel: linha 2 → linha 1 (não pula pra 1ª linha)
         await tecla('ArrowUp');
-        expect(anel()).toBe('Golf');
-        // Golf (índice 6) ainda está na linha 1: ↑ vai pro Alfa, não pro cabeçalho
+        expect(anel()).toBe(NOMES[COLS]);
+        // Ainda na linha 1: ↑ vai pro primeiro canal, não pro cabeçalho
         await tecla('ArrowUp');
-        expect(anel()).toBe('Alfa');
+        expect(anel()).toBe(NOMES[0]);
         // Só da 1ª linha o ↑ sai da grade
         await tecla('ArrowUp');
         expect(anel()).toBeNull();

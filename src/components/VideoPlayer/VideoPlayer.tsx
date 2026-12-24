@@ -2,9 +2,10 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { FaPlay, FaPause, FaCog, FaStepForward, FaStepBackward, FaListUl, FaMoon, FaExpand } from 'react-icons/fa';
 import { useHls, type StreamErrorCause } from '../../hooks/useHls';
-import {
-    MAX_RECONNECT_ATTEMPTS, isTerminalCause, reconnectDelayMs,
-} from '../../services/playerDecisions';
+import { useReconexao, type Acoes } from '../../hooks/useReconexao';
+import { MAX_RECONNECT_ATTEMPTS } from '../../services/playerDecisions';
+import { primeiraCarga, type Causa } from '../../services/reconexao';
+import { accountService } from '../../services/accountService';
 import { playbackPrefs } from '../../services/playbackPrefs';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
 import { useFocusZone } from '../../contexts/FocusContext';
@@ -20,6 +21,7 @@ import {
     type SubtitleSize,
 } from '../../services/playerPrefs';
 import { logWarning } from '../../services/diagnostics';
+import { burnIn } from '../../services/burnIn';
 import './VideoPlayer.css';
 
 export interface PlayerChannel {
@@ -66,6 +68,7 @@ export interface VideoPlayerProps {
      * "emendar o próximo episódio" das Configurações — que é sobre SÉRIES.
      * A fila de catch-up passa `true`: é ela que devolve o usuário ao AO VIVO
      * quando alcança o programa no ar, e isso não pode depender daquela opção.
+     * O "Ainda está assistindo?" continua valendo: protege a TV esquecida ligada.
      */
     autoAdvance?: boolean;
     /**
@@ -86,6 +89,20 @@ export interface VideoPlayerProps {
      * episódio), e um contador interno voltaria a zero toda vez.
      */
     autoAdvanceCountRef?: React.MutableRefObject<number>;
+    /**
+     * Timer de dormir guardado FORA do player (valor + função, como o contador
+     * acima): o remount por episódio, a fila do arquivo e o voltar ao vivo
+     * apagavam o estado interno. Quem passa limpa ao fechar o player. Sem
+     * `onSleepTimerChange` o player guarda o timer sozinho.
+     */
+    sleepTimer?: SleepTimer | null;
+    onSleepTimerChange?: (timer: SleepTimer | null) => void;
+}
+
+/** `ate`: instante do vencimento; `escolha`: posição em SLEEP_CHOICES (o botão segue o ciclo). */
+export interface SleepTimer {
+    ate: number;
+    escolha: number;
 }
 
 // Control buttons: close, prev, play, next, options, channels, sleep, aspect
@@ -112,6 +129,11 @@ const RESUME_REWIND_SECONDS = 5;
 // Episódios emendados sem NENHUM toque no controle antes de perguntar (item 51)
 const AUTO_EPISODE_LIMIT = 3;
 const STILL_WATCHING_TIMEOUT_MS = 90000;
+// Pausado (ou parado no último quadro) a TV volta a poder descansar a tela
+// depois disto: alguns minutos dão tempo de ir à cozinha sem perder a imagem
+const PAUSA_SEGURA_DESCANSO_MS = 3 * 60 * 1000;
+// Fim de filme/episódio sem próximo: avisa e fecha sozinho depois disto
+const FIM_FECHA_MS = 10000;
 const DIGIT_TIMEOUT_MS = 1400;
 /** Posição na lista do canal de número `num` (-1 se não há). Coerção: muitos
  *  painéis Xtream mandam num como string no JSON. */
@@ -121,11 +143,14 @@ const indiceDoNumero = (lista: PlayerChannel[] | undefined, num: number) =>
 const ZAP_COMMIT_MS = 600;
 const ZAP_WINDOW = 9; // linhas visíveis no overlay de zapping
 
-const STALL_LIMIT_MS = 12000; // watchdog: tempo parado antes de reconectar
-
 // Mensagem acionável por causa (R1 item 45)
 const CAUSE_MESSAGES: Record<string, string> = {
     notfound: 'Canal indisponível no provedor (404). Tente outra variante ou canal.',
+    forbidden: 'O provedor recusou este canal (403). Tente outra variante ou canal.',
+    // A TV não toca o codec deste stream: só outra variante resolve
+    codec: 'Este canal usa um formato que a TV não toca. Tente outra variante ou canal.',
+    // Lista vencida/bloqueada: o provedor recusa o vídeo e a culpa não é do canal
+    lista: 'Sua lista venceu ou foi bloqueada. Fale com o provedor.',
     // Filme/episódio: o <video> não diz o status HTTP — o mesmo código vale
     // pra arquivo inexistente e pra formato que a TV não toca (T121)
     notfoundVod: 'Conteúdo indisponível ou formato não suportado.',
@@ -133,7 +158,27 @@ const CAUSE_MESSAGES: Record<string, string> = {
     media: 'Falha ao decodificar o vídeo (codec não suportado?).',
     stall: 'O stream congelou.',
     fatal: 'Erro no stream.',
+    generico: 'Erro ao reproduzir vídeo',
 };
+
+/** Texto da tela de erro. Recusa do provedor com a lista vencida ou bloqueada
+ *  culpa a lista, não o canal (as variantes continuam sendo tentadas: relógio
+ *  errado da TV ou 403 por limite de conexões não pode matar o failover). */
+function textoDaFalha(falha: Causa | 'generico', aoVivo: boolean): string {
+    if (falha === 'notfound' || falha === 'forbidden') {
+        const situacao = accountService.situacao();
+        if (situacao === 'vencida' || situacao === 'bloqueada') return CAUSE_MESSAGES.lista;
+        // Fora do ao vivo (filme, episódio, arquivo de programa já exibido)
+        // "canal" e "outra variante" não existem
+        if (!aoVivo) return CAUSE_MESSAGES.notfoundVod;
+    }
+    if (falha === 'codec' && !aoVivo) return CAUSE_MESSAGES.notfoundVod;
+    return CAUSE_MESSAGES[falha] || CAUSE_MESSAGES.fatal;
+}
+
+/** forbidden e codec chegam ao pai como 'notfound' (LiveTV e MoviePlayer não mudam). */
+const paraOPai = (causa: Causa): StreamErrorCause | 'stall' =>
+    causa === 'forbidden' || causa === 'codec' ? 'notfound' : causa;
 
 // Numa TV Tizen a falha do segura-screensaver não pode ser silenciosa: o
 // `webapis` só existe se o tizen/index.html carregar `$WEBAPIS/webapis/webapis.js`
@@ -222,6 +267,8 @@ export function VideoPlayer({
     onRequestPauseLive,
     isRadio = false,
     autoAdvanceCountRef,
+    sleepTimer,
+    onSleepTimerChange,
     navEnabled = true,
     autoAdvance,
     isOverlayOwner = false
@@ -245,13 +292,27 @@ export function VideoPlayer({
     const isLiveContent = isLive || contentType === 'live';
     const canZap = isLiveContent && !!channelList?.length && !!onSwitchChannel;
 
+    // Toda a reconexão (backoff, vigia, pausa da pessoa, replay, standby, rede)
+    // mora em services/reconexao.ts; o player só traduz sensores em eventos.
+    const { vista, enviar, aoHls, ligar, estadoRef } = useReconexao({
+        videoRef, src, vivo: isLiveContent, autoPlay,
+    });
+    // Estado que a tela mostra, derivado da máquina
+    const emReplay = vista.srcBase === src && vista.fonte === 'replay' && !!vista.replayUrl;
+    const aviso = vista.srcBase === src && vista.aviso === 'sem-replay'
+        ? 'Este canal não permitiu guardar a pausa' : null;
+    const error = vista.srcBase === src && vista.falha ? textoDaFalha(vista.falha, isLiveContent) : null;
+    const reconnecting = vista.srcBase === src && vista.reconectando > 0;
+    const reconnectAttempt = vista.reconectando;
+
     // Video state
     const [playing, setPlaying] = useState(false);
+    // Botão e rótulo (lido pelo Guia de Voz) seguem a MESMA conta: a intenção da pessoa durante a recarga
+    const mostraPausa = vista.pelaIntencao ? vista.quer === 'tocar' : playing;
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [buffered, setBuffered] = useState(0);
     const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [showControls, setShowControls] = useState(true);
     const [hoverTime, setHoverTime] = useState<number | null>(null);
     const [hoverPosition, setHoverPosition] = useState(0);
@@ -282,6 +343,8 @@ export function VideoPlayer({
     const localAutoAdvanceRef = useRef(0);
     const autoAdvanceRef = autoAdvanceCountRef ?? localAutoAdvanceRef;
     const [stillWatching, setStillWatching] = useState(false);
+    // Acabou um filme/episódio sem próximo item: avisa e fecha sozinho
+    const [fimAviso, setFimAviso] = useState(false);
 
     // Zapping (live)
     const [digitBuffer, setDigitBuffer] = useState('');
@@ -334,9 +397,19 @@ export function VideoPlayer({
         : null;
 
     // Sleep timer
-    const [sleepChoiceIndex, setSleepChoiceIndex] = useState(0);
-    const [sleepUntil, setSleepUntil] = useState<number | null>(null);
-    const [sleepRemainingMin, setSleepRemainingMin] = useState<number | null>(null);
+    const [sleepLocal, setSleepLocal] = useState<SleepTimer | null>(null);
+    const sleep = onSleepTimerChange ? (sleepTimer ?? null) : sleepLocal;
+    const sleepChoiceIndex = sleep?.escolha ?? 0;
+    const sleepUntil = sleep?.ate ?? null;
+    // Função em ref: o pai pode passar uma função nova a cada render e isso
+    // não pode reiniciar o tique do timer
+    const setSleepRef = useRef<(t: SleepTimer | null) => void>(setSleepLocal);
+    useEffect(() => {
+        setSleepRef.current = onSleepTimerChange ?? setSleepLocal;
+    }, [onSleepTimerChange]);
+    // Remontado com o timer já armado (próximo episódio): o rótulo nasce certo
+    const [sleepRemainingMin, setSleepRemainingMin] = useState<number | null>(() =>
+        sleepTimer ? Math.max(1, Math.ceil((sleepTimer.ate - Date.now()) / 60000)) : null);
 
     // Proporção/zoom (lembrada por conteúdo quando contentKey existe)
     const [aspectMode, setAspectMode] = useState<AspectMode>(() =>
@@ -350,7 +423,6 @@ export function VideoPlayer({
     if (src !== lastSrc) {
         setLastSrc(src);
         if (canZap && title) setZapBanner({ num: channelList?.find(c => c.stream_id === currentChannelId)?.num, name: title });
-        setError(null);
         setLoading(true);
         setDigitBuffer('');
         setAspectMode(contentKey ? aspectPrefs.get(contentKey) : 'original');
@@ -359,46 +431,19 @@ export function VideoPlayer({
     // Ref não pode ser escrita durante o render — resets por troca de src
     useEffect(() => {
         resumeAppliedRef.current = false;
-        reconnectAttemptRef.current = 0;
-        streamFailedRef.current = false;
-        reloadResumeRef.current = null;
-        resumeAfterReloadRef.current = false;
-        if (reconnectTimerRef.current) {
-            clearTimeout(reconnectTimerRef.current);
-            reconnectTimerRef.current = null;
-        }
-        setReconnectAttempt(0);
-        setReconnecting(false);
         setIsBehindLive(false);
-        setPausedLiveSrc(null);
+        // Pulo ainda não confirmado (450 ms) é do conteúdo que saiu
+        if (seekCommitRef.current) clearTimeout(seekCommitRef.current);
+        seekCommitRef.current = null;
+        seekTargetRef.current = null;
+        setSeekDisplay(null);
     }, [src]);
 
     // Atrás do vivo? (pausou/atrasou num canal ao vivo → botão AO VIVO)
     const [isBehindLive, setIsBehindLive] = useState(false);
-    // Pause live (item 8): URL de timeshift criada ao pausar o ao vivo
-    const [pausedLiveSrc, setPausedLiveSrc] = useState<string | null>(null);
-    // Espelho em ref: listeners de deps vazias precisam do valor atual
-    const pausedLiveSrcRef = useRef<string | null>(null);
-    useEffect(() => {
-        pausedLiveSrcRef.current = pausedLiveSrc;
-    }, [pausedLiveSrc]);
-
-    // Reconexão com backoff (R1 itens 43/44/74): tentativa visível + watchdog
-    const [reconnectAttempt, setReconnectAttempt] = useState(0);
-    const [reconnecting, setReconnecting] = useState(false);
-    const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const reconnectAttemptRef = useRef(0);
-    // VOD: posição capturada antes do reload (o pipeline recomeça em 0)
-    const reloadResumeRef = useRef<number | null>(null);
-    // O reload veio de uma RECONEXÃO com o vídeo tocando? Então a volta tem
-    // que voltar TOCANDO — mesmo dentro do pause-live, cujas duas defesas
-    // (autoplay desligado + pausa no loadedmetadata) travariam o player.
-    const resumeAfterReloadRef = useRef(false);
-    // Terminal: tentativas esgotadas — watchdog para de re-agendar
-    const streamFailedRef = useRef(false);
-
-    // Enquanto pausado-no-vivo, a fonte é o timeshift daquele instante
-    const effectiveSrc = pausedLiveSrc || src;
+    // Enquanto pausado-no-vivo (item 8), a fonte é o timeshift daquele instante:
+    // quem guarda a URL e decide quando voltar ao canal é a máquina de reconexão
+    const effectiveSrc = emReplay ? vista.replayUrl! : src;
 
     // HLS hook with quality support
     const {
@@ -419,12 +464,10 @@ export function VideoPlayer({
     } = useHls({
         src: effectiveSrc,
         videoRef,
-        // Ao trocar pro timeshift da PAUSA o autoplay não pode disparar —
-        // senão o vídeo volta a tocar sozinho e a pausa não acontece
-        autoPlay: autoPlay && !pausedLiveSrc,
         isLive: isLive || contentType === 'live',
-        onError: (cause) => setError(CAUSE_MESSAGES[cause || 'fatal']),
-        onStreamError: (cause) => scheduleReconnect(cause || 'fatal'),
+        onEvento: aoHls,
+        // Fonte já escondida (tela apagada) ou estado ainda da fonte anterior: não carrega
+        ativo: vista.srcBase === src && !vista.parada,
     });
 
     // Qualidade manual lembrada por conteúdo (item 46). Guardada por ALTURA:
@@ -474,266 +517,128 @@ export function VideoPlayer({
         return () => clearInterval(interval);
     }, [showStats, hlsRef]);
 
-    // Volta do standby / troca de fonte da TV (item 52): o pipeline do MSE
-    // morre em silêncio enquanto a página fica escondida — o vídeo volta
-    // congelado sem disparar nenhum erro. Re-inicializa se a ausência foi longa.
-    useEffect(() => {
-        let hiddenWhilePlaying = false;
-        const handleVisibility = () => {
-            if (document.hidden) {
-                // PRIMEIRO: matar a reconexão pendente. O backoff vai até 16s
-                // e dispara com a tela apagada; o reload() reconstrói o
-                // pipeline e o MANIFEST_PARSED chama play(). A TV passaria a
-                // noite baixando e segurando um slot de conexão da conta.
-                if (reconnectTimerRef.current) {
-                    clearTimeout(reconnectTimerRef.current);
-                    reconnectTimerRef.current = null;
-                    setReconnecting(false);
-                }
-                const video = videoRef.current;
-                hiddenWhilePlaying = !!video && !video.paused;
-                // Só solta a conexão do que estava TOCANDO. Pausado já parou de
-                // pedir fragmentos (o buffer encheu), não segura conexão do
-                // provedor — e destruir o pipeline aqui deixaria o player MORTO
-                // na volta rápida, porque não sobra nada pra retomar.
-                if (!hiddenWhilePlaying || !video) return;
-                // A posição do VOD é reaplicada no loadedmetadata do reload
-                if (!isLiveContent && video.currentTime > 5) {
-                    reloadResumeRef.current = video.currentTime;
-                }
-                video.pause();
-                cleanup();
-                // cleanup() destrói o pipeline do HLS — mas filme e episódio
-                // são URL direta (.mp4/.mkv) e não passam por ele: sem soltar
-                // o src, o <video> continua baixando em standby. A posição já
-                // foi guardada acima e volta no loadedmetadata do reload.
-                video.removeAttribute('src');
-                video.load();
-                return;
-            }
-            // Estava tocando → o pipeline foi destruído ao esconder, então a
-            // volta SEMPRE reconstrói. Não existe mais janela de "voltou
-            // rápido, aproveita o que está vivo": não ficou nada vivo.
-            if (!hiddenWhilePlaying) return;
-            hiddenWhilePlaying = false;
-            reload();
-        };
-        document.addEventListener('visibilitychange', handleVisibility);
-        return () => document.removeEventListener('visibilitychange', handleVisibility);
-    }, [reload, isLiveContent, cleanup]);
-
-    // onStreamFailed via ref: o watchdog roda num effect de deps vazias e não
-    // pode capturar a closure do primeiro render (variantes do LiveTV mudam)
+    // onStreamFailed via ref: o executor da máquina roda com a closure do primeiro
+    // render e as variantes do LiveTV mudam
     const onStreamFailedRef = useRef(onStreamFailed);
     useEffect(() => {
         onStreamFailedRef.current = onStreamFailed;
     }, [onStreamFailed]);
 
-    // Agenda uma reconexão com backoff exponencial; esgotou → erro + failover
-    const scheduleReconnect = useCallback((cause: StreamErrorCause | 'stall') => {
-        if (reconnectTimerRef.current || streamFailedRef.current) return; // já agendada / terminal
-        // 404/403 é o provedor dizendo que o canal não existe naquela URL —
-        // repetir 4 vezes com backoff só gasta 30s antes de tentar a variante
-        // seguinte, que é o que de fato pode funcionar.
-        if (isTerminalCause(cause)) {
-            streamFailedRef.current = true;
-            videoRef.current?.pause();
-            setReconnecting(false);
-            setError(CAUSE_MESSAGES[isLiveContent ? 'notfound' : 'notfoundVod']);
-            onStreamFailedRef.current?.(cause);
-            return;
-        }
-        const attempt = reconnectAttemptRef.current + 1;
-        if (attempt > MAX_RECONNECT_ATTEMPTS) {
-            streamFailedRef.current = true;
-            videoRef.current?.pause();
-            setReconnecting(false);
-            setError(CAUSE_MESSAGES[cause] || CAUSE_MESSAGES.fatal);
-            onStreamFailedRef.current?.(cause);
-            return;
-        }
-        reconnectAttemptRef.current = attempt;
-        setReconnectAttempt(attempt);
-        setReconnecting(true);
-        setError(null);
-        const delayMs = reconnectDelayMs(attempt);
-        reconnectTimerRef.current = setTimeout(() => {
-            reconnectTimerRef.current = null;
-            const video = videoRef.current;
-            // Estava tocando? Então tem que voltar tocando. Sem isto, uma
-            // reconexão dentro do pause-live parava para sempre em
-            // "Reconectando… 1/4": o pipeline voltava mudo e nada mais
-            // disparava, porque o reset só acontece no evento `playing`.
-            resumeAfterReloadRef.current = !!video && !video.paused;
-            // Guarda a posição pra reaplicar. Vale também pro timeshift da
-            // pausa, que é ancorado no mesmo instante.
-            if (video && video.currentTime > 5 && (!isLiveContent || pausedLiveSrcRef.current)) {
-                reloadResumeRef.current = video.currentTime;
-            }
-            reload();
-        }, delayMs);
-    }, [reload, isLiveContent]);
-
-    // "Tentar de novo" da tela de erro. O watchdog desiste depois de
-    // MAX_RECONNECT_ATTEMPTS e marca streamFailedRef — a partir daí o
-    // scheduleReconnect retorna na primeira linha e NADA mais tenta sozinho.
-    // Sem zerar esses três, o reload() sairia mudo.
-    const tentarDeNovo = useCallback(() => {
-        streamFailedRef.current = false;
-        reconnectAttemptRef.current = 0;
-        setReconnectAttempt(0);
-        setError(null);
-
-        // Um reconnect pode estar agendado (o erro aparece ANTES da última
-        // tentativa vencer o timer). Sem cancelar, ele dispara um segundo
-        // reload() em cima deste — e como acabamos de zerar o contador, o
-        // overlay volta anunciando "Reconectando… 0/4".
-        if (reconnectTimerRef.current) {
-            clearTimeout(reconnectTimerRef.current);
-            reconnectTimerRef.current = null;
-        }
-        setReconnecting(false);
-
-        // A POSIÇÃO. O reload() recria o pipeline — o useHls faz
-        // `video.pause(); video.src=''; removeAttribute('src'); load()` — e
-        // isso zera o currentTime. Quem reposiciona depois é o
-        // handleLoadedMetadata, e só quando o reloadResumeRef está preenchido.
-        //
-        // Os outros dois chamadores de reload() já faziam isto (o
-        // scheduleReconnect e o handler de visibilitychange); este não fazia, e
-        // o resultado era o filme de 1h20 recomeçando do zero. Pior: trinta
-        // segundos depois o onTimeUpdate passa do piso de 30 s do
-        // progressService.saveMovie e GRAVA ~30 por cima da posição real do
-        // "Continuar assistindo" — o usuário perde onde estava mesmo que
-        // desista e saia.
-        //
-        // A prop `resumeTime` não cobre: o effect que a aplica está travado por
-        // `resumeAppliedRef`, que só solta quando o conteúdo muda.
-        const video = videoRef.current;
-        if (video) {
-            resumeAfterReloadRef.current = !video.paused;
-            if (video.currentTime > 5 && (!isLiveContent || pausedLiveSrcRef.current)) {
-                reloadResumeRef.current = video.currentTime;
-            }
-        }
-
-        // Loading, não "Reconectando": o contador de tentativas acabou de ser
-        // zerado e o overlay sairia com "tentativa 0/4".
-        setLoading(true);
-        reload();
-    }, [reload, isLiveContent]);
-
-    // Voltou a tocar → zera o ciclo de reconexão
+    // O que só o player sabe fazer (o useHls e as props são dele). A máquina
+    // manda; aqui se executa. Volta do standby / troca de fonte da TV (item 52):
+    // o pipeline do MSE morre em silêncio com a página escondida, então `soltar`
+    // destrói tudo e a volta sempre reconstrói (`recarregar`).
     useEffect(() => {
-        const video = videoRef.current;
-        if (!video) return;
-        const handlePlaying = () => {
-            reconnectAttemptRef.current = 0;
-            streamFailedRef.current = false;
-            setReconnectAttempt(0);
-            setReconnecting(false);
-            // Voltou a tocar = não há mais erro. O hls.js se recupera sozinho
-            // de falha de decodificação em 1-2s, e o aviso ficava na tela por
-            // cima de um vídeo que estava funcionando.
-            setError(null);
-        };
-        const handleLoadedMetadata = () => {
-            // Posição do VOD capturada antes do reload do watchdog
-            if (reloadResumeRef.current != null && video) {
-                video.currentTime = reloadResumeRef.current;
-                reloadResumeRef.current = null;
-            }
-            // Voltando de uma reconexão que estava TOCANDO: retoma. Este
-            // ramo tem que vir ANTES da pausa do pause-live, senão o player
-            // fica congelado com o overlay de "Reconectando" pra sempre.
-            if (resumeAfterReloadRef.current && video) {
-                resumeAfterReloadRef.current = false;
-                video.play().catch(() => { });
-                return;
-            }
-            // Cinto e suspensório do pause live: a fonte de pausa nunca
-            // pode começar tocando (o usuário acabou de apertar pausa)
-            if (pausedLiveSrcRef.current && video && !video.paused) {
-                video.pause();
-            }
-        };
-        video.addEventListener('playing', handlePlaying);
-        video.addEventListener('loadedmetadata', handleLoadedMetadata);
-        return () => {
-            video.removeEventListener('playing', handlePlaying);
-            video.removeEventListener('loadedmetadata', handleLoadedMetadata);
-        };
-    }, []);
-
-    // Rede voltou (evento do sistema) → tenta na hora
-    useEffect(() => {
-        const handleOnline = () => {
-            if (reconnectTimerRef.current) {
-                clearTimeout(reconnectTimerRef.current);
-                reconnectTimerRef.current = null;
-            }
-            if (reconnectAttemptRef.current > 0 || error) {
-                setError(null);
-                setReconnecting(true);
-                reload();
-            }
-        };
-        window.addEventListener('online', handleOnline);
-        return () => window.removeEventListener('online', handleOnline);
-         
-    }, [error, reload]);
-
-    // Watchdog anti-travamento: tocando mas o relógio do vídeo não anda
-    useEffect(() => {
-        const video = videoRef.current;
-        if (!video) return;
-        let lastTime = -1;
-        let stalledSince = 0;
-        const interval = setInterval(() => {
-            if (!video) return;
-            // AO VIVO: pausado ou >30s atrás do edge
-            if (isLiveContent) {
-                const edge = hlsRef.current?.liveSyncPosition;
-                setIsBehindLive(video.paused || (typeof edge === 'number' && edge - video.currentTime > 30));
-            }
-            if (video.paused || video.ended) {
-                stalledSince = 0;
-                return;
-            }
-            if (video.currentTime === lastTime) {
-                if (stalledSince === 0) stalledSince = Date.now();
-                else if (Date.now() - stalledSince >= STALL_LIMIT_MS && !reconnectTimerRef.current) {
-                    stalledSince = 0;
-                    scheduleReconnect('stall');
+        const acoes: Acoes = {
+            // Derruba o pipeline velho NA HORA: reload() só agenda um render, e até lá
+            // `playing`/`loadedmetadata` do vídeo antigo seriam tomados pela carga nova
+            recarregar: () => {
+                setLoading(true);
+                const video = videoRef.current;
+                video?.pause();
+                cleanup();
+                if (video) {
+                    video.removeAttribute('src');
+                    video.load();
                 }
-            } else {
-                stalledSince = 0;
-            }
-            lastTime = video.currentTime;
+                reload();
+            },
+            soltar: (tudo) => {
+                const video = videoRef.current;
+                video?.pause();
+                cleanup();
+                if (!tudo) return;
+                // Filme e episódio são URL direta e não passam pelo hls.js: sem
+                // soltar o src, o <video> continuaria baixando em standby
+                if (video) {
+                    video.removeAttribute('src');
+                    video.load();
+                }
+            },
+            recuperarMidia: () => {
+                const hls = hlsRef.current;
+                if (hls) hls.recoverMediaError();
+                else reload();
+            },
+            religar: () => { hlsRef.current?.startLoad(); },
+            irAoVivo: () => {
+                const video = videoRef.current;
+                if (!video) return;
+                const edge = hlsRef.current?.liveSyncPosition;
+                if (typeof edge === 'number' && Number.isFinite(edge)) {
+                    video.currentTime = edge;
+                } else if (Number.isFinite(video.duration)) {
+                    video.currentTime = video.duration;
+                }
+            },
+            desistir: (causa) => { onStreamFailedRef.current?.(paraOPai(causa)); },
+            lista: () => {
+                const hls = hlsRef.current;
+                return hls?.levels?.[hls.loadLevel]?.details?.endSN ?? null;
+            },
+            bytes: () => {
+                const frag = hlsRef.current?.inFlightFragments?.main?.frag;
+                // Trecho em voo sem nenhum byte não é vida: só conta o que já chegou
+                return frag && frag.stats.loaded > 0 ? `${frag.sn}:${frag.stats.loaded}` : null;
+            },
+            comHls: () => hlsRef.current != null,
+        };
+        ligar(acoes);
+        // `reload` e `cleanup` do useHls são useCallback de deps vazias (identidade
+        // estável): ficam fora da lista. Esta supressão é a mesma que o watchdog
+        // antigo tinha e mantém o componente fora da análise do React Compiler,
+        // que acusaria dívidas anteriores a este trabalho (Date.now no render,
+        // refs atualizadas em effect); pagá-las é outro assunto.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [ligar, hlsRef]);
+
+    // "Tentar de novo" da tela de erro: recarrega do zero, na mesma posição
+    const tentarDeNovo = useCallback(() => {
+        enviar({ tipo: 'pessoa_tenta' });
+    }, [enviar]);
+
+    // Atrás do vivo? (UI apenas: nada de reconexão se decide aqui)
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video || !isLiveContent) return;
+        const interval = setInterval(() => {
+            const edge = hlsRef.current?.liveSyncPosition;
+            setIsBehindLive(video.paused || (typeof edge === 'number' && edge - video.currentTime > 30));
         }, 4000);
         return () => clearInterval(interval);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [scheduleReconnect, isLiveContent]);
+    }, [isLiveContent, hlsRef]);
 
-    // Limpa o timer de reconexão ao desmontar
+    // Segura o screensaver do sistema enquanto TOCA (R1 item 77). Pausado ou
+    // parado no último quadro, solta depois de uma folga: o filme que acabou
+    // (ou a pausa esquecida) deixava a TV a noite no mesmo quadro.
+    // Rádio tocando já deixa `playing` verdadeiro (o som sai do mesmo <video>);
+    // carregando e reconectando contam só se a pessoa quer tocar: pausa
+    // esquecida num "Carregando" mudo, ou rádio pausada/caída, tem de soltar.
+    const tocandoDeVerdade = playing || mostraPausa ||
+        ((loading || reconnecting) && !error && vista.quer === 'tocar');
     useEffect(() => {
-        return () => {
-            if (reconnectTimerRef.current) {
-                clearTimeout(reconnectTimerRef.current);
-                reconnectTimerRef.current = null;
-            }
-        };
-    }, []);
+        if (tocandoDeVerdade) {
+            holdSystemScreenSaver(true);
+            // Marca pro CSS: o anti burn-in (item 78) escurece a interface parada,
+            // mas não pode escurecer o que a pessoa está assistindo
+            document.documentElement.dataset.playing = '1';
+            return;
+        }
+        const timeout = setTimeout(() => {
+            holdSystemScreenSaver(false);
+            delete document.documentElement.dataset.playing;
+        }, PAUSA_SEGURA_DESCANSO_MS);
+        return () => clearTimeout(timeout);
+    }, [tocandoDeVerdade]);
 
-    // Segura o screensaver do sistema enquanto o player existe (R1 item 77)
+    // `data-player` = existe player aberto (o CSS segura as animações de trás
+    // dele); `data-playing` acima é só o tocar de verdade
     useEffect(() => {
-        holdSystemScreenSaver(true);
-        // Marca pro CSS: o anti burn-in (item 78) escurece a interface parada,
-        // mas não pode escurecer o que a pessoa está assistindo
-        document.documentElement.dataset.playing = '1';
+        document.documentElement.dataset.player = '1';
         return () => {
             holdSystemScreenSaver(false);
             delete document.documentElement.dataset.playing;
+            delete document.documentElement.dataset.player;
         };
     }, []);
 
@@ -913,9 +818,34 @@ export function VideoPlayer({
     // interval — nunca no corpo do effect (regra react-hooks/set-state-in-effect).
     useEffect(() => {
         if (!sleepUntil) return;
+        const descartar = () => {
+            setSleepRef.current(null);
+            setSleepRemainingMin(null);
+        };
+        // A TV desligada/suspensa não é a pessoa dormindo no filme: o timer que
+        // venceu ENQUANTO o app estava escondido é de outra noite e é descartado
+        // na volta, sem fechar nada. O que não venceu continua valendo a hora.
+        let escondeu = false;
+        const aoMudarVisibilidade = () => {
+            if (document.visibilityState === 'hidden') {
+                escondeu = true;
+                return;
+            }
+            escondeu = false;
+            const remaining = sleepUntil - Date.now();
+            if (remaining <= 0) descartar();
+            else setSleepRemainingMin(Math.ceil(remaining / 60000));
+        };
+        document.addEventListener('visibilitychange', aoMudarVisibilidade);
         const interval = setInterval(() => {
+            if (document.visibilityState === 'hidden') return;
             const remaining = sleepUntil - Date.now();
             if (remaining <= 0) {
+                // O tique pode chegar antes do evento de volta
+                if (escondeu) {
+                    descartar();
+                    return;
+                }
                 // Quem liga o timer vai dormir: só pausar deixava a TV a noite
                 // inteira num quadro congelado, com o screensaver do sistema
                 // segurado pelo app e o anti burn-in (theme.css) barrado pelo
@@ -923,24 +853,25 @@ export function VideoPlayer({
                 // e fecha como o botão Fechar — que também salva o progresso.
                 // O tique é desarmado pelo cleanup (sleepUntil vira null ou o
                 // player desmonta).
+                enviar({ tipo: 'pessoa_pausa', replayUrl: null });
                 videoRef.current?.pause();
                 holdSystemScreenSaver(false);
-                setSleepUntil(null);
-                setSleepChoiceIndex(0);
-                setSleepRemainingMin(null);
+                descartar();
                 handleCloseRef.current?.();
             } else {
                 setSleepRemainingMin(Math.ceil(remaining / 60000));
             }
         }, 15000);
-        return () => clearInterval(interval);
-    }, [sleepUntil]);
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', aoMudarVisibilidade);
+        };
+    }, [sleepUntil, enviar]);
 
     const cycleSleep = useCallback(() => {
         const nextIndex = (sleepChoiceIndex + 1) % SLEEP_CHOICES.length;
-        setSleepChoiceIndex(nextIndex);
         const minutes = SLEEP_CHOICES[nextIndex];
-        setSleepUntil(minutes ? Date.now() + minutes * 60000 : null);
+        setSleepRef.current(minutes ? { ate: Date.now() + minutes * 60000, escolha: nextIndex } : null);
         setSleepRemainingMin(minutes ?? null);
     }, [sleepChoiceIndex]);
 
@@ -953,23 +884,14 @@ export function VideoPlayer({
         });
     }, [contentKey]);
 
-    // Voltar ao edge do ao vivo (R1 item 42)
+    // Voltar ao edge do ao vivo (R1 item 42). Se a pessoa estava no timeshift da
+    // pausa, a máquina larga o replay e volta ao canal ao vivo.
     const seekToLive = useCallback(() => {
-        const video = videoRef.current;
-        if (!video) return;
-        const edge = hlsRef.current?.liveSyncPosition;
-        if (typeof edge === 'number' && Number.isFinite(edge)) {
-            video.currentTime = edge;
-        } else if (Number.isFinite(video.duration)) {
-            video.currentTime = video.duration;
-        }
-        video.play().catch(() => { });
+        enviar({ tipo: 'pessoa_ao_vivo' });
         setIsBehindLive(false);
-        // Volta pro stream ao vivo de verdade (larga o timeshift da pausa)
-        setPausedLiveSrc(null);
         // O botão golive some — foco não pode ficar órfão nele
         setFocusedControl(prev => (prev === 'golive' ? 'play' : prev));
-    }, [hlsRef]);
+    }, [enviar]);
 
     // ----- Overlay de zapping -----
     // Abrir ou fechar a lista zera o número pendente (T004): digitado na barra
@@ -1050,26 +972,78 @@ export function VideoPlayer({
 
     // Auto go to next episode when video ends
     useEffect(() => {
-        if (!videoRef.current || !onNextEpisode || !canGoNext) return;
-
         const video = videoRef.current;
+        if (!video) return;
         const handleEnded = () => {
             // Emendar o próximo é opcional (item 66); o botão ⏭ continua valendo.
             // Lido AQUI (não no render) pra não ler localStorage durante o render.
-            const emendar = autoAdvance ?? playbackPrefs.get().autoNextEpisode;
-            if (!emendar) return;
+            const emendar = !!onNextEpisode && canGoNext && (autoAdvance ?? playbackPrefs.get().autoNextEpisode);
+            if (!emendar) {
+                // Filme ou último episódio: ninguém emenda, e o último quadro
+                // ficaria na tela por horas. Canal ao vivo e replay da pausa
+                // também podem dar 'ended', e ali o certo NÃO é fechar
+                // Com próximo episódio (emendar desligado) o ⏭ segue à mão e a
+                // folga do descanso de tela já cuida do último quadro.
+                if (!isLiveContent && !(onNextEpisode && canGoNext)) setFimAviso(true);
+                return;
+            }
             autoAdvanceRef.current += 1;
             if (autoAdvanceRef.current >= AUTO_EPISODE_LIMIT) {
                 // Não emenda: pergunta e para de consumir banda até responder
                 setStillWatching(true);
                 return;
             }
-            onNextEpisode();
+            onNextEpisode?.();
         };
 
         video.addEventListener('ended', handleEnded);
         return () => video.removeEventListener('ended', handleEnded);
-    }, [onNextEpisode, canGoNext, autoAdvanceRef, autoAdvance]);
+    }, [onNextEpisode, canGoNext, autoAdvanceRef, autoAdvance, isLiveContent]);
+
+    // Avisou o fim: fecha em ~10 s. Acorda a tela antes: sem tecla, o anti
+    // burn-in já teria escurecido a página que volta (o data-playing sai junto)
+    useEffect(() => {
+        if (!fimAviso) return;
+        const timeout = setTimeout(() => {
+            burnIn.acordar();
+            handleCloseRef.current?.();
+        }, FIM_FECHA_MS);
+        return () => clearTimeout(timeout);
+    }, [fimAviso]);
+
+    // Qualquer tecla cancela o aviso (e só cancela). Tecla segurada manda
+    // repetições da mesma pressão: continuam engolidas até a próxima pressão
+    // ou o keyup, como no burnIn. Com o aviso de lembrete por cima
+    // (teclasAtivas falso) a tecla é dele: cancela sem engolir.
+    const pararDeEngolirRef = useRef<(() => void) | null>(null);
+    useEffect(() => () => pararDeEngolirRef.current?.(), []);
+    useEffect(() => {
+        if (!fimAviso) return;
+        const cancelar = (e: Event) => {
+            setFimAviso(false);
+            if (!teclasAtivas) return;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            const engolir = (ev: Event) => {
+                if (ev.type === 'keydown' && (ev as KeyboardEvent).repeat) {
+                    ev.stopImmediatePropagation();
+                    ev.preventDefault();
+                    return;
+                }
+                parar();
+            };
+            const parar = () => {
+                window.removeEventListener('keydown', engolir, true);
+                window.removeEventListener('keyup', engolir, true);
+                pararDeEngolirRef.current = null;
+            };
+            window.addEventListener('keydown', engolir, true);
+            window.addEventListener('keyup', engolir, true);
+            pararDeEngolirRef.current = parar;
+        };
+        window.addEventListener('keydown', cancelar, true);
+        return () => window.removeEventListener('keydown', cancelar, true);
+    }, [fimAviso, teclasAtivas]);
 
     // Sem resposta = a TV ficou ligada sozinha: fecha o player
     useEffect(() => {
@@ -1103,6 +1077,8 @@ export function VideoPlayer({
 
         const handlePlay = () => setPlaying(true);
         const handlePause = () => setPlaying(false);
+        // load() troca a mídia e deixa o <video> pausado sem evento 'pause'
+        const handleEmptied = () => setPlaying(!video.paused);
         const handleTimeUpdateLocal = () => setCurrentTime(video.currentTime);
         // Stream sem duração conhecida chega como Infinity: deixar isso passar
         // habilitava a barra de seek com ←→ que não faziam nada
@@ -1116,33 +1092,27 @@ export function VideoPlayer({
         const handleWaiting = () => setLoading(true);
         const handlePlaying = () => setLoading(false);
         const handleCanPlay = () => setLoading(false);
-        // Reconexão agendada ou desistência já decidida: quem fala é ela. Sem
-        // isto, a queda de um filme (URL direta, onde o useHls ouve o MESMO
-        // evento) cobria o "Reconectando…" com a tela de erro (T121).
-        const handleError = () => {
-            if (!reconnectTimerRef.current && !streamFailedRef.current) setError('Erro ao reproduzir vídeo');
-        };
 
         video.addEventListener('play', handlePlay);
         video.addEventListener('pause', handlePause);
+        video.addEventListener('emptied', handleEmptied);
         video.addEventListener('timeupdate', handleTimeUpdateLocal);
         video.addEventListener('durationchange', handleDurationChange);
         video.addEventListener('progress', handleProgress);
         video.addEventListener('waiting', handleWaiting);
         video.addEventListener('playing', handlePlaying);
         video.addEventListener('canplay', handleCanPlay);
-        video.addEventListener('error', handleError);
 
         return () => {
             video.removeEventListener('play', handlePlay);
             video.removeEventListener('pause', handlePause);
+            video.removeEventListener('emptied', handleEmptied);
             video.removeEventListener('timeupdate', handleTimeUpdateLocal);
             video.removeEventListener('durationchange', handleDurationChange);
             video.removeEventListener('progress', handleProgress);
             video.removeEventListener('waiting', handleWaiting);
             video.removeEventListener('playing', handlePlaying);
             video.removeEventListener('canplay', handleCanPlay);
-            video.removeEventListener('error', handleError);
         };
     }, []);
 
@@ -1179,38 +1149,47 @@ export function VideoPlayer({
     }, [onNextEpisode, autoAdvanceRef]);
 
     // Controls
+    // Está tocando, para quem aperta o botão? Com o vídeo ABERTO vale o <video>
+    // (cobre o play() que a TV recusou). Em "Carregando" e "Reconectando" o load()
+    // da recarga já deixou o <video> pausado sem a pessoa pedir: vale a intenção.
+    const estaTocando = useCallback((): boolean => {
+        const st = estadoRef.current;
+        // Na primeira carga, sem falha, o OK repetido cai num <video> pausado e vira play (como sempre foi)
+        if ((st.fase === 'carregando' && !primeiraCarga(st)) || st.fase === 'esperando') return st.quer === 'tocar';
+        return !!videoRef.current && !videoRef.current.paused;
+    }, [estadoRef]);
+
+    // Pausa da pessoa. Canal ao vivo com catch-up: troca pro timeshift do instante da
+    // pausa, então retomar continua de onde parou (item 8)
+    const pedirPausa = useCallback(() => {
+        const url = isLiveContent && estadoRef.current.fonte === 'principal' && onRequestPauseLive
+            ? onRequestPauseLive(Date.now())
+            : null;
+        enviar({ tipo: 'pessoa_pausa', replayUrl: url });
+        if (url) setIsBehindLive(true);
+    }, [isLiveContent, onRequestPauseLive, enviar, estadoRef]);
+
     const togglePlay = useCallback(() => {
         const video = videoRef.current;
         if (!video) return;
-        if (video.paused) {
-            // .catch obrigatório: play() rejeita com AbortError quando um
-            // load()/troca de src acontece perto — e uma rejeição solta aqui
-            // acorda o overlay de erro do boot por cima do app inteiro
-            video.play().catch(() => { });
+        if (estadoRef.current.fase === 'erro') {
+            enviar({ tipo: 'pessoa_tenta' });
             return;
         }
-        video.pause();
-        // Canal ao vivo com catch-up: troca pro timeshift do instante da
-        // pausa, então retomar continua de onde parou (item 8)
-        if (isLiveContent && !pausedLiveSrc && onRequestPauseLive) {
-            const url = onRequestPauseLive(Date.now());
-            if (url) {
-                // Uma reconexão pendente pode ter armado a retomada: entrar na
-                // pausa AGORA vence, senão o vídeo voltava a tocar sozinho
-                resumeAfterReloadRef.current = false;
-                setPausedLiveSrc(url);
-                setIsBehindLive(true);
-            }
+        if (!estaTocando()) {
+            enviar({ tipo: 'pessoa_toca' });
+            return;
         }
-         
-    }, [isLiveContent, pausedLiveSrc, onRequestPauseLive]);
+        pedirPausa();
+    }, [enviar, estaTocando, estadoRef, pedirPausa]);
 
     const seek = useCallback((time: number) => {
         const video = videoRef.current;
         if (video) {
             video.currentTime = time;
+            enviar({ tipo: 'pessoa_pulou', pos: time });
         }
-    }, []);
+    }, [enviar]);
 
     // Aplica de uma vez o pulo acumulado. Cada tecla mexer no currentTime
     // faria o HLS re-buscar segmento a segmento e travar a TV.
@@ -1225,8 +1204,9 @@ export function VideoPlayer({
         setSeekDisplay(null);
         if (video && target != null) {
             video.currentTime = target;
+            enviar({ tipo: 'pessoa_pulou', pos: target });
         }
-    }, []);
+    }, [enviar]);
 
     /** Um passo de seek; martelar a tecla acelera 10s → 30s → 1min (item 37). */
     const nudgeSeek = useCallback((direction: -1 | 1) => {
@@ -1267,10 +1247,13 @@ export function VideoPlayer({
                 togglePlay();
             } else if (key === 'MediaPlay' || code === 415) {
                 event.preventDefault();
-                if (video.paused) togglePlay();
+                if (!estaTocando()) togglePlay();
             } else if (key === 'MediaPause' || code === 19) {
                 event.preventDefault();
-                if (!video.paused) togglePlay();
+                // A tecla dedicada pausa também a primeira carga (quer tocar), onde o OK vira play
+                const st = estadoRef.current;
+                if (st.fase === 'erro') return;
+                if (estaTocando() || (st.fase === 'carregando' && st.quer === 'tocar')) pedirPausa();
             } else if (key === 'MediaStop' || code === 413) {
                 event.preventDefault();
                 handleClose();
@@ -1313,7 +1296,7 @@ export function VideoPlayer({
         };
         window.addEventListener('keydown', handleMediaKeys);
         return () => window.removeEventListener('keydown', handleMediaKeys);
-    }, [togglePlay, handleClose, nudgeSeek, isLiveContent, canGoNext, canGoPrevious,
+    }, [togglePlay, estaTocando, pedirPausa, estadoRef, handleClose, nudgeSeek, isLiveContent, canGoNext, canGoPrevious,
         onNextEpisode, onPreviousEpisode, canZap, currentChannelId, onSwitchChannel,
         resetHideControlsTimer, teclasAtivas, cancelZap]);
 
@@ -1822,12 +1805,19 @@ export function VideoPlayer({
                 <div className="still-watching">
                     <div className="still-watching-title">Ainda está assistindo?</div>
                     <div className="still-watching-sub">
-                        {AUTO_EPISODE_LIMIT} episódios seguidos sem toque no controle.
+                        {AUTO_EPISODE_LIMIT} vídeos seguidos sem toque no controle.
                     </div>
                     <button className="still-watching-btn" onClick={confirmStillWatching}>
                         ▶ Continuar
                     </button>
                     <div className="still-watching-hint">OK continua · Voltar sai</div>
+                </div>
+            )}
+
+            {fimAviso && (
+                <div className="still-watching">
+                    <div className="still-watching-title">Acabou</div>
+                    <div className="still-watching-hint">Fechando em instantes · qualquer tecla cancela</div>
                 </div>
             )}
 
@@ -1871,10 +1861,14 @@ export function VideoPlayer({
             )}
 
             {/* Pausado no ao vivo (item 8) */}
-            {pausedLiveSrc && !playing && (
+            {emReplay && !playing && vista.quer === 'pausar' && (
                 <div className="paused-live-badge">
                     ⏸ Pausado — retomar continua de onde parou
                 </div>
+            )}
+
+            {aviso && !error && !reconnecting && (
+                <div className="paused-live-badge">⏸ {aviso}</div>
             )}
 
             {/* Reconectando (R1 item 44) */}
@@ -1995,9 +1989,9 @@ export function VideoPlayer({
                         <button
                             className={`control-btn ${focusedControl === 'play' && playerFocus === 'controls' ? 'focused' : ''}`}
                             onClick={togglePlay}
-                            aria-label={playing ? 'Pausar' : 'Reproduzir'}
+                            aria-label={mostraPausa ? 'Pausar' : 'Reproduzir'}
                         >
-                            {playing ? <FaPause /> : <FaPlay />}
+                            {mostraPausa ? <FaPause /> : <FaPlay />}
                         </button>
 
                         {/* Next Episode */}

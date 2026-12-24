@@ -49,6 +49,7 @@ const HOME = `
 <div class="home-page">
   <header class="home-header"><div class="home-header-left">
     <div class="home-date">quinta-feira, 25 de setembro</div>
+    <p class="home-subtitle">Bem-vindo de volta</p>
   </div></header>
   <section class="home-stats">
     <button class="stat-card stat-card-live"><div class="stat-label">Canais</div></button>
@@ -191,6 +192,48 @@ const AGENDA = `
 const BUSCA = `
 <div class="gs-overlay"><span class="gs-result-type">Filme</span><div class="gs-hints">OK</div></div>`;
 
+
+const GRADE_DE_POSTERES = (pagina: string, grade: string, card: string, poster: string, titulo: string, nota: string, dicas: string) => `
+<div class="${pagina}"><div class="catalog-toolbar"><button class="toolbar-btn">↕ Nome</button></div>
+  <div class="${grade}"><div class="${card}">
+    <div class="${poster}"><div class="new-badge">NOVO</div><div class="version-badge">2 versões</div>
+      <div class="tag-badge">DUB</div><div class="${nota}">⭐ 7.8</div></div>
+    <div class="${titulo}">Um Nome Comprido de Filme</div>
+  </div></div>
+  <div class="no-results"><p>Nenhum</p><span>Filtros ligados: busca</span></div>
+  <div class="context-menu"><div class="context-hint">↑↓ Navegar</div></div>
+  <div class="${dicas}"><span>OK Selecionar</span></div>
+</div>`;
+
+const FILMES = GRADE_DE_POSTERES('movies-page', 'movies-grid', 'movie-card', 'movie-poster', 'movie-title', 'movie-rating', 'movies-hints');
+const SERIES = GRADE_DE_POSTERES('series-page', 'series-grid', 'series-card', 'series-poster', 'series-title', 'series-rating', 'series-hints');
+
+const TV_GRADE = `
+<div class="livetv-page"><div class="livetv-content"><div class="channels-grid"><div class="channel-card">
+  <div class="channel-info"><div class="channel-name">Canal Comprido <span class="channel-catchup"> ⏮</span></div></div>
+</div></div>
+<div class="no-results"><span>Nada</span></div></div></div>`;
+
+const MENU_DE_CATEGORIAS = `
+<div class="movies-page"><div class="categoria-titulo">Esportes · 2 filmes</div>
+<div class="category-panel open"><div class="category-panel-header"><div class="header-content"><h2>Categorias</h2><p>Explore por gênero</p></div></div>
+  <div class="category-list"><button class="category-item selected"><span class="category-name">Esportes</span>
+    <span class="category-hide-toggle">🙈</span></button></div></div></div>`;
+
+const PERFIS = `
+<div class="pm-container"><div class="pm-profile-card"><div class="pm-active-badge">Ativo</div>
+  <div class="pm-pin-indicator">🔒 PIN</div>
+  <label class="pm-label">Nome do Perfil</label><p class="pm-delete-warning">Excluir</p>
+  <p class="pm-pin-remove-note">Remover PIN</p><p class="pm-hint">Dica</p>
+  <div class="pm-actions"><button class="pm-btn pm-btn-edit">Editar</button></div></div>
+  <div class="pm-add-card"><span class="pm-add-label">Adicionar Perfil</span></div></div>`;
+
+const ASSISTENTE = `
+<div class="wizard-overlay"><div class="wizard-panel"><div class="wizard-steps">
+  <span class="wizard-done">✓ Idioma</span><span class="wizard-step current">Cor</span><span class="wizard-step">Fim</span>
+</div></div></div>`;
+
+
 /** [tela, seletor dentro da tela, piso em px] */
 const PISOS: Array<[string, string, number]> = [
     ['home', '.home-page .content-card .card-title', LEITURA],
@@ -266,10 +309,46 @@ const PISOS: Array<[string, string, number]> = [
     ['agenda', '.agenda-overlay .agenda-hints', SELO],
     ['busca global', '.gs-overlay .gs-result-type', SELO],
     ['busca global', '.gs-overlay .gs-hints', SELO],
+    ['filmes', '.movies-page .movie-title', LEITURA],
+    ['filmes', '.movies-page .movie-rating', SELO],
+    ['filmes', '.movies-page .new-badge', SELO],
+    ['filmes', '.movies-page .toolbar-btn', SELO],
+    ['filmes', '.movies-page .no-results span', SELO],
+    ['filmes', '.movies-page .context-hint', SELO],
+    ['filmes', '.movies-page .movies-hints span', SELO],
+    ['filmes', '.movies-page .version-badge', SELO],
+    ['filmes', '.movies-page .tag-badge', SELO],
+    ['séries', '.series-page .series-title', LEITURA],
+    ['séries', '.series-page .series-rating', SELO],
+    ['séries', '.series-page .new-badge', SELO],
+    ['séries', '.series-page .toolbar-btn', SELO],
+    ['séries', '.series-page .no-results span', SELO],
+    ['séries', '.series-page .context-hint', SELO],
+    ['séries', '.series-page .series-hints span', SELO],
+    ['tv ao vivo', '.livetv-page .channel-name', LEITURA],
+    ['tv ao vivo', '.livetv-page .channel-catchup', SELO],
+    ['tv ao vivo', '.livetv-page .no-results span', SELO],
+    ['menu de categorias', '.categoria-titulo', LEITURA],
+    ['menu de categorias', '.category-panel .category-name', LEITURA],
+    ['menu de categorias', '.category-panel .header-content p', SELO],
+    ['menu de categorias', '.category-panel .category-hide-toggle', SELO],
+    ['perfis', '.pm-container .pm-pin-indicator', SELO],
+    ['perfis', '.pm-container .pm-btn', SELO],
+    ['perfis', '.pm-container .pm-add-label', SELO],
+    ['perfis', '.pm-container .pm-active-badge', SELO],
+    ['perfis', '.pm-container .pm-label', SELO],
+    ['perfis', '.pm-container .pm-delete-warning', SELO],
+    ['perfis', '.pm-container .pm-pin-remove-note', SELO],
+    ['perfis', '.pm-container .pm-hint', SELO],
+    ['assistente', '.wizard-overlay .wizard-step', SELO],
+    ['assistente', '.wizard-overlay .wizard-done', SELO],
+    ['home', '.home-page .home-subtitle', SELO],
 ];
 
 const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN,
-    'boas-vindas': WELCOME, 'ficha do canal': TV_FICHA, guia: GUIA, agenda: AGENDA, 'busca global': BUSCA, 'painéis': PAINEIS };
+    'boas-vindas': WELCOME, 'ficha do canal': TV_FICHA, guia: GUIA, agenda: AGENDA, 'busca global': BUSCA, 'painéis': PAINEIS,
+    filmes: FILMES, 'séries': SERIES, 'tv ao vivo': TV_GRADE, perfis: PERFIS, assistente: ASSISTENTE,
+    'menu de categorias': MENU_DE_CATEGORIAS };
 
 let estilos: HTMLStyleElement[] = [];
 
@@ -357,6 +436,32 @@ describe.each(ORDENS)('piso de 10-foot nas telas de leitura (%s)', (_nome, ordem
         expect(estilo.whiteSpace).not.toBe('nowrap');
         const duasLinhas = 2 * alturaDeLinhaEmPx(titulo) + px(estilo.paddingTop) + px(estilo.paddingBottom);
         expect(px(estilo.height)).toBeGreaterThanOrEqual(duasLinhas);
+    });
+
+
+    // Nome do filme, da série e do canal: duas linhas em altura fixa, porque
+    // useJanelaDaGrade mede o passo de UMA fileira e supõe todas iguais.
+    it.each([
+        ['filmes', '.movies-page .movie-title'],
+        ['séries', '.series-page .series-title'],
+    ])('%s: o nome do card tem duas linhas em altura fixa', (tela, seletor) => {
+        montar(tela);
+        const el = elemento(seletor);
+        const estilo = getComputedStyle(el);
+        expect(estilo.whiteSpace).not.toBe('nowrap');
+        expect(estilo.getPropertyValue('-webkit-line-clamp')).toBe('2');
+        expect(estilo.overflowWrap).toBe('break-word');
+        const duasLinhas = 2 * alturaDeLinhaEmPx(el) + px(estilo.paddingTop) + px(estilo.paddingBottom);
+        expect(px(estilo.height)).toBeGreaterThanOrEqual(duasLinhas);
+    });
+
+    it('tv ao vivo: o nome do canal cabe em duas linhas sem passar da altura do logo (fileiras iguais)', () => {
+        montar('tv ao vivo');
+        const el = elemento('.livetv-page .channel-name');
+        expect(getComputedStyle(el).getPropertyValue('-webkit-line-clamp')).toBe('2');
+        // o logo tem 48px: 2 linhas a 18px têm de caber nele, senão a fileira
+        // de nomes longos fica mais alta que a de nomes curtos
+        expect(2 * alturaDeLinhaEmPx(el)).toBeLessThanOrEqual(48);
     });
 
     // Os quatro botões da ficha (Assistir, Assistir Depois, coração, Trailer

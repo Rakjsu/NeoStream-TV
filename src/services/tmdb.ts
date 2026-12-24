@@ -1,5 +1,17 @@
 // TMDB API Service for NeoStream TV
 import { storage } from './storage';
+import { translations, metadadosDoIdioma, type Language } from '../i18n';
+
+/** Idioma do TMDB para a ficha: o do app. As buscas e a saga ficam em pt-BR, porque casam por nome. */
+function idiomaDaFicha(): string {
+    const { language } = storage.getSettings();
+    return metadadosDoIdioma[(language in translations ? language : 'pt') as Language].tmdb;
+}
+
+/** Chave do cache da ficha: pt-BR mantém a chave antiga (o que já está gravado na TV continua valendo). */
+function chaveDaFicha(tmdbId: string, idioma: string): string {
+    return idioma === 'pt-BR' ? tmdbId : `${tmdbId}:${idioma}`;
+}
 
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
@@ -439,12 +451,14 @@ function projetarSerie(data: Record<string, unknown>, certification?: string): T
 export async function fetchMovieDetails(tmdbId: string): Promise<TMDBMovieDetails | null> {
     if (!tmdbId) return null;
 
-    const cached = getCached<TMDBMovieDetails>(memoryCache.movieDetails, tmdbId);
+    const idioma = idiomaDaFicha();
+    const chave = chaveDaFicha(tmdbId, idioma);
+    const cached = getCached<TMDBMovieDetails>(memoryCache.movieDetails, chave);
     if (cached) return cached;
 
     try {
         const detailsUrl = buildTmdbUrl(`/movie/${tmdbId}`, {
-            language: 'pt-BR',
+            language: idioma,
             // credits e videos entram no MESMO pedido: append_to_response não
             // custa requisição extra, e é isso que torna elenco e trailer de
             // graça em vez de mais duas viagens por ficha aberta.
@@ -473,7 +487,7 @@ export async function fetchMovieDetails(tmdbId: string): Promise<TMDBMovieDetail
         }
 
         const result = projetarFilme(data, certification);
-        setCache(memoryCache.movieDetails, tmdbId, result, CACHE_KEYS.MOVIE_DETAILS);
+        setCache(memoryCache.movieDetails, chave, result, CACHE_KEYS.MOVIE_DETAILS);
         return result;
     } catch (error) {
         console.error('Error fetching movie details:', error);
@@ -487,12 +501,14 @@ export async function fetchMovieDetails(tmdbId: string): Promise<TMDBMovieDetail
 export async function fetchSeriesDetails(tmdbId: string): Promise<TMDBSeriesDetails | null> {
     if (!tmdbId) return null;
 
-    const cached = getCached<TMDBSeriesDetails>(memoryCache.seriesDetails, tmdbId);
+    const idioma = idiomaDaFicha();
+    const chave = chaveDaFicha(tmdbId, idioma);
+    const cached = getCached<TMDBSeriesDetails>(memoryCache.seriesDetails, chave);
     if (cached) return cached;
 
     try {
         const detailsUrl = buildTmdbUrl(`/tv/${tmdbId}`, {
-            language: 'pt-BR',
+            language: idioma,
             append_to_response: 'content_ratings,external_ids,credits,videos',
             include_video_language: 'pt-BR,pt,en,null',
         });
@@ -514,7 +530,7 @@ export async function fetchSeriesDetails(tmdbId: string): Promise<TMDBSeriesDeta
         }
 
         const result = projetarSerie(data, certification);
-        setCache(memoryCache.seriesDetails, tmdbId, result, CACHE_KEYS.SERIES_DETAILS);
+        setCache(memoryCache.seriesDetails, chave, result, CACHE_KEYS.SERIES_DETAILS);
         return result;
     } catch (error) {
         console.error('Error fetching series details:', error);
