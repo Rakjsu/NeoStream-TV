@@ -246,7 +246,8 @@ watching, profiles with parental filtering, themes, global search, multi-playlis
 resilience.
 
 Also delivered: the multi-channel program guide, program reminders, the "now on favorites" panel,
-embedded audio and subtitle track selection, per-profile data scoping, the test suite with CI, and
+embedded audio and subtitle track selection for HLS streams (movie and episode files only list extra audio
+tracks when the TV exposes them; embedded subtitles in files are not read), per-profile data scoping, the test suite with CI, and
 the whole catalog-and-discovery set (genre filter, collections, cast, trailers, per-episode detail,
 named lists, and the "because you watched" row).
 
