@@ -169,13 +169,39 @@ describe('profileScope', () => {
 });
 
 describe('dataReset', () => {
-    it('alcança as chaves de TODOS os perfis, não só as do ativo', () => {
+    // Antes o grupo alcançava TODOS os perfis sem a tela avisar, e levava junto
+    // a ocultação de canais (a base do controle parental na prática).
+    it('favoritos e progresso: só as chaves do perfil ATIVO', () => {
         localStorage.setItem('neostream_favorites', 'a');
         localStorage.setItem('neostream_favorites__p_kids', 'b');
         localStorage.setItem('neostream_watch_later__p_pai', 'c');
-        expect(keysOfGroup('listas').sort()).toEqual([
-            'neostream_favorites', 'neostream_favorites__p_kids', 'neostream_watch_later__p_pai',
+        localStorage.setItem('neostream_movie_progress__p_kids', 'd');
+        setPerfilAtivo('kids');
+        expect(keysOfGroup('listas')).toEqual(['neostream_favorites__p_kids']);
+        expect(keysOfGroup('progresso')).toEqual(['neostream_movie_progress__p_kids']);
+        setPerfilAtivo('default');
+        expect(keysOfGroup('listas')).toEqual(['neostream_favorites']);
+    });
+
+    it('a opção separada alcança TODOS os perfis', () => {
+        localStorage.setItem('neostream_favorites', 'a');
+        localStorage.setItem('neostream_favorites__p_kids', 'b');
+        localStorage.setItem('neostream_watch_later__p_pai', 'c');
+        localStorage.setItem('neostream_series_progress__p_pai', 'd');
+        expect(keysOfGroup('perfis').sort()).toEqual([
+            'neostream_favorites', 'neostream_favorites__p_kids',
+            'neostream_series_progress__p_pai', 'neostream_watch_later__p_pai',
         ]);
+    });
+
+    it('canais e categorias ocultos não vão em nenhum "apagar"', () => {
+        localStorage.setItem('neostream_hidden_channels', '[1]');
+        localStorage.setItem('neostream_hidden_categories__p_kids', '[2]');
+        for (const grupo of ['progresso', 'listas', 'perfis'] as const) {
+            expect(resetGroup(grupo).removed).toBe(0);
+        }
+        expect(localStorage.getItem('neostream_hidden_channels')).toBe('[1]');
+        expect(localStorage.getItem('neostream_hidden_categories__p_kids')).toBe('[2]');
     });
 
     it('apaga só o grupo pedido', () => {

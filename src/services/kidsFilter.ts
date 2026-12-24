@@ -209,11 +209,12 @@ export const kidsFilter = {
      */
     apply<T extends ItemDeCatalogo>(
         items: T[],
-        categories: Category[]
+        categories: Category[],
+        /** Quem decidiu "é Kids" antes de baixar (perfil pode trocar no meio) força o filtro. */
+        forcar = false
     ): { items: T[]; categories: Category[] } {
-        if (!this.isKidsActive()) return { items, categories };
-        // Sem categorias não há como saber o que é de criança. Falha fechado,
-        // como o resto das telas já trata.
+        if (!forcar && !this.isKidsActive()) return { items, categories };
+        // Sem categorias não há como saber o que é de criança. Falha fechado, como o resto das telas já trata.
         if (items.length > 0 && categories.length === 0) {
             throw new Error('Não deu para conferir as categorias deste perfil.');
         }

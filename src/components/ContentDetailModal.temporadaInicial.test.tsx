@@ -144,7 +144,7 @@ describe('ficha de série sem progresso — abre no que o provedor mandou', () =
 
         // OK no episódio toca exatamente o que está na tela
         tecla(OK);
-        expect(onPlay).toHaveBeenLastCalledWith(2, 1);
+        expect(onPlay).toHaveBeenLastCalledWith(2, 1, expect.anything());
     });
 
     it('o botão Assistir entrega a temporada e o episódio que ele promete', async () => {
@@ -152,7 +152,7 @@ describe('ficha de série sem progresso — abre no que o provedor mandou', () =
         await waitFor(() => expect(botaoAssistir()).toBe('Assistir T3 E4'));
 
         tecla(OK); // o foco nasce no Assistir
-        expect(onPlay).toHaveBeenLastCalledWith(3, 4);
+        expect(onPlay).toHaveBeenLastCalledWith(3, 4, expect.anything());
     });
 
     it('temporada que não começa no E1 (numeração corrida): promete e toca o primeiro episódio dela', async () => {
@@ -163,7 +163,7 @@ describe('ficha de série sem progresso — abre no que o provedor mandou', () =
         expect(botaoAssistir()).toBe('Assistir T1 E5');
 
         tecla(OK);
-        expect(onPlay).toHaveBeenLastCalledWith(1, 5);
+        expect(onPlay).toHaveBeenLastCalledWith(1, 5, expect.anything());
     });
 
     it('especiais (T0) não roubam a abertura quando existe temporada regular', async () => {
@@ -207,7 +207,7 @@ describe('ficha de série sem progresso — abre no que o provedor mandou', () =
         expect(episodioSelecionado()).toBe(11);
         expect(botaoAssistir()).toBe('Assistir T2 E11');
         tecla(OK);
-        expect(onPlay).toHaveBeenLastCalledWith(2, 11);
+        expect(onPlay).toHaveBeenLastCalledWith(2, 11, expect.anything());
     });
 
     it('temporada que veio sem episódios: o botão promete E1, como antes (nem E0, nem ENaN)', async () => {
@@ -236,7 +236,7 @@ describe('trocar de temporada escolhe o primeiro episódio DELA', () => {
         tecla(BAIXO);    // abas → episódios
         expect(episodioFocado()).toBe(11);
         tecla(OK);
-        expect(onPlay).toHaveBeenLastCalledWith(2, 11);
+        expect(onPlay).toHaveBeenLastCalledWith(2, 11, expect.anything());
     });
 
     it('pelo clique na aba (navegador): também promete o primeiro episódio da temporada', async () => {
@@ -264,6 +264,6 @@ describe('progresso salvo continua mandando', () => {
         await waitFor(() => expect(abaAtiva()).toBe('T3'));
         expect(botaoAssistir()).toBe('Assistir T3 E2');
         tecla(OK);
-        expect(onPlay).toHaveBeenLastCalledWith(3, 2);
+        expect(onPlay).toHaveBeenLastCalledWith(3, 2, expect.anything());
     });
 });

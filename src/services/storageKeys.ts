@@ -48,6 +48,9 @@ export const KEYS_PROGRESSO = [
     'neostream_series_progress',
     'neostream_usage_stats',
     'neostream_zap_history',
+    // Quem segue a série e já viu o episódio novo é de QUEM assiste: com a
+    // chave só do aparelho, um perfil abrir a ficha apagava o selo dos outros
+    'neostream_series_lastmod',
 ] as const;
 
 export const KEYS_LISTAS = [
@@ -83,9 +86,6 @@ export const KEYS_PREFERENCIAS = [
     'neostream_boot_last_channel',
     'neostream_hide_watched',
     'neostream_burnin_dimmer',
-    // BASELINE de "novos episódios": não é cache, perdê-la faz o app achar
-    // que tudo é novidade
-    'neostream_series_lastmod',
 ] as const;
 
 // Só entra aqui o que volta sozinho de graça. O catálogo e o TMDB vêm por
@@ -116,3 +116,6 @@ export const TODAS_AS_BASES: readonly string[] = [
     ...KEYS_PREFERENCIAS,
     ...KEYS_CACHE,
 ];
+
+/** Base da chave do retrato da Home (homeSnapshot); o perfil e a playlist entram depois, nesta ordem, para o nome terminar no id da playlist */
+export const HOME_SNAPSHOT_BASE = 'neostream_catalog_cache_home';

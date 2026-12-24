@@ -757,15 +757,18 @@ export function Series() {
                         // Item 18: o campo existe no Xtream e ninguém lia
                         youtubeTrailer: selectedSeries.youtube_trailer,
                     }}
-                    onPlay={async (season, episode) => {
+                    onPlay={async (season, episode, ctx) => {
                         // Monta a fila de episódios (habilita próximo/anterior + resume)
                         const { fila, aviso } = await montarFilaOuAviso(
                             selectedSeries.series_id,
                             selectedSeries.name,
                             selectedSeries.cover,
                             season,
-                            episode
+                            episode,
+                            ctx?.info
                         );
+                        // Ficha fechada ou trocada enquanto a lista vinha: não abre player
+                        if (ctx && !ctx.vale()) return null;
                         // T135: a ficha só fecha quando há o que tocar. Antes
                         // ela fechava SEMPRE — sem fila, o OK devolvia a pessoa
                         // pra grade sem nada acontecido. O aviso vai pra ficha.

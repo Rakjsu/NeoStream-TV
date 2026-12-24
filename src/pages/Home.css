@@ -7,8 +7,8 @@
     padding: 40px;
     padding-left: 52px;
     /* Extra padding for zoomed items not to be cut */
-    margin-left: 80px;
-    /* Clear the sidebar */
+    /* O espaço do menu lateral (80px) já vem da margem do contêiner no
+       App.css: repeti-la aqui deixava uma faixa preta entre o menu e a Home */
     position: relative;
     overflow-y: auto;
     overflow-x: hidden;
@@ -147,9 +147,14 @@
     border: 1px solid rgba(239, 68, 68, 0.2) !important;
 }
 
-.stat-card-live:hover,
-.stat-card-live.tv-focused {
+.stat-card-live:hover {
     box-shadow: 0 20px 40px rgba(239, 68, 68, 0.2);
+}
+
+/* O anel do foco junto da sombra: sozinha, esta regra vinha depois de
+   `.stat-card.tv-focused` e trocava o box-shadow inteiro (sem anel) */
+.stat-card-live.tv-focused {
+    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9), 0 20px 40px rgba(239, 68, 68, 0.2);
 }
 
 .stat-card-vod {
@@ -157,9 +162,14 @@
     border: 1px solid rgba(59, 130, 246, 0.2) !important;
 }
 
-.stat-card-vod:hover,
-.stat-card-vod.tv-focused {
+.stat-card-vod:hover {
     box-shadow: 0 20px 40px rgba(59, 130, 246, 0.2);
+}
+
+/* O anel do foco junto da sombra: sozinha, esta regra vinha depois de
+   `.stat-card.tv-focused` e trocava o box-shadow inteiro (sem anel) */
+.stat-card-vod.tv-focused {
+    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9), 0 20px 40px rgba(59, 130, 246, 0.2);
 }
 
 .stat-card-series {
@@ -167,9 +177,14 @@
     border: 1px solid rgba(139, 92, 246, 0.2) !important;
 }
 
-.stat-card-series:hover,
-.stat-card-series.tv-focused {
+.stat-card-series:hover {
     box-shadow: 0 20px 40px rgba(139, 92, 246, 0.2);
+}
+
+/* O anel do foco junto da sombra: sozinha, esta regra vinha depois de
+   `.stat-card.tv-focused` e trocava o box-shadow inteiro (sem anel) */
+.stat-card-series.tv-focused {
+    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9), 0 20px 40px rgba(139, 92, 246, 0.2);
 }
 
 .stat-icon {
@@ -265,6 +280,9 @@
 }
 
 .card-image {
+    /* referência da barra de progresso e do selo NOVOS EPS (absolute): sem
+       isto eles se prendiam à .home-page e atravessavam a tela */
+    position: relative;
     width: 100%;
     height: 100px;
     overflow: hidden;
@@ -274,6 +292,15 @@
 .card-image.card-image-poster {
     /* mesma proporção 4:5 do card de 160x200 */
     height: 250px;
+}
+
+.card-image .card-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 56px;
 }
 
 .card-image img {
@@ -292,18 +319,19 @@
     text-align: left;
 }
 
-/* Favorites.css também declara um `.card-title` GLOBAL (14px, uma linha só)
-   e entra DEPOIS desta folha no bundle: era ele, e não a regra acima, que
-   pintava o nome do filme embaixo do pôster da Home. Com o escopo a Home
-   manda no próprio título, seja qual for a ordem das folhas.
+/* O Favorites.css já teve um `.card-title` GLOBAL (14px, negrito) que pintava
+   o nome do filme na Home; agora ele é escopado e a Home declara o próprio
+   estilo, inclusive o peso, seja qual for a ordem das folhas.
    Duas linhas em altura fixa (10 + 2 x 22,5 + 10 = 65px): o nome aparece
    inteiro na maioria dos casos e os cards da fileira continuam alinhados,
    tenha o título uma linha ou duas. */
 .home-page .card-title {
     font-size: 18px;
+    font-weight: 600;
     line-height: 1.25;
-    height: 65px;
-    margin: 0;
+    padding: 10px 10px 0;
+    height: 55px;
+    margin: 0 0 10px;
     white-space: normal;
     overflow-wrap: break-word;
     display: -webkit-box;
@@ -385,6 +413,26 @@
     background: var(--ns-accent);
 }
 
+/* Série: nome em uma linha com reticências e o episódio na linha de baixo,
+   para o "Próximo: T1 E6" nunca ser cortado junto com um nome longo */
+.home-page .card-title.continue-serie {
+    display: block;
+    overflow: hidden;
+}
+.continue-nome,
+.continue-episode {
+    display: block;
+    white-space: nowrap;
+}
+.continue-nome {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* O " · " fica no texto (leitor de tela, testes), mas não aparece: o episódio já tem linha própria */
+.continue-sep {
+    display: none;
+}
+
 .continue-episode {
     color: rgba(255, 255, 255, 0.6);
     /* px e não em: 0.85em do título dava 10–12px, conforme a folha que
@@ -415,7 +463,7 @@
 
 .top10-rank {
     position: absolute;
-    left: -6px;
+    left: 8px;
     /* O número pousa logo acima da linha do título: a caixa do
        `.home-page .card-title` tem 65px e o texto começa 10px abaixo do
        topo dela (65 - 10 = 55). Os 34px de antes eram do título de uma
