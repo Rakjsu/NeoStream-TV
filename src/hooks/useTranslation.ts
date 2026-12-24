@@ -1,11 +1,21 @@
 import { useState, useEffect, useCallback } from 'react';
-import { translations, type Language, type TranslationKey } from '../i18n';
+import { translations, metadadosDoIdioma, type Language, type TranslationKey } from '../i18n';
 import { storage } from '../services/storage';
 
 // Qualquer idioma registrado em translations vale; fallback pt
 function idiomaSalvo(): Language {
     const { language } = storage.getSettings();
     return (language in translations ? language : 'pt') as Language;
+}
+
+// O <html lang> acompanha o idioma salvo: o leitor de tela da TV escolhe a voz por ele.
+// Roda na carga do módulo e a cada troca, sem depender de tela montada.
+function aplicarLangDoHtml(): void {
+    document.documentElement.lang = metadadosDoIdioma[idiomaSalvo()].html;
+}
+if (typeof document !== 'undefined') {
+    aplicarLangDoHtml();
+    window.addEventListener('neostream-lang-change', aplicarLangDoHtml);
 }
 
 export function useTranslation() {

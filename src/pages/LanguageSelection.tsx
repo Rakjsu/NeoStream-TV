@@ -1,4 +1,5 @@
 ﻿import { useCallback, useMemo, useState } from 'react';
+import { translations, metadadosDoIdioma, idiomaDoAparelho, type Language } from '../i18n';
 import { storage } from '../services/storage';
 import { useTranslation } from '../hooks/useTranslation';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -14,15 +15,23 @@ interface LanguageSelectionProps {
 
 export function LanguageSelection({ onComplete, onRequestExit, onCancelExit }: LanguageSelectionProps) {
     const { t } = useTranslation();
-    const [focusedIndex, setFocusedIndex] = useState(0);
+    // Com idioma salvo (voltou aqui pelo 🌐 do Login) o foco nasce nele; sem
+    // nenhum, o da TV sugere. O título usa a tabela do sugerido direto: o t()
+    // só conhece o idioma salvo, e nada é gravado antes do OK.
+    const [sugerido] = useState<Language>(() => {
+        const salvo = storage.hasSettings() ? storage.getSettings().language : undefined;
+        return salvo && salvo in translations ? salvo : idiomaDoAparelho(navigator.language);
+    });
 
-    const languages = useMemo(() => [
-        { code: 'pt' as const, label: t('language_pt'), icon: 'BR' },
-        { code: 'en' as const, label: t('language_en'), icon: 'US' },
-        { code: 'es' as const, label: t('language_es'), icon: 'ES' },
-    ], [t]);
+    const languages = useMemo(() => (Object.keys(metadadosDoIdioma) as Language[]).map(code => ({
+        code,
+        label: t(metadadosDoIdioma[code].rotulo),
+        icon: metadadosDoIdioma[code].icone,
+    })), [t]);
 
-    const handleSelect = useCallback((code: 'pt' | 'en' | 'es') => {
+    const [focusedIndex, setFocusedIndex] = useState(() => Math.max(0, languages.findIndex(l => l.code === sugerido)));
+
+    const handleSelect = useCallback((code: Language) => {
         // Save to storage
         storage.saveSettings({ language: code });
         // Fire event so hooks update immediately
@@ -67,7 +76,7 @@ export function LanguageSelection({ onComplete, onRequestExit, onCancelExit }: L
                             <path d="M12 16V20" stroke="currentColor" strokeWidth="2" />
                         </svg>
                         <h1 className="language-title">NeoStream</h1>
-                        <p className="language-subtitle">{t('language_selection_title')}</p>
+                        <p className="language-subtitle">{translations[sugerido].language_selection_title}</p>
                     </div>
 
                     <div className="language-options">
@@ -75,7 +84,7 @@ export function LanguageSelection({ onComplete, onRequestExit, onCancelExit }: L
                             <button
                                 key={lang.code}
                                 className={`language-btn ${focusedIndex === index ? 'focused' : ''}`}
-                                onClick={() => handleSelect(lang.code as 'pt' | 'en' | 'es')}
+                                onClick={() => handleSelect(lang.code)}
                                 onMouseEnter={() => setFocusedIndex(index)}
                             >
                                 <span className="language-icon">{lang.icon}</span>
