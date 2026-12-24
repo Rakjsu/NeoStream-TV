@@ -178,10 +178,18 @@ describe('Configurações com a memória cheia — playlists', () => {
         render(<Settings />);
         estourarQuota();
 
-        const botao = screen.getByText('a.example').closest('button');
-        const remover = botao?.querySelector('.playlist-remove');
-        if (!remover) throw new Error('sem o ✕ da playlist não ativa');
-        fireEvent.click(remover);
+        // O controle remove pelo 🔴, em dois toques (o ✕ do mouse não existe mais)
+        for (let passos = 0; !document.querySelector('.settings-playlists .settings-option.focused'); passos++) {
+            if (passos > 10) throw new Error('o D-pad não chegou nas playlists');
+            tecla('ArrowDown');
+        }
+        const focado = () => document.querySelector('.settings-playlists .settings-option.focused')?.textContent ?? '';
+        for (let passos = 0; !focado().includes('a.example'); passos++) {
+            if (passos > 3) throw new Error('o D-pad não chegou na playlist a.example');
+            tecla('ArrowRight');
+        }
+        tecla('ColorF0Red');
+        tecla('ColorF0Red');
 
         expect(screen.getByText(SEM_ESPACO)).toBeTruthy();
         expect(screen.queryByText(/removida\./)).toBeNull();

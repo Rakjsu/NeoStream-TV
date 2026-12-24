@@ -6,7 +6,7 @@ Created by **Rakjsu**.
 
 ## Unreleased
 
-Everything below entered after the August entries further down, up to PR #120. The version number is
+Everything below entered after the August entries further down, up to PR #123. The version number is
 unchanged: cutting the release is the owner's call.
 
 ### Added
@@ -17,8 +17,9 @@ unchanged: cutting the release is the owner's call.
   instead of a "loading" screen on every visit. The cache has its own share of the storage quota.
 - Forgotten parental PIN: the password of the IPTV account saved on the TV now removes it, so Settings
   are never locked for good.
-- Forgotten profile PIN: "Forgot PIN" removes only that profile's PIN, and only the password of the
-  account that created it works; another account's password does not.
+- Forgotten profile PIN: "Forgot PIN" removes only that profile's PIN, with the password of the
+  owner's IPTV account or the parental PIN. The password of an account signed in from the Kids
+  profile does not work.
 - The profile PIN is shown as dots and asked twice; kids profiles; emoji avatars.
 - The profile PIN is typed on the on-screen keypad, with the D-pad, not in a text field.
 - An error while playing now has "Try again" on the remote.
@@ -72,8 +73,9 @@ unchanged: cutting the release is the owner's call.
 - Settings: OK did nothing on seven rows of the list.
 - Statistics: hours of play were not counted because the session was only saved on unmount.
 - Live TV: categories at the end of the list were invisible for seconds; the last channel's detail
-  opened by itself and ate the first Back; a broken channel logo no longer repaints the whole grid,
-  and a channel without a logo falls back to the placeholder.
+  opened by itself and ate the first Back, and with the detail open the last channels of the grid
+  could stay off-screen; a broken channel logo no longer repaints the whole grid, and a channel
+  without a logo falls back to the placeholder.
 - Menu: the focus ring of the sidebar stayed on the old page when the page changed from outside.
 - Memory: the program guide has a channel cap and caches really release; Home no longer sorts the
   whole catalog three times for 40 cards; infinite animations stop while a video plays.
@@ -87,9 +89,10 @@ unchanged: cutting the release is the owner's call.
   starts in the middle of a movie.
 - The live badge and "back to live" button are back in the player's controls; the seek handle and
   the jump keys work with the remote, not only a mouse.
-- Profiles: the X on the Profiles screen showed no focus while OK closed it; editing or deleting someone else's profile asks for their PIN, the profile PIN has an
-  attempt limit, Save explains why it did nothing, and the arrows know a row has five profiles.
-  The Name field's OK no longer reopens the TV keyboard in a loop.
+- Profiles: the X on the Profiles screen showed no focus while OK closed it; editing or deleting
+  someone else's profile asks for their PIN, the profile PIN has an attempt limit, Save explains why
+  it did nothing, and the arrows know a row has five profiles. The Name field's OK no longer
+  reopens the TV keyboard in a loop.
 - AMOLED and High contrast now cover every screen (language, welcome, login, wizard, profiles), and
   the anti burn-in dimming reaches them too. "Reduce animations" really zeroes the delay.
 - Settings: unticking Live TV or Movies and Series at login no longer loses the menu section for good.
@@ -97,18 +100,26 @@ unchanged: cutting the release is the owner's call.
   programs; PIN, profiles and playlists save through the quota-aware storage, so "saved" is true;
   "Clear all" inside a named list no longer wipes the default list.
 - Live TV: failover with variant grouping off, Restart and the catch-up queue with the EPG time
-  offset on, the last channel's detail opening by itself and eating the first Back.
+  offset on.
 - Series: the detail opened at S1 E1 even when the provider has no season 1; Play with no episode or
   no network did nothing; Movies and Series skeletons no longer look like Live TV pills.
 - Detail modal: the synopsis stopped at four lines with no way to read the rest; the trailer button
   now has its label.
-- Program guide: a row could stay on "Loading" forever; a network failure showed "No programming", reminders queue up and say "already
-  started", the agenda shows the day, and Replay is only offered inside the provider's archive window.
+- Program guide: a row could stay on "Loading" forever; a network failure showed "No programming";
+  reminders now queue up and say "already started", the agenda shows the day, and Replay is only
+  offered inside the provider's archive window.
 - The A-Z bar no longer covers the sixth column of Movies and Series, even with larger text.
 - Home: Continuing to watch has a cap and a key to remove a card, and focus follows the row when you
   return from the player.
 - My List: watch and remove on a card work with the remote, not only with a mouse.
 - An empty Live TV grid blamed the search even when another filter was the cause.
+- Home and lists: cards are whole, lists scroll to the focused card, and Continuing to watch offers
+  the next episode once one ends.
+- Live TV: Restart no longer skips the middle of the program, the channel detail takes the focus
+  and lists the qualities, and the guide is always current.
+- Settings: Sign out asks for the PIN, with the rescue by account password; warnings no longer cover
+  the row you are on, two quick presses no longer repeat an action, and "Clear data" erases only
+  the active profile.
 
 ### Tests
 

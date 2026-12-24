@@ -112,10 +112,10 @@ describe('reminderService', () => {
     });
 
     it('liga e desliga', () => {
-        expect(reminderService.toggle(lembrete(1, daquiA(60)))).toBe(true);
+        expect(reminderService.toggle(lembrete(1, daquiA(60)))).toBe('criado');
         expect(reminderService.has(1, daquiA(60))).toBe(true);
 
-        expect(reminderService.toggle(lembrete(1, daquiA(60)))).toBe(false);
+        expect(reminderService.toggle(lembrete(1, daquiA(60)))).toBe('removido');
         expect(reminderService.has(1, daquiA(60))).toBe(false);
     });
 

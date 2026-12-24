@@ -497,3 +497,30 @@ describe('Backspace dentro do campo apaga — só sai quando o campo já está v
         expect(document.activeElement).not.toBe(campo);
     });
 });
+
+describe('tecla segurada (auto-repeat)', () => {
+    const repetida = (key: string) => {
+        const evento = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+        window.dispatchEvent(evento);
+        return evento;
+    };
+
+    it('OK e teclas coloridas repetidas não disparam de novo', () => {
+        const onEnter = vi.fn();
+        const onAction = vi.fn();
+        render(<Sonda onEnter={onEnter} onAction={onAction} />);
+        tecla('Enter');
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        onAction.mockClear();
+        for (let i = 0; i < 5; i++) { repetida('Enter'); repetida('ColorF0Red'); }
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        expect(onAction).not.toHaveBeenCalled();
+    });
+
+    it('as setas repetidas continuam andando (segurar para rolar a lista)', () => {
+        const onNavigate = vi.fn();
+        render(<Sonda onNavigate={onNavigate} />);
+        for (let i = 0; i < 3; i++) repetida('ArrowDown');
+        expect(onNavigate).toHaveBeenCalledTimes(3);
+    });
+});

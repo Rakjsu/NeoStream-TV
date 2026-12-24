@@ -1,6 +1,7 @@
 .settings-page {
     min-height: calc(100 * var(--ns-vh));
-    padding: 56px;
+    padding: 56px 56px 180px;
+    /* Folga no fim: sem ela a última linha não sobe e o aviso fixo cobre os botões */
     background:
         radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.18), transparent 32%),
         var(--bg-primary);
@@ -32,8 +33,7 @@
 
 .settings-header p,
 .settings-help,
-.settings-status,
-.settings-message {
+.settings-status {
     color: var(--text-secondary);
     font-size: var(--font-size-base);
 }
@@ -109,11 +109,6 @@
     opacity: 0.45;
 }
 
-.settings-message {
-    margin-top: 18px;
-    color: var(--accent-primary);
-}
-
 .settings-help {
     margin-top: 20px;
 }
@@ -168,8 +163,12 @@
 }
 
 .settings-option.selected {
-    border-color: var(--ns-accent);
-    background: rgba(var(--ns-accent-rgb), 0.25);
+    border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* Escolhido leva ✓ e borda neutra; preenchido na cor de destaque parecia focado */
+.settings-option.selected::before {
+    content: '✓ ';
 }
 
 .settings-option.focused {
@@ -259,13 +258,13 @@
 }
 
 .playlist-remove {
-    margin-left: 10px;
-    color: rgba(255, 255, 255, 0.5);
-    font-size: 13px;
+    margin-left: 12px;
+    color: #fca5a5;
+    font-size: 15px;
 }
 
-.playlist-remove:hover {
-    color: #ef4444;
+.settings-option.settings-option-armado {
+    border-color: #ef4444;
 }
 
 /* Linhas rotulo/valor da secao TV ao Vivo (R2) */
@@ -295,8 +294,73 @@
 
 /* Trava parental ligada mas sem PIN definido = inativa */
 .settings-value.settings-value-off {
-    opacity: 0.45;
-    text-decoration: line-through;
+    opacity: 0.55;
+}
+
+.settings-value-aviso {
+    margin-left: 14px;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 15px;
+    white-space: nowrap;
+}
+
+/* Ligado e Desligado se leem de longe pela cor e pelo ✓, sem decifrar a palavra */
+.settings-value.settings-value-ligado {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.18);
+    border-color: rgba(34, 197, 94, 0.55);
+}
+
+.settings-value.settings-value-ligado::before {
+    content: '✓ ';
+}
+
+.settings-value.settings-value-desligado {
+    color: rgba(255, 255, 255, 0.6);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* Dado que não muda (usuário, validade...) é texto, não botão */
+.settings-value.settings-value-leitura {
+    background: none;
+    border-color: transparent;
+    padding-right: 0;
+}
+
+/* A linha inteira acende no foco: o nome da opção e o valor ficam a ~700 px um do outro */
+.settings-row.settings-row-foco {
+    background: rgba(var(--ns-accent-rgb), 0.18);
+    box-shadow: inset 6px 0 0 var(--ns-accent);
+    padding-left: 16px;
+    padding-right: 16px;
+    border-radius: 8px;
+}
+
+.settings-row .settings-label {
+    margin-bottom: 0;
+    /* o nome ocupa o espaço e o valor (e o aviso ao lado) ficam colados à direita */
+    flex: 1;
+}
+
+/* Aviso fixo no rodapé: a resposta ao que a pessoa fez tem de aparecer onde ela olha */
+.settings-toast {
+    position: fixed;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 1100px;
+    max-width: calc(80 * var(--ns-vw));
+    margin: 0;
+    padding: 16px 28px;
+    box-sizing: border-box;
+    text-align: center;
+    background: rgba(10, 10, 20, 0.96);
+    border: 1px solid rgba(var(--ns-accent-rgb), 0.7);
+    border-radius: 12px;
+    color: #fff;
+    font-size: 22px;
+    line-height: 1.35;
+    z-index: 4000;
 }
 
 /* Reset armado: o próximo OK apaga */

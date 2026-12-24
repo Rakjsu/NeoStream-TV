@@ -38,6 +38,19 @@ export interface MovieProgress {
     name: string;
     poster?: string;
     container?: string;
+    /**
+     * Stream que de fato tocou, quando é outra versão do grupo (DUB/LEG/4K):
+     * `id` é a chave do GRUPO, e retomar no minuto da legendada tocando a
+     * dublada era o defeito. Ausente = tocou o próprio `id` (registro antigo).
+     */
+    streamId?: number;
+    /**
+     * Nome e container do GRUPO (versão principal), guardados junto com
+     * `streamId`: se a versão salva sumir do provedor, a queda para o grupo
+     * usa os dados dele, não os (mortos) da versão.
+     */
+    grupoName?: string;
+    grupoContainer?: string;
     time: number;
     duration: number;
     completed: boolean;
@@ -59,6 +72,12 @@ export interface SeriesProgress {
     completed: boolean;
     /** true quando concluiu o ÚLTIMO episódio da fila (série terminada) */
     seriesCompleted?: boolean;
+    /**
+     * Episódio que vem depois, gravado quando este foi concluído e há fila
+     * adiante. Campo SEPARADO de season/episode de propósito: o retomar do
+     * player compara esses dois com o episódio que vai tocar.
+     */
+    proximo?: { season: number; episode: number };
     /** Tirada da fileira "Continuar Assistindo" pelo 🔴 (T029). */
     hiddenFromRow?: boolean;
     updatedAt: number;
@@ -103,13 +122,17 @@ export const progressService = {
         return p.time;
     },
 
-    saveSeries(item: Omit<SeriesProgress, 'completed' | 'seriesCompleted' | 'updatedAt'> & { isLastEpisode?: boolean }): void {
+    saveSeries(item: Omit<SeriesProgress, 'completed' | 'seriesCompleted' | 'proximo' | 'updatedAt'> & {
+        isLastEpisode?: boolean;
+        proximo?: { season: number; episode: number };
+    }): void {
         if (!item.duration || item.time < MIN_SECONDS) return;
         const map = readMap<SeriesProgress>(SERIES_KEY());
         const completed = reachedEnd(item.time, item.duration);
-        const { isLastEpisode, ...rest } = item;
+        const { isLastEpisode, proximo, ...rest } = item;
         map[item.seriesId] = {
             ...rest,
+            ...(completed && !isLastEpisode && proximo ? { proximo } : {}),
             completed,
             seriesCompleted: completed && !!isLastEpisode,
             updatedAt: Date.now(),
@@ -184,10 +207,13 @@ export const progressService = {
         const movies = Object.values(readMap<MovieProgress>(MOVIE_KEY()))
             .filter(p => !p.completed && !p.hiddenFromRow && p.time >= MIN_SECONDS)
             .map(progress => ({ kind: 'movie' as const, progress }));
-        // Série concluída no meio da temporada ainda é "continuável" (próximo ep),
-        // mas sem saber o total de episódios aqui, só mostramos as não-concluídas.
+        // Série com o episódio concluído no meio da fila continua na fileira,
+        // apontando o próximo (`proximo`, gravado pelo player que conhece a
+        // fila). Registro concluído sem `proximo` é anterior a este campo: só
+        // volta depois do próximo salvamento.
         const series = Object.values(readMap<SeriesProgress>(SERIES_KEY()))
-            .filter(p => !p.completed && !p.hiddenFromRow && p.time >= MIN_SECONDS)
+            .filter(p => (!p.completed || (!!p.proximo && !p.seriesCompleted))
+                && !p.hiddenFromRow && p.time >= MIN_SECONDS)
             .map(progress => ({ kind: 'series' as const, progress }));
         return [...movies, ...series]
             .sort((a, b) => b.progress.updatedAt - a.progress.updatedAt)

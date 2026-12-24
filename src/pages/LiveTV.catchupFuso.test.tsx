@@ -63,8 +63,9 @@ const CATEGORIAS: Category[] = [{ category_id: '1', category_name: 'Variedades',
 
 // Relógio real da TV (TZ dos testes: America/Sao_Paulo, UTC-3): 25/09/2026
 // 20:10:20. Os 20 s a mais são de propósito: do Jornal já há 10⅓ min
-// gravados, e o pedido tem de arredondar pra CIMA (11) pra não cortar o fim;
-// nem pra baixo nem pro inteiro mais perto (os dois dariam 10).
+// gravados, e o pedido arredonda pra BAIXO (10): a emenda recomeça onde o
+// trecho acabou, então o que sobra não se perde, e o ceil roubava até 1 min
+// a cada emenda.
 const AGORA = new Date(2026, 8, 25, 20, 10, 20).getTime();
 // A Novela começa num quarto de hora de propósito: o início tem de chegar ao
 // painel no minuto exato, não arredondado pra hora cheia.
@@ -153,7 +154,7 @@ describe('TV ao vivo: catch-up com o ajuste de fuso do EPG', () => {
 
         await reiniciarPeloControle();
 
-        expect(pedido()).toBe(arquivo(11, '2026-09-25:20-00'));
+        expect(pedido()).toBe(arquivo(10, '2026-09-25:20-00'));
     });
 
     it('guia 2h atrasado corrigido com +2h: ⏮ Reiniciar pede as 20:00 de verdade, não as 18:00', async () => {
@@ -164,7 +165,7 @@ describe('TV ao vivo: catch-up com o ajuste de fuso do EPG', () => {
 
         // O "NO AR" da ficha é o Jornal das 20:00 — o mesmo instante tem de ir pro arquivo
         expect(screen.getAllByText('Jornal').length).toBeGreaterThan(0);
-        expect(pedido()).toBe(arquivo(11, '2026-09-25:20-00'));
+        expect(pedido()).toBe(arquivo(10, '2026-09-25:20-00'));
     });
 
     it('guia 3h adiantado corrigido com -3h: o início não cai no futuro (arquivo vazio)', async () => {
@@ -173,7 +174,7 @@ describe('TV ao vivo: catch-up com o ajuste de fuso do EPG', () => {
 
         await reiniciarPeloControle();
 
-        expect(pedido()).toBe(arquivo(11, '2026-09-25:20-00'));
+        expect(pedido()).toBe(arquivo(10, '2026-09-25:20-00'));
     });
 
     it('com +2h, voltar na fila pro programa anterior pede a Novela inteira, das 19:15 às 20:00', async () => {
