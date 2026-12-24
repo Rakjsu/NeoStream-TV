@@ -388,6 +388,9 @@ function App() {
     // Só o primeiro guarda a zona: o segundo guardaria 'overlay' (a do aviso
     // anterior) e Voltar devolvia o app a uma zona sem dono
     abertoRef.current = true;
+    // O aviso é para ser lido: com a tela escurecida o primeiro OK dele
+    // só acenderia a tela
+    burnIn.acordar();
     zoneBeforeReminder.current = focusZoneRef.current;
     setActiveReminder(avisoDe(reminder));
     setFocusZone('overlay');

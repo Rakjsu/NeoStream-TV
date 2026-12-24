@@ -33,6 +33,23 @@ function wake(): void {
     schedule();
 }
 
+/** A tela está escurecida de verdade (com vídeo tocando o CSS não escurece). */
+function estaEscura(): boolean {
+    const raiz = document.documentElement;
+    return raiz.classList.contains(DIM_CLASS) && !raiz.hasAttribute('data-playing');
+}
+
+// Fase de captura, antes do useTVNavigation: a tecla que acorda a tela escura
+// só acende. Sem isto o OK que a pessoa apertou para ver a TV também abria o
+// item focado (ou, na Home, armava a saída do app).
+function aoApertarTecla(e: Event): void {
+    if (estaEscura()) {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+    }
+    wake();
+}
+
 export const burnIn = {
     isEnabled(): boolean {
         // Ligado por padrão: quem tem OLED é quem mais sofre e não vai
@@ -51,10 +68,18 @@ export const burnIn = {
         else this.uninstall();
     },
 
+    /**
+     * Acende a tela sem tecla: o aviso de lembrete aparece dentro do #root
+     * escurecido e o primeiro OK dele seria engolido pela captura acima.
+     */
+    acordar(): void {
+        if (installed) wake();
+    },
+
     install(): void {
         if (installed || !this.isEnabled()) return;
         installed = true;
-        window.addEventListener('keydown', wake);
+        window.addEventListener('keydown', aoApertarTecla, true);
         window.addEventListener('mousemove', wake);
         schedule();
     },
@@ -62,7 +87,7 @@ export const burnIn = {
     uninstall(): void {
         if (!installed) return;
         installed = false;
-        window.removeEventListener('keydown', wake);
+        window.removeEventListener('keydown', aoApertarTecla, true);
         window.removeEventListener('mousemove', wake);
         if (timer) clearTimeout(timer);
         timer = null;
