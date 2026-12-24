@@ -133,6 +133,6 @@
 
 .gs-more {
     padding: 8px 20px 12px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-muted);
     font-size: 16px;
 }
