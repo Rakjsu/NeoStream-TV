@@ -135,7 +135,8 @@ export function semearEscolhas(listaId: string, reservas: readonly string[]): bo
         mudou = true;
     }
     if (mudou && !gravarTabelaKids(tabela)) return false;
-    if (novas.length > 0) writeRaw(SEMEADAS_KEY, JSON.stringify([...jaSomadas, ...novas]));
+    // Sem tabela (ninguém usa o Kids) não há o que somar depois: nada a anotar
+    if (novas.length > 0 && Object.keys(tabela).length > 0) writeRaw(SEMEADAS_KEY, JSON.stringify([...jaSomadas, ...novas]));
     return true;
 }
 
