@@ -31,7 +31,7 @@ const CASOS: Array<[string, () => Promise<Response>, Record<string, string>]> = 
     ['provedor fora do ar (502)', async () => resposta(502, ''), { en: 'The server answered with an error. Check the address (HTTP 502)', es: 'El servidor respondió con un error. Revisa la dirección (HTTP 502)' }],
     ['corpo null', async () => resposta(200, 'null'), { en: 'Unexpected reply. Check the server address', es: 'Respuesta inesperada. Revisa la dirección del servidor' }],
     ['servidor fora do ar', async () => { throw new TypeError('Failed to fetch'); }, { en: 'Could not connect', es: 'No fue posible conectar' }],
-    ['demora', async () => { throw new DOMException('x', 'AbortError'); }, { en: 'Connection timed out', es: 'Tiempo de espera agotado' }],
+    ['demora', async () => { throw new DOMException('x', 'AbortError'); }, { en: 'The server took too long. Check the address', es: 'El servidor tardó demasiado. Revisa la dirección' }],
     ['página no lugar da API', async () => resposta(200, '<html>'), { en: 'Unexpected reply. Check the server address', es: 'Respuesta inesperada. Revisa la dirección del servidor' }],
     ['403 do painel', async () => resposta(403, ''), { en: 'The server answered with an error. Check the address (HTTP 403)', es: 'El servidor respondió con un error. Revisa la dirección (HTTP 403)' }],
 ];

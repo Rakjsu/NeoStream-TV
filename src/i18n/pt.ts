@@ -37,7 +37,7 @@ export const pt = {
     login_error_invalid_url: "URL do servidor inválida",
     login_error_connection: "Não foi possível conectar. Confira a internet e o endereço do servidor",
     login_error_auth: "Usuário ou senha incorretos",
-    login_error_timeout: "Tempo limite excedido",
+    login_error_timeout: "O servidor demorou a responder. Confira o endereço",
     login_error_generic: "Erro ao conectar",
     login_error_refused: "O servidor respondeu com erro. Confira o endereço",
     login_error_response: "Resposta inesperada. Confira o endereço do servidor",

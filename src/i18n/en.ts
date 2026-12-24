@@ -37,7 +37,7 @@ export const en = {
     login_error_invalid_url: "Invalid server URL",
     login_error_connection: "Could not connect. Check the internet and the server address",
     login_error_auth: "Invalid username or password",
-    login_error_timeout: "Connection timed out",
+    login_error_timeout: "The server took too long. Check the address",
     login_error_generic: "Connection error",
     login_error_refused: "The server answered with an error. Check the address",
     login_error_response: "Unexpected reply. Check the server address",

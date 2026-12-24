@@ -37,7 +37,7 @@ export const es = {
     login_error_invalid_url: "URL del servidor inválida",
     login_error_connection: "No fue posible conectar. Revisa internet y la dirección del servidor",
     login_error_auth: "Usuario o contraseña incorrectos",
-    login_error_timeout: "Tiempo de espera agotado",
+    login_error_timeout: "El servidor tardó demasiado. Revisa la dirección",
     login_error_generic: "Error de conexión",
     login_error_refused: "El servidor respondió con un error. Revisa la dirección",
     login_error_response: "Respuesta inesperada. Revisa la dirección del servidor",
