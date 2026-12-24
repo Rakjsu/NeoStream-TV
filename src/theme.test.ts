@@ -26,24 +26,24 @@ function folhasDeEstilo(dir: string): string[] {
 
 describe('animações param enquanto o vídeo toca', () => {
     it('a pausa vale para TUDO — seletor universal, não uma lista de classes', () => {
-        expect(theme).toContain('html[data-playing] *,');
-        expect(theme).toContain('html[data-playing] *::before,');
-        expect(theme).toContain('html[data-playing] *::after');
-        expect(theme).toMatch(/html\[data-playing\] \*[\s\S]{0,120}animation-play-state: paused !important/);
+        expect(theme).toContain('html[data-player] *,');
+        expect(theme).toContain('html[data-player] *::before,');
+        expect(theme).toContain('html[data-player] *::after');
+        expect(theme).toMatch(/html\[data-player\] \*[\s\S]{0,120}animation-play-state: paused !important/);
     });
 
     // Sem esta exceção o player para de animar junto com o resto — e o
     // spinner congelado no meio do giro é pior que animação nenhuma.
     it('o player é exceção, e por especificidade (não por ordem)', () => {
         expect(theme).toMatch(
-            /html\[data-playing\] \.video-player-container \*[\s\S]{0,200}animation-play-state: running !important/
+            /html\[data-player\] \.video-player-container \*[\s\S]{0,200}animation-play-state: running !important/
         );
     });
 
     // `paused` guarda o ponto da animação; duração zero (o que o modo
     // "reduzir animações" faz) a teleporta para o fim e ela pula ao voltar.
     it('usa paused, não duração zero — a animação volta de onde parou', () => {
-        const bloco = theme.slice(theme.indexOf('html[data-playing] *,'));
+        const bloco = theme.slice(theme.indexOf('html[data-player] *,'));
         const ateAProximaSecao = bloco.slice(0, bloco.indexOf('Anti burn-in'));
         expect(ateAProximaSecao).not.toContain('animation-duration');
     });

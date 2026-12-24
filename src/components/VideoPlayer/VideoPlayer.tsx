@@ -21,6 +21,7 @@ import {
     type SubtitleSize,
 } from '../../services/playerPrefs';
 import { logWarning } from '../../services/diagnostics';
+import { burnIn } from '../../services/burnIn';
 import './VideoPlayer.css';
 
 export interface PlayerChannel {
@@ -67,6 +68,7 @@ export interface VideoPlayerProps {
      * "emendar o próximo episódio" das Configurações — que é sobre SÉRIES.
      * A fila de catch-up passa `true`: é ela que devolve o usuário ao AO VIVO
      * quando alcança o programa no ar, e isso não pode depender daquela opção.
+     * O "Ainda está assistindo?" continua valendo: protege a TV esquecida ligada.
      */
     autoAdvance?: boolean;
     /**
@@ -87,6 +89,20 @@ export interface VideoPlayerProps {
      * episódio), e um contador interno voltaria a zero toda vez.
      */
     autoAdvanceCountRef?: React.MutableRefObject<number>;
+    /**
+     * Timer de dormir guardado FORA do player (valor + função, como o contador
+     * acima): o remount por episódio, a fila do arquivo e o voltar ao vivo
+     * apagavam o estado interno. Quem passa limpa ao fechar o player. Sem
+     * `onSleepTimerChange` o player guarda o timer sozinho.
+     */
+    sleepTimer?: SleepTimer | null;
+    onSleepTimerChange?: (timer: SleepTimer | null) => void;
+}
+
+/** `ate`: instante do vencimento; `escolha`: posição em SLEEP_CHOICES (o botão segue o ciclo). */
+export interface SleepTimer {
+    ate: number;
+    escolha: number;
 }
 
 // Control buttons: close, prev, play, next, options, channels, sleep, aspect
@@ -113,6 +129,11 @@ const RESUME_REWIND_SECONDS = 5;
 // Episódios emendados sem NENHUM toque no controle antes de perguntar (item 51)
 const AUTO_EPISODE_LIMIT = 3;
 const STILL_WATCHING_TIMEOUT_MS = 90000;
+// Pausado (ou parado no último quadro) a TV volta a poder descansar a tela
+// depois disto: alguns minutos dão tempo de ir à cozinha sem perder a imagem
+const PAUSA_SEGURA_DESCANSO_MS = 3 * 60 * 1000;
+// Fim de filme/episódio sem próximo: avisa e fecha sozinho depois disto
+const FIM_FECHA_MS = 10000;
 const DIGIT_TIMEOUT_MS = 1400;
 /** Posição na lista do canal de número `num` (-1 se não há). Coerção: muitos
  *  painéis Xtream mandam num como string no JSON. */
@@ -246,6 +267,8 @@ export function VideoPlayer({
     onRequestPauseLive,
     isRadio = false,
     autoAdvanceCountRef,
+    sleepTimer,
+    onSleepTimerChange,
     navEnabled = true,
     autoAdvance,
     isOverlayOwner = false
@@ -320,6 +343,8 @@ export function VideoPlayer({
     const localAutoAdvanceRef = useRef(0);
     const autoAdvanceRef = autoAdvanceCountRef ?? localAutoAdvanceRef;
     const [stillWatching, setStillWatching] = useState(false);
+    // Acabou um filme/episódio sem próximo item: avisa e fecha sozinho
+    const [fimAviso, setFimAviso] = useState(false);
 
     // Zapping (live)
     const [digitBuffer, setDigitBuffer] = useState('');
@@ -372,9 +397,19 @@ export function VideoPlayer({
         : null;
 
     // Sleep timer
-    const [sleepChoiceIndex, setSleepChoiceIndex] = useState(0);
-    const [sleepUntil, setSleepUntil] = useState<number | null>(null);
-    const [sleepRemainingMin, setSleepRemainingMin] = useState<number | null>(null);
+    const [sleepLocal, setSleepLocal] = useState<SleepTimer | null>(null);
+    const sleep = onSleepTimerChange ? (sleepTimer ?? null) : sleepLocal;
+    const sleepChoiceIndex = sleep?.escolha ?? 0;
+    const sleepUntil = sleep?.ate ?? null;
+    // Função em ref: o pai pode passar uma função nova a cada render e isso
+    // não pode reiniciar o tique do timer
+    const setSleepRef = useRef<(t: SleepTimer | null) => void>(setSleepLocal);
+    useEffect(() => {
+        setSleepRef.current = onSleepTimerChange ?? setSleepLocal;
+    }, [onSleepTimerChange]);
+    // Remontado com o timer já armado (próximo episódio): o rótulo nasce certo
+    const [sleepRemainingMin, setSleepRemainingMin] = useState<number | null>(() =>
+        sleepTimer ? Math.max(1, Math.ceil((sleepTimer.ate - Date.now()) / 60000)) : null);
 
     // Proporção/zoom (lembrada por conteúdo quando contentKey existe)
     const [aspectMode, setAspectMode] = useState<AspectMode>(() =>
@@ -573,15 +608,37 @@ export function VideoPlayer({
         return () => clearInterval(interval);
     }, [isLiveContent, hlsRef]);
 
-    // Segura o screensaver do sistema enquanto o player existe (R1 item 77)
+    // Segura o screensaver do sistema enquanto TOCA (R1 item 77). Pausado ou
+    // parado no último quadro, solta depois de uma folga: o filme que acabou
+    // (ou a pausa esquecida) deixava a TV a noite no mesmo quadro.
+    // Rádio tocando já deixa `playing` verdadeiro (o som sai do mesmo <video>);
+    // carregando e reconectando contam só se a pessoa quer tocar: pausa
+    // esquecida num "Carregando" mudo, ou rádio pausada/caída, tem de soltar.
+    const tocandoDeVerdade = playing || mostraPausa ||
+        ((loading || reconnecting) && !error && vista.quer === 'tocar');
     useEffect(() => {
-        holdSystemScreenSaver(true);
-        // Marca pro CSS: o anti burn-in (item 78) escurece a interface parada,
-        // mas não pode escurecer o que a pessoa está assistindo
-        document.documentElement.dataset.playing = '1';
+        if (tocandoDeVerdade) {
+            holdSystemScreenSaver(true);
+            // Marca pro CSS: o anti burn-in (item 78) escurece a interface parada,
+            // mas não pode escurecer o que a pessoa está assistindo
+            document.documentElement.dataset.playing = '1';
+            return;
+        }
+        const timeout = setTimeout(() => {
+            holdSystemScreenSaver(false);
+            delete document.documentElement.dataset.playing;
+        }, PAUSA_SEGURA_DESCANSO_MS);
+        return () => clearTimeout(timeout);
+    }, [tocandoDeVerdade]);
+
+    // `data-player` = existe player aberto (o CSS segura as animações de trás
+    // dele); `data-playing` acima é só o tocar de verdade
+    useEffect(() => {
+        document.documentElement.dataset.player = '1';
         return () => {
             holdSystemScreenSaver(false);
             delete document.documentElement.dataset.playing;
+            delete document.documentElement.dataset.player;
         };
     }, []);
 
@@ -761,9 +818,34 @@ export function VideoPlayer({
     // interval — nunca no corpo do effect (regra react-hooks/set-state-in-effect).
     useEffect(() => {
         if (!sleepUntil) return;
+        const descartar = () => {
+            setSleepRef.current(null);
+            setSleepRemainingMin(null);
+        };
+        // A TV desligada/suspensa não é a pessoa dormindo no filme: o timer que
+        // venceu ENQUANTO o app estava escondido é de outra noite e é descartado
+        // na volta, sem fechar nada. O que não venceu continua valendo a hora.
+        let escondeu = false;
+        const aoMudarVisibilidade = () => {
+            if (document.visibilityState === 'hidden') {
+                escondeu = true;
+                return;
+            }
+            escondeu = false;
+            const remaining = sleepUntil - Date.now();
+            if (remaining <= 0) descartar();
+            else setSleepRemainingMin(Math.ceil(remaining / 60000));
+        };
+        document.addEventListener('visibilitychange', aoMudarVisibilidade);
         const interval = setInterval(() => {
+            if (document.visibilityState === 'hidden') return;
             const remaining = sleepUntil - Date.now();
             if (remaining <= 0) {
+                // O tique pode chegar antes do evento de volta
+                if (escondeu) {
+                    descartar();
+                    return;
+                }
                 // Quem liga o timer vai dormir: só pausar deixava a TV a noite
                 // inteira num quadro congelado, com o screensaver do sistema
                 // segurado pelo app e o anti burn-in (theme.css) barrado pelo
@@ -774,22 +856,22 @@ export function VideoPlayer({
                 enviar({ tipo: 'pessoa_pausa', replayUrl: null });
                 videoRef.current?.pause();
                 holdSystemScreenSaver(false);
-                setSleepUntil(null);
-                setSleepChoiceIndex(0);
-                setSleepRemainingMin(null);
+                descartar();
                 handleCloseRef.current?.();
             } else {
                 setSleepRemainingMin(Math.ceil(remaining / 60000));
             }
         }, 15000);
-        return () => clearInterval(interval);
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', aoMudarVisibilidade);
+        };
     }, [sleepUntil, enviar]);
 
     const cycleSleep = useCallback(() => {
         const nextIndex = (sleepChoiceIndex + 1) % SLEEP_CHOICES.length;
-        setSleepChoiceIndex(nextIndex);
         const minutes = SLEEP_CHOICES[nextIndex];
-        setSleepUntil(minutes ? Date.now() + minutes * 60000 : null);
+        setSleepRef.current(minutes ? { ate: Date.now() + minutes * 60000, escolha: nextIndex } : null);
         setSleepRemainingMin(minutes ?? null);
     }, [sleepChoiceIndex]);
 
@@ -890,26 +972,78 @@ export function VideoPlayer({
 
     // Auto go to next episode when video ends
     useEffect(() => {
-        if (!videoRef.current || !onNextEpisode || !canGoNext) return;
-
         const video = videoRef.current;
+        if (!video) return;
         const handleEnded = () => {
             // Emendar o próximo é opcional (item 66); o botão ⏭ continua valendo.
             // Lido AQUI (não no render) pra não ler localStorage durante o render.
-            const emendar = autoAdvance ?? playbackPrefs.get().autoNextEpisode;
-            if (!emendar) return;
+            const emendar = !!onNextEpisode && canGoNext && (autoAdvance ?? playbackPrefs.get().autoNextEpisode);
+            if (!emendar) {
+                // Filme ou último episódio: ninguém emenda, e o último quadro
+                // ficaria na tela por horas. Canal ao vivo e replay da pausa
+                // também podem dar 'ended', e ali o certo NÃO é fechar
+                // Com próximo episódio (emendar desligado) o ⏭ segue à mão e a
+                // folga do descanso de tela já cuida do último quadro.
+                if (!isLiveContent && !(onNextEpisode && canGoNext)) setFimAviso(true);
+                return;
+            }
             autoAdvanceRef.current += 1;
             if (autoAdvanceRef.current >= AUTO_EPISODE_LIMIT) {
                 // Não emenda: pergunta e para de consumir banda até responder
                 setStillWatching(true);
                 return;
             }
-            onNextEpisode();
+            onNextEpisode?.();
         };
 
         video.addEventListener('ended', handleEnded);
         return () => video.removeEventListener('ended', handleEnded);
-    }, [onNextEpisode, canGoNext, autoAdvanceRef, autoAdvance]);
+    }, [onNextEpisode, canGoNext, autoAdvanceRef, autoAdvance, isLiveContent]);
+
+    // Avisou o fim: fecha em ~10 s. Acorda a tela antes: sem tecla, o anti
+    // burn-in já teria escurecido a página que volta (o data-playing sai junto)
+    useEffect(() => {
+        if (!fimAviso) return;
+        const timeout = setTimeout(() => {
+            burnIn.acordar();
+            handleCloseRef.current?.();
+        }, FIM_FECHA_MS);
+        return () => clearTimeout(timeout);
+    }, [fimAviso]);
+
+    // Qualquer tecla cancela o aviso (e só cancela). Tecla segurada manda
+    // repetições da mesma pressão: continuam engolidas até a próxima pressão
+    // ou o keyup, como no burnIn. Com o aviso de lembrete por cima
+    // (teclasAtivas falso) a tecla é dele: cancela sem engolir.
+    const pararDeEngolirRef = useRef<(() => void) | null>(null);
+    useEffect(() => () => pararDeEngolirRef.current?.(), []);
+    useEffect(() => {
+        if (!fimAviso) return;
+        const cancelar = (e: Event) => {
+            setFimAviso(false);
+            if (!teclasAtivas) return;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            const engolir = (ev: Event) => {
+                if (ev.type === 'keydown' && (ev as KeyboardEvent).repeat) {
+                    ev.stopImmediatePropagation();
+                    ev.preventDefault();
+                    return;
+                }
+                parar();
+            };
+            const parar = () => {
+                window.removeEventListener('keydown', engolir, true);
+                window.removeEventListener('keyup', engolir, true);
+                pararDeEngolirRef.current = null;
+            };
+            window.addEventListener('keydown', engolir, true);
+            window.addEventListener('keyup', engolir, true);
+            pararDeEngolirRef.current = parar;
+        };
+        window.addEventListener('keydown', cancelar, true);
+        return () => window.removeEventListener('keydown', cancelar, true);
+    }, [fimAviso, teclasAtivas]);
 
     // Sem resposta = a TV ficou ligada sozinha: fecha o player
     useEffect(() => {
@@ -1671,12 +1805,19 @@ export function VideoPlayer({
                 <div className="still-watching">
                     <div className="still-watching-title">Ainda está assistindo?</div>
                     <div className="still-watching-sub">
-                        {AUTO_EPISODE_LIMIT} episódios seguidos sem toque no controle.
+                        {AUTO_EPISODE_LIMIT} vídeos seguidos sem toque no controle.
                     </div>
                     <button className="still-watching-btn" onClick={confirmStillWatching}>
                         ▶ Continuar
                     </button>
                     <div className="still-watching-hint">OK continua · Voltar sai</div>
+                </div>
+            )}
+
+            {fimAviso && (
+                <div className="still-watching">
+                    <div className="still-watching-title">Acabou</div>
+                    <div className="still-watching-hint">Fechando em instantes · qualquer tecla cancela</div>
                 </div>
             )}
 

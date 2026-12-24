@@ -226,11 +226,13 @@ html[data-motion="reduzido"] .ns-pressed {
    volta de onde parou quando o player fecha, sem pulo. O seletor universal e
    o que torna a regra completa — folha nova nao precisa lembrar de nada.
 
-   `data-playing` e posto no <html> pelo VideoPlayer enquanto ele existe (o
-   mesmo sinal que o anti burn-in ja usa pra nao escurecer o video). */
-html[data-playing] *,
-html[data-playing] *::before,
-html[data-playing] *::after {
+   `data-player` e posto no <html> pelo VideoPlayer enquanto ele existe, e
+   `data-playing` enquanto ele TOCA de verdade (o sinal que o anti burn-in usa
+   pra nao escurecer o video). Pausado ha minutos so fica o `data-player`:
+   as animacoes seguem presas e a tela pode escurecer. */
+html[data-player] *,
+html[data-player] *::before,
+html[data-player] *::after {
     animation-play-state: paused !important;
 }
 
@@ -238,9 +240,9 @@ html[data-playing] *::after {
    o brilho do botao focado, a deriva anti burn-in da tela de radio. Esta
    regra e mais especifica que a de cima (`.video-player-container` vale uma
    classe a mais), entao ela ganha independente da ordem. */
-html[data-playing] .video-player-container *,
-html[data-playing] .video-player-container *::before,
-html[data-playing] .video-player-container *::after {
+html[data-player] .video-player-container *,
+html[data-player] .video-player-container *::before,
+html[data-player] .video-player-container *::after {
     animation-play-state: running !important;
 }
 
@@ -250,7 +252,7 @@ html[data-playing] .video-player-container *::after {
 
 /* Menu parado marca painel OLED. Depois de 5 min sem tecla a interface
    escurece — mas NUNCA durante a reprodução (`data-playing` é posto pelo
-   VideoPlayer enquanto ele existe).
+   VideoPlayer enquanto ele toca; sai alguns minutos depois de pausar).
 
    O alvo é o ponto de montagem do React (`#root`, no index.html e no
    tizen/index.html), e não o `.app`: o <div className="app"> só existe no

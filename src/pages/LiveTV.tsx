@@ -29,7 +29,7 @@ import { reminderService } from '../services/reminderService';
 import { dentroDoArquivo } from '../services/janelaDeArquivo';
 import { favoriteOrder, isRadioChannel, isSportsCategory, umCanalPorChave, type SportsEvent } from '../services/liveDiscovery';
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
-import { VideoPlayer } from '../components/VideoPlayer';
+import { VideoPlayer, type SleepTimer } from '../components/VideoPlayer';
 import { COLUNAS_DA_GRADE } from './liveTvGrade';
 import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
 import { CardDeCanal } from '../components/catalogo/CardDeCanal';
@@ -833,6 +833,11 @@ export function LiveTV() {
     // sobreviver ao remount do player, que troca de key a cada programa
     const archiveAutoAdvanceRef = useRef(0);
 
+    // Timer de dormir: mora aqui porque o replay (um VideoPlayer por programa)
+    // e o ao vivo para onde a fila volta são players diferentes. Limpa ao
+    // fechar o player ou ao vencer
+    const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
+
     // Quantas emendas automáticas a fila já viu: o fim do vídeo soma 1 em
     // archiveAutoAdvanceRef antes de chamar advanceArchive; o ⏭ do controle não
     const archiveFimVistoRef = useRef(0);
@@ -1585,6 +1590,8 @@ export function LiveTV() {
                     <VideoPlayer
                         key={`${archivePlayback.channel.stream_id}-${program.start}-${archivePlayback.fromMs}`}
                         autoAdvanceCountRef={archiveAutoAdvanceRef}
+                        sleepTimer={sleepTimer}
+                        onSleepTimerChange={setSleepTimer}
                         src={api.getTimeshiftUrl(archivePlayback.channel.stream_id, archivePlayback.fromMs, archivePlayback.durationMin)}
                         title={`⏮ ${program.title} — ${archivePlayback.channel.name}`}
                         poster={archivePlayback.channel.stream_icon || undefined}
@@ -1598,12 +1605,14 @@ export function LiveTV() {
                         // A fila do arquivo sempre emenda: é ela que devolve o
                         // usuário ao AO VIVO quando alcança o programa no ar.
                         // Isso não pode depender da opção "emendar episódio".
+                        // O "Ainda está assistindo?" segue valendo (TV esquecida
+                        // ligada), com texto neutro.
                         autoAdvance
                         onNextEpisode={advanceArchive}
                         onPreviousEpisode={previousArchive}
                         canGoNext
                         canGoPrevious={previousArchiveIndex() >= 0}
-                        onClose={() => setArchivePlayback(null)}
+                        onClose={() => { setArchivePlayback(null); setSleepTimer(null); }}
                     />
                 );
             })()}
@@ -1707,7 +1716,9 @@ export function LiveTV() {
                     onStreamFailed={handleStreamFailed}
                     onRequestPauseLive={handleRequestPauseLive}
                     isRadio={isRadioChannel(playingChannel, categoryNameById.get(playingChannel.category_id))}
-                    onClose={() => setPlayingChannel(null)}
+                    sleepTimer={sleepTimer}
+                    onSleepTimerChange={setSleepTimer}
+                    onClose={() => { setPlayingChannel(null); setSleepTimer(null); }}
                 />
             )}
         </div>
