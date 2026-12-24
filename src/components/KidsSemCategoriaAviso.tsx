@@ -6,6 +6,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../services/api';
+import { useTranslation } from '../hooks/useTranslation';
+import type { TranslationKey } from '../i18n';
 import { kidsFilter } from '../services/kidsFilter';
 import { readCatalog, type CatalogKind } from '../services/catalogCache';
 import type { Category } from '../types';
@@ -13,11 +15,11 @@ import './KidsSemCategoriaAviso.css';
 
 type Tipo = 'live' | 'vod' | 'series' | 'todos';
 
-const DE_QUE: Record<Tipo, string> = {
-    live: ' de canais',
-    vod: ' de filmes',
-    series: ' de séries',
-    todos: '',
+const AVISO_DE: Record<Tipo, TranslationKey> = {
+    live: 'kidssem_live',
+    vod: 'kidssem_vod',
+    series: 'kidssem_series',
+    todos: 'kidssem_todos',
 };
 
 const CACHE_DE: Record<Tipo, CatalogKind[]> = {
@@ -34,6 +36,7 @@ function semLiberada(listas: Category[][]): boolean {
 }
 
 export function KidsSemCategoriaAviso({ tipo, children }: { tipo: Tipo; children?: ReactNode }) {
+    const { t } = useTranslation();
     // Começa pelas categorias guardadas na TV: a tela que abre pelo catálogo
     // guardado não pode mostrar "tente buscar por outro termo" enquanto a rede
     // não responde (ou se ela nunca responder)
@@ -59,9 +62,9 @@ export function KidsSemCategoriaAviso({ tipo, children }: { tipo: Tipo; children
     if (!sem) return <>{children}</>;
     return (
         <div className="kids-sem-categoria" role="status">
-            <strong>Nenhuma categoria{DE_QUE[tipo]} liberada para o Kids nesta lista.</strong>
+            <strong>{t(AVISO_DE[tipo])}</strong>
             <span className="kids-sem-categoria-dica">
-                Um adulto libera categorias em Configurações › Controle parental › Categorias que o Kids pode ver.
+                {t('kidssem_dica')}
             </span>
         </div>
     );

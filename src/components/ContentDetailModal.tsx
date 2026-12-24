@@ -6,6 +6,7 @@ import { storage } from '../services/storage';
 import { searchMovieByName, searchSeriesByName, fetchMovieDetails, fetchSeriesDetails, getImageUrl, formatGenres, type TMDBMovieDetails, type TMDBSeriesDetails, IMAGE_SIZE_FICHA, IMAGE_SIZE_FUNDO } from '../services/tmdb';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { useTranslation } from '../hooks/useTranslation';
 import { fetchColecao } from '../services/tmdb';
 import { indexarCatalogo, cruzarComCatalogo } from '../services/tmdbMatch';
 import { abrirExterno, podeAbrirExterno } from '../services/tizenApp';
@@ -205,6 +206,7 @@ export function ContentDetailModal({
     onOpenRelated,
     enabled
 }: ContentDetailModalProps) {
+    const { t } = useTranslation();
     const { focusZone: zonaDoApp } = useFocusZone();
     const ouveTeclas = enabled ?? zonaDoApp !== 'overlay';
     const [seriesInfo, setSeriesInfo] = useState<SeriesInfo | null>(null);
@@ -819,7 +821,7 @@ export function ContentDetailModal({
                 .catch(() => {
                     if (pedido !== ultimoPlayRef.current) return;
                     setAbrindo(false);
-                    setAvisoPlay(AVISO_SERIE_FALHOU);
+                    setAvisoPlay(AVISO_SERIE_FALHOU());
                 });
             return;
         }
@@ -908,7 +910,7 @@ export function ContentDetailModal({
         ];
         const isValidTitle = cleanTitle.length > 0 && !genericPatterns.some(p => p.test(cleanTitle));
 
-        return isValidTitle ? cleanTitle : `Episódio ${epNum}`;
+        return isValidTitle ? cleanTitle : t('cdm_episode_fallback', { n: epNum });
     };
     if (!isOpen) return null;
 
@@ -932,7 +934,7 @@ export function ContentDetailModal({
 
     // Use TMDB data if available, fallback to IPTV data
     const overview = tmdbData?.overview || contentData.plot || vodExtra?.plot
-        || textoDe(infoDaSerie?.plot) || 'Sem descrição disponível.';
+        || textoDe(infoDaSerie?.plot) || t('cdm_no_desc');
     const rating = tmdbData?.vote_average ? tmdbData.vote_average.toFixed(1) : contentData.rating;
     const genres = tmdbData?.genres ? formatGenres(tmdbData.genres)
         : (contentData.genre || vodExtra?.genre || textoDe(infoDaSerie?.genre));
@@ -947,7 +949,7 @@ export function ContentDetailModal({
         >
             <div className={`modal-container ${isClosing ? 'closing' : ''}`}>
                 {/* Close Button */}
-                <button className={`modal-close-btn ${focusZone === 'close' ? 'focused' : ''}`} onClick={handleClose} aria-label="Fechar">
+                <button className={`modal-close-btn ${focusZone === 'close' ? 'focused' : ''}`} onClick={handleClose} aria-label={t('catalogo_fechar')}>
                     X
                 </button>
 
@@ -991,12 +993,12 @@ export function ContentDetailModal({
                             </span>
                         )}
                         <span className={`meta-badge ${contentType === 'series' ? 'type-badge-series' : 'type-badge-movie'}`}>
-                            {contentType === 'series' ? 'Série' : 'Filme'}
+                            {contentType === 'series' ? t('type_series') : t('type_movie')}
                         </span>
                         {runtimeMinutes > 0 && (
                             <span className="meta-badge">
                                 {formatRuntime(runtimeMinutes)}
-                                {contentType === 'movie' && ` · termina ${endsAtLabel(runtimeMinutes)}`}
+                                {contentType === 'movie' && t('cdm_ends_at', { time: endsAtLabel(runtimeMinutes) })}
                             </span>
                         )}
                         {certification && (
@@ -1004,7 +1006,7 @@ export function ContentDetailModal({
                         )}
                         {contentType === 'series' && seasons.length > 0 && (
                             <span className="meta-badge season-badge">
-                                {seasons.length} {seasons.length > 1 ? 'Temporadas' : 'Temporada'}
+                                {seasons.length} {seasons.length > 1 ? t('cdm_seasons') : t('cdm_season')}
                             </span>
                         )}
                     </div>
@@ -1028,7 +1030,7 @@ export function ContentDetailModal({
                         <p ref={sinopseRef} className={`modal-overview ${sinopseAberta ? 'aberta' : ''}`}>{overview}</p>
                         {temMaisSinopse && (
                             <span className="modal-overview-mais">
-                                {sinopseAberta ? '▴ Recolher sinopse' : '▾ Ler sinopse inteira'}
+                                {sinopseAberta ? t('cdm_synopsis_less') : t('cdm_synopsis_more')}
                             </span>
                         )}
                     </div>
@@ -1037,7 +1039,7 @@ export function ContentDetailModal({
                         nota em `elenco`. Sem `<button>`, sem zona de D-pad. */}
                     {elencoVisivel.length > 0 && (
                         <div className="modal-cast">
-                            <span className="modal-cast-label">🎭 Elenco</span>
+                            <span className="modal-cast-label">{t('cdm_cast')}</span>
                             <div className="cast-row">
                                 {elencoVisivel.map(pessoa => (
                                     <div className="cast-card" key={pessoa.id} title={pessoa.name}>
@@ -1069,7 +1071,7 @@ export function ContentDetailModal({
                     {hasCollection && saga && (
                         <div className="modal-saga">
                             <span className="modal-saga-label">
-                                📚 {saga.nome} · {saga.itens.length} na sua lista
+                                {t('catalogo_ficha_saga', { nome: saga.nome, n: saga.itens.length })}
                             </span>
                             <div className="saga-row" ref={collectionRowRef}>
                                 {saga.itens.map((filme, index) => (
@@ -1108,7 +1110,7 @@ export function ContentDetailModal({
                                             setSelectedEpisode(primeiroEpisodioDe(seriesInfo, season));
                                         }}
                                     >
-                                        T{season}
+                                        {t('catalogo_ficha_aba_temporada', { n: season })}
                                     </button>
                                 ))}
                             </div>
@@ -1144,7 +1146,7 @@ export function ContentDetailModal({
                                                 <span className="episode-title">{getEpisodeTitle(ep)}</span>
                                                 {episodiosComDetalhe.temSinopse && (
                                                     <span className="episode-plot">
-                                                        {(ep.info?.plot || '').trim() || 'Sem sinopse.'}
+                                                        {(ep.info?.plot || '').trim() || t('catalogo_ficha_sem_sinopse')}
                                                     </span>
                                                 )}
                                             </span>
@@ -1162,14 +1164,14 @@ export function ContentDetailModal({
                     {contentType === 'series' && loading && (
                         <div className="modal-loading">
                             <div className="loading-spinner" />
-                            Carregando episódios...
+                            {t('catalogo_ficha_carregando_eps')}
                         </div>
                     )}
 
                     {/* Versões do mesmo título (item 21) */}
                     {versions && versions.length > 1 && onSelectVersion && (
                         <div className="modal-versions" ref={versoesRef}>
-                            <span className="modal-versions-label">Versões:</span>
+                            <span className="modal-versions-label">{t('cdm_versions')}</span>
                             {versions.map((version, index) => (
                                 <button
                                     key={version.id}
@@ -1196,11 +1198,11 @@ export function ContentDetailModal({
                                 solto colava no ícone. Antes da lista de episódios o
                                 botão não promete T1 E1: o OK espera, ou retoma o salvo. */}
                             <span>
-                                {abrindo ? 'Abrindo...'
-                                    : contentType !== 'series' ? 'Assistir Filme'
-                                    : loading ? 'Carregando...'
-                                    : !seriesInfo ? (pontoSalvoDaSerie(contentId) ? 'Continuar' : 'Assistir')
-                                    : `Assistir T${selectedSeason} E${selectedEpisode}`}
+                                {abrindo ? t('catalogo_ficha_abrindo')
+                                    : contentType !== 'series' ? t('cdm_watch_movie')
+                                    : loading ? t('vp_loading')
+                                    : !seriesInfo ? (pontoSalvoDaSerie(contentId) ? t('catalogo_ficha_continuar') : t('catalogo_ficha_assistir'))
+                                    : t('cdm_watch_ep', { s: selectedSeason, e: selectedEpisode })}
                             </span>
                         </button>
 
@@ -1213,7 +1215,7 @@ export function ContentDetailModal({
                             }}
                         >
                             <span className="icon" aria-hidden="true">{salvo ? '✓' : '+'}</span>
-                            <span>{salvo ? 'Salvo' : 'Assistir Depois'}</span>
+                            <span>{salvo ? t('cdm_saved') : t('cdm_watch_later')}</span>
                         </button>
 
                         {/* Favorite Button */}
@@ -1223,8 +1225,8 @@ export function ContentDetailModal({
                                 storage.toggleFavorite(buildSavedItem());
                                 setRefresh(r => r + 1);
                             }}
-                            title={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
-                            aria-label={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
+                            title={favorito ? t('cdm_fav_remove') : t('cdm_fav_add')}
+                            aria-label={favorito ? t('cdm_fav_remove') : t('cdm_fav_add')}
                         >
                             {favorito ? '♥' : '♡'}
                         </button>
@@ -1252,7 +1254,7 @@ export function ContentDetailModal({
                                 }}
                             >
                                 <span className="icon">🎬</span>
-                                <span>{naTv ? 'Trailer (sai do app)' : 'Trailer'}</span>
+                                <span>{naTv ? t('cdm_trailer_tv') : t('cdm_trailer')}</span>
                             </button>
                         )}
                     </div>

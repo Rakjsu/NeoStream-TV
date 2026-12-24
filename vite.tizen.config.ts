@@ -4,6 +4,7 @@ import pkg from './package.json'
 import react from '@vitejs/plugin-react'
 import legacy from '@vitejs/plugin-legacy'
 import { hlsEnxuto } from './scripts/hls-enxuto.mjs'
+import { idiomasSeparados } from './scripts/idiomas-separados.mjs'
 
 // Identifica O build que esta na TV (item T092): SHA curto do git + data e hora
 // LOCAIS de quem builda (UTC viraria 'amanha' a noite, e o checklist manda
@@ -35,6 +36,7 @@ export default defineConfig({
   plugins: [
     react(),
     hlsEnxuto(),
+    idiomasSeparados(),
     legacy({
       // O alvo real e o Chromium 69 do Tizen 5.5 (config.xml). Sem
       // renderLegacyChunks, `targets` nao e lido: quem vale e `modernTargets`,

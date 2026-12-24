@@ -1,7 +1,7 @@
 // Storage service for TV platforms (localStorage-based)
 
 import type { Credentials } from '../types';
-import type { Language } from '../i18n';
+import { tt, type Language } from '../i18n';
 import { scopedKey } from './profileScope';
 import { writeJson, writeRaw, removeKey } from './safeStorage';
 
@@ -78,7 +78,7 @@ class StorageService {
                     ...item,
                     id: String(item.id),
                     type: item.type as SavedContentItem['type'],
-                    title: item.title || 'Sem título',
+                    title: item.title || tt('common_untitled'),
                     addedAt: item.addedAt || 0,
                 }));
         } catch {

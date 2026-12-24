@@ -7,6 +7,7 @@ import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 're
 import type { Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { useTranslation } from '../hooks/useTranslation';
 import './CategoryMenu.css';
 
 export interface CategoryMenuHandle {
@@ -47,6 +48,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
         onToggleHideCategory,
         pausado = false,
     }, ref) {
+        const { t } = useTranslation();
         const { focusZone } = useFocusZone();
         const [isOpen, setIsOpen] = useState(false);
         const [isClosing, setIsClosing] = useState(false);
@@ -192,9 +194,9 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
         }, [focusedIndex, isOpen]);
 
         const getTypeLabel = () => {
-            if (type === 'live') return 'Todos os Canais';
-            if (type === 'vod') return 'Todos os Filmes';
-            return 'Todas as Séries';
+            if (type === 'live') return t('cat_all_live');
+            if (type === 'vod') return t('cat_all_vod');
+            return t('cat_all_series');
         };
 
         return (
@@ -203,7 +205,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                 <button
                     className={`category-toggle-btn ${isOpen ? 'active' : ''} ${tvFocused ? 'tv-focused' : ''}`}
                     onClick={handleToggle}
-                    aria-label="Categorias"
+                    aria-label={t('cat_title')}
                 >
                     <span className="hamburger-line line-1" />
                     <span className="hamburger-line line-2" />
@@ -228,10 +230,10 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                         {/* Header */}
                         <div className="category-panel-header">
                             <div className="header-content">
-                                <h2>Categorias</h2>
-                                <p>Explore por gênero{onToggleHideCategory ? ' · 🔵 oculta/mostra' : ''}</p>
+                                <h2>{t('cat_title')}</h2>
+                                <p>{t('cat_subtitle')}{onToggleHideCategory ? t('cat_hide_hint') : ''}</p>
                             </div>
-                            <button className="close-btn" onClick={handleClose} aria-label="Fechar">
+                            <button className="close-btn" onClick={handleClose} aria-label={t('catalogo_fechar')}>
                                 X
                             </button>
                         </div>
@@ -252,7 +254,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                                         {!isAll && cat.category_id !== 'FAVORITES' && onToggleHideCategory && (
                                             <span
                                                 className="category-hide-toggle"
-                                                title="Ocultar/mostrar categoria"
+                                                title={t('cat_hide_title')}
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     onToggleHideCategory(cat.category_id);

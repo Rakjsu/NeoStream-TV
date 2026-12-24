@@ -15,6 +15,7 @@ export interface QualityLevel {
 export type { StreamErrorCause } from '../services/playerDecisions';
 import { classificarHls, chooseCappedLevel } from '../services/playerDecisions';
 import type { StreamErrorCause } from '../services/playerDecisions';
+import { tt } from '../i18n';
 
 /** O que o hls.js diz à máquina de reconexão (ela decide tudo; este hook só traduz). */
 export type EventoHls =
@@ -181,7 +182,7 @@ export function useHls({
     const getQualityLabel = (height: number, bitrate = 0): string => {
         // Playlist de mídia única (o caso mais comum em Xtream) não declara
         // RESOLUTION — "0p" no menu não diz nada a ninguém
-        if (!height) return bitrate > 0 ? `${Math.round(bitrate / 1000)} kbps` : 'Padrão';
+        if (!height) return bitrate > 0 ? `${Math.round(bitrate / 1000)} kbps` : tt('vp_quality_default');
         if (height >= 2160) return '4K';
         if (height >= 1440) return '1440p';
         if (height >= 1080) return '1080p';
@@ -256,7 +257,7 @@ export function useHls({
                 hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_event, data) => {
                     setAudioTracks(data.audioTracks.map((track, index) => ({
                         id: index,
-                        label: track.name || track.lang || `Faixa ${index + 1}`,
+                        label: track.name || track.lang || tt('vp_track_n', { n: index + 1 }),
                         lang: track.lang,
                     })));
                     // Reconexão não pode desfazer o "Dublado" que o usuário escolheu
@@ -276,7 +277,7 @@ export function useHls({
                 hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_event, data) => {
                     setSubtitleTracks(data.subtitleTracks.map((track, index) => ({
                         id: index,
-                        label: track.name || track.lang || `Legenda ${index + 1}`,
+                        label: track.name || track.lang || tt('vp_sub_n', { n: index + 1 }),
                         lang: track.lang,
                     })));
                     const wanted = preferredSubtitleRef.current;
@@ -367,7 +368,7 @@ export function useHls({
                     }
                     setAudioTracks(Array.from({ length: lista.length }, (_, index) => ({
                         id: index,
-                        label: lista[index].label || lista[index].language || `Faixa ${index + 1}`,
+                        label: lista[index].label || lista[index].language || tt('vp_track_n', { n: index + 1 }),
                         lang: lista[index].language || undefined,
                     })));
                     const ligada = Array.from({ length: lista.length }, (_, i) => i).find(i => lista[i].enabled);

@@ -1,5 +1,6 @@
 ﻿// Xtream Codes API Client - Ported from NeoStream IPTV
 
+import { tt } from '../i18n';
 import type { AuthResponse, LiveStream, VODStream, Series, Category, SeriesInfo } from '../types';
 
 type VodMovieData = Record<string, unknown>;
@@ -173,10 +174,10 @@ function extrairLista<T>(data: unknown): T[] {
         const objeto = data as Record<string, unknown>;
         const chaves = Object.keys(objeto);
         if (chaves.length === 0) return [];
-        if ('user_info' in objeto) throw new Error('O provedor recusou a lista. Confira a conta.');
+        if ('user_info' in objeto) throw new Error(tt('api_provider_refused'));
         if (chaves.every(chave => /^\d+$/.test(chave))) return Object.values(objeto) as T[];
     }
-    throw new Error('Resposta inválida do provedor.');
+    throw new Error(tt('api_provider_invalid'));
 }
 
 /**
@@ -345,14 +346,14 @@ class XtreamAPI {
                 if (!(erro instanceof SyntaxError)) throw erro;
                 // Painel sem aquele conteúdo responde 200 com corpo vazio
                 if (!temConteudo) return null as T;
-                throw new Error('Resposta inválida do provedor.');
+                throw new Error(tt('api_provider_invalid'));
             }
         } catch (error: unknown) {
             // No navegador, o fluxo repassado perde o AbortError original e o
             // json() rejeita com "Failed to fetch": só os prazos abortam este
             // controller, então ele é quem diz que foi prazo.
             if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
-                throw new Error('Tempo esgotado. O servidor demorou muito para responder.');
+                throw new Error(tt('api_timeout'));
             }
             throw error;
         } finally {
@@ -378,26 +379,26 @@ class XtreamAPI {
         const text = await response.text();
 
         if (!text || text.trim() === '') {
-            throw new ErroDeLogin('resposta', 'Servidor retornou resposta vazia. Verifique a URL do servidor.');
+            throw new ErroDeLogin('resposta', tt('api_empty_response'));
         }
 
         if (text.trim().startsWith('<')) {
-            throw new ErroDeLogin('resposta', 'Servidor retornou página de erro. Verifique a URL.');
+            throw new ErroDeLogin('resposta', tt('api_error_page'));
         }
 
         let data: AuthResponse;
         try {
             data = JSON.parse(text);
         } catch {
-            throw new ErroDeLogin('resposta', 'Resposta inválida do servidor (não é JSON)');
+            throw new ErroDeLogin('resposta', tt('api_not_json'));
         }
 
         if (data?.user_info && data.user_info.auth === 0) {
-            throw new ErroDeLogin('credencial', 'Usuário ou senha incorretos');
+            throw new ErroDeLogin('credencial', tt('api_bad_credentials'));
         }
 
         if (!data?.user_info) {
-            throw new ErroDeLogin('resposta', 'Resposta inválida do servidor');
+            throw new ErroDeLogin('resposta', tt('api_invalid_response2'));
         }
 
         return data;
@@ -487,12 +488,12 @@ class XtreamAPI {
             const name = (error as { name?: string } | null)?.name ?? '';
 
             if (name === 'AbortError') {
-                throw new ErroDeLogin('tempo', 'Tempo esgotado. O servidor demorou muito para responder.');
+                throw new ErroDeLogin('tempo', tt('api_timeout'));
             }
 
             // Falha de rede do navegador: cada motor escreve de um jeito
             if (message.includes('Failed to fetch') || message.includes('NetworkError') || message.includes('Load failed') || message.includes('ERR_CONNECTION')) {
-                throw new ErroDeLogin('rede', 'Erro de conexão. Verifique sua internet e a URL do servidor.');
+                throw new ErroDeLogin('rede', tt('api_conn_error'));
             }
 
             throw error;

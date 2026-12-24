@@ -81,9 +81,8 @@ Use at your own risk. The creator and contributors are not responsible for how t
 - Real Kids profile with adult-category filtering, PIN management, and profile switching.
 - Themes: AMOLED background plus six accent colors, applied through CSS variables.
 - Usage statistics with a Wrapped-style recap.
-- Language choice (Portuguese, English, Spanish) on first launch and in Settings. Translated so far:
-  the boot loading, language selection, welcome, and login screens (including their errors), the reason shown on the app's connection-failed screen and the sidebar tooltips; the rest of the
-  interface is Portuguese for now.
+- The whole interface in Portuguese, English, Spanish, and German, chosen on first launch or in Settings.
+  Channel, movie, and category names stay as the provider sends them.
 - Optional TMDB metadata using a user-provided local API key (movie and series synopsis follow the chosen language).
 - Flexible Xtream server URL input, including bare domains, `http`, `https`, ports, and common
   Xtream endpoint paths.
@@ -260,8 +259,6 @@ Next up:
 - Backup and restore through the paired desktop, and favorites/progress sync.
 - The phone as a keyboard for global search.
 - LG webOS packaging.
-- The rest of the interface in English and Spanish, starting with Settings: it is where someone who
-  picked the wrong language goes to undo it, and today it only speaks Portuguese.
 
 ## License
 

@@ -40,7 +40,7 @@ const caminhoBaseline = join(root, 'scripts', 'bundle-baseline.json');
 // Os tetos são esses valores com ~5% de folga — apertado de propósito.
 const ORCAMENTO = {
     /** Soma de todo JS. */
-    jsTotal: 1120,
+    jsTotal: 1145,
     /**
      * O maior arquivo isolado — é ele que trava a thread principal no parse.
      *
@@ -77,8 +77,20 @@ const ORCAMENTO = {
      * 1105 → 1050 (e jsTotal 1175 → 1120) logo depois: o corte foi feito
      * (scripts/hls-enxuto.mjs) e o index.js caiu de 1084 para 998 KB. A folga que
      * sobra é para o que ainda falta da mesma leva: provedores, player e catálogo.
+     *
+     * 1050 → 1075 (e jsTotal 1120 → 1145) em 24/12/2026, com a interface inteira
+     * em quatro idiomas (PR 96): +34 KB no index.js, que são os nomes das 922
+     * chaves (na tabela e em cada chamada) mais as frases curtas que viraram
+     * plural. Inglês, espanhol e alemão somam 130 KB e NÃO entram aqui: ver
+     * `idioma`, abaixo.
      */
-    maiorJs: 1050,
+    maiorJs: 1075,
+    /**
+     * O maior arquivo de idioma (assets/idioma-<sigla>.js). Fica FORA do JS total:
+     * a TV lê no máximo um deles, o do idioma escolhido, e o português já vai no
+     * index.js (scripts/idiomas-separados.mjs).
+     */
+    idioma: 60,
     /** Todo o CSS. */
     cssTotal: 160,
 };
@@ -101,7 +113,8 @@ const arquivos = readdirSync(alvo)
 
 const js = arquivos.filter(f => f.nome.endsWith('.js'));
 const css = arquivos.filter(f => f.nome.endsWith('.css'));
-const somaJs = js.reduce((total, f) => total + f.size, 0);
+const idiomas = js.filter(f => /^idioma-/.test(f.nome));
+const somaJs = js.filter(f => !idiomas.includes(f)).reduce((total, f) => total + f.size, 0);
 const somaCss = css.reduce((total, f) => total + f.size, 0);
 const maiorJs = js.length > 0 ? js[0].size : 0;
 
@@ -113,6 +126,7 @@ for (const f of arquivos) {
 const medidas = [
     { rotulo: 'JS total', valor: kb(somaJs), teto: ORCAMENTO.jsTotal },
     { rotulo: 'maior JS', valor: kb(maiorJs), teto: ORCAMENTO.maiorJs },
+    { rotulo: 'idioma', valor: kb(idiomas.length > 0 ? idiomas[0].size : 0), teto: ORCAMENTO.idioma },
     { rotulo: 'CSS total', valor: kb(somaCss), teto: ORCAMENTO.cssTotal },
 ];
 

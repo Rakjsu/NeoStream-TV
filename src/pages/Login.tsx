@@ -8,7 +8,7 @@ import { storage } from '../services/storage';
 import { playlistService } from '../services/playlistService';
 import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useTranslation } from '../hooks/useTranslation';
-import { metadadosDoIdioma, type Language, type TranslationKey } from '../i18n';
+import { getLanguage, metadadosDoIdioma, type TranslationKey } from '../i18n';
 import { LanguageSelection } from './LanguageSelection';
 import './Login.css';
 import { accountService } from '../services/accountService';
@@ -275,7 +275,7 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
     }, [editingField]);
 
     // Get current language label
-    const currentLang = metadadosDoIdioma[storage.getSettings().language as Language]?.sigla ?? metadadosDoIdioma.pt.sigla;
+    const currentLang = metadadosDoIdioma[getLanguage()].sigla;
 
     return (
         <>

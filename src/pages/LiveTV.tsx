@@ -19,6 +19,8 @@ import type { LiveStream, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useJanelaDaGrade, type Fileiras } from '../hooks/useJanelaDaGrade';
 import { useFocusZone } from '../contexts/FocusContext';
+import { useTranslation } from '../hooks/useTranslation';
+import { tt, type TranslationKey } from '../i18n';
 import { CategoryMenu, type CategoryMenuHandle } from '../components/CategoryMenu';
 import { ChannelAgendaOverlay } from '../components/ChannelAgendaOverlay';
 import { EpgGrid } from '../components/EpgGrid';
@@ -59,16 +61,16 @@ type MotivoGradeVazia =
     | 'provedor' | 'semOcultos' | 'tudoOculto' | 'categoriasOcultas'
     | 'soEpg' | 'semFavoritos' | 'categoriaVazia' | 'busca';
 
-/** [título, dica] da grade vazia por motivo — a dica aponta o que desfaz (T128). */
-const TEXTO_GRADE_VAZIA: Record<MotivoGradeVazia, [string, string]> = {
-    provedor: ['Nenhum canal ao vivo', 'O provedor não enviou canais para este perfil'],
-    semOcultos: ['Nenhum canal oculto aqui', 'O 🙈 no topo volta à lista normal'],
-    tudoOculto: ['Todos os canais estão ocultos', 'O 🙈 no topo mostra os ocultos'],
-    categoriasOcultas: ['Os canais estão em categorias ocultas', 'No menu de categorias, 🔵 mostra de novo'],
-    soEpg: ['Nenhum canal com guia (EPG) aqui', 'O filtro 📅 só-EPG está ligado — 🔴 desliga'],
-    semFavoritos: ['Nenhum canal favorito', 'Em outra categoria, 🟡 favorita o canal focado'],
-    categoriaVazia: ['Esta categoria está sem canais', 'Escolha outra no menu de categorias'],
-    busca: ['Nenhum canal encontrado', 'Tente buscar por outro termo'],
+/** Chaves [título, dica] da grade vazia por motivo — a dica aponta o que desfaz (T128). */
+const TEXTO_GRADE_VAZIA: Record<MotivoGradeVazia, [TranslationKey, TranslationKey]> = {
+    provedor: ['aovivo_vazia_provedor_t', 'aovivo_vazia_provedor_d'],
+    semOcultos: ['aovivo_vazia_semocultos_t', 'aovivo_vazia_semocultos_d'],
+    tudoOculto: ['aovivo_vazia_tudooculto_t', 'aovivo_vazia_tudooculto_d'],
+    categoriasOcultas: ['aovivo_vazia_catoculta_t', 'aovivo_vazia_catoculta_d'],
+    soEpg: ['aovivo_vazia_soepg_t', 'aovivo_vazia_soepg_d'],
+    semFavoritos: ['aovivo_vazia_semfav_t', 'aovivo_vazia_semfav_d'],
+    categoriaVazia: ['aovivo_vazia_catvazia_t', 'aovivo_vazia_catvazia_d'],
+    busca: ['livetv_no_channels', 'livetv_try_search'],
 };
 
 /** Botões da barra do cabeçalho, na ordem do JSX (o foco anda por esta lista). */
@@ -77,6 +79,7 @@ type ItemDoCabecalho = 'search' | 'menu' | ItemDaBarra;
 
 export function LiveTV() {
     const { focusZone, setFocusZone } = useFocusZone();
+    const { t } = useTranslation();
     // Com o foco no menu lateral nada da tela fica aceso: só um anel vale
     const noConteudo = focusZone === 'content';
     const [loading, setLoading] = useState(true);
@@ -191,7 +194,7 @@ export function LiveTV() {
     const escolherCategoria = (id: string) => {
         // Categoria oculta no Kids: abrir é "mostrar de novo" e pede o PIN
         if (id !== selectedCategory && hiddenCategories.get().has(id)) {
-            exigirPin('Categoria oculta', 'Digite o PIN parental para abrir esta categoria.', () => abrirCategoria(id));
+            exigirPin(t('aovivo_pin_catoculta_t'), t('aovivo_pin_catoculta_d'), () => abrirCategoria(id));
             return;
         }
         abrirCategoria(id);
@@ -299,7 +302,7 @@ export function LiveTV() {
                 // Com o cache na tela, uma falha de rede não pode apagar o que
                 // o usuário já está vendo — ele continua navegando o de ontem
                 if (!servedFromCache) {
-                    setError(err instanceof Error ? err.message : 'Erro ao carregar canais');
+                    setError(err instanceof Error ? err.message : tt('livetv_error_load'));
                 }
             } finally {
                 setLoading(false);
@@ -502,7 +505,7 @@ export function LiveTV() {
 
     // Sem nome (categorias de hoje vazias) não há título: ele começaria no separador
     const nomeDaCategoria = selectedCategory === 'all' ? ''
-        : selectedCategory === 'FAVORITES' ? 'Favoritos'
+        : selectedCategory === 'FAVORITES' ? t('common_favorites')
         : categoryNameById.get(selectedCategory) ?? '';
 
     // A categoria aberta sumiu da lista de hoje (aberta pela lista guardada):
@@ -598,14 +601,14 @@ export function LiveTV() {
     // Nome do botão focado, com o estado: os botões são só desenho e o title
     // é dica de mouse (item 38)
     const etiquetaDaBarra: Partial<Record<ItemDoCabecalho, string>> = {
-        variants: `Agrupar qualidades: ${groupVariantsOn ? 'ligado' : 'desligado'}`,
-        onlyepg: `Só canais com guia: ${onlyWithEpg ? 'ligado' : 'desligado'}`,
-        guide: 'Guia de programação',
-        random: 'Canal aleatório',
-        hidden: showOnlyHidden ? 'Voltar à lista normal' : 'Ver canais ocultos',
-        favpanel: 'Agora nos favoritos',
-        sports: 'Jogos de hoje',
-        reminders: 'Meus lembretes',
+        variants: t('aovivo_barra_variantes', { estado: t(groupVariantsOn ? 'aovivo_estado_on' : 'aovivo_estado_off') }),
+        onlyepg: t('aovivo_barra_soepg', { estado: t(onlyWithEpg ? 'aovivo_estado_on' : 'aovivo_estado_off') }),
+        guide: t('aovivo_barra_guia'),
+        random: t('aovivo_barra_aleatorio'),
+        hidden: showOnlyHidden ? t('aovivo_barra_voltar_lista') : t('livetv_tip_hidden'),
+        favpanel: t('livetv_tip_favpanel'),
+        sports: t('livetv_tip_sports'),
+        reminders: t('livetv_tip_reminders'),
     };
 
     // Ações da ficha (ordem dos botões navegáveis por D-pad; variantes depois).
@@ -729,10 +732,10 @@ export function LiveTV() {
         const next = nextFailoverVariant(variants, playingChannel.stream_id, failoverTriedRef.current,
             v => !tocandoOculto && oculto(v));
         if (next) {
-            setToast(`⚠ Falha no stream — trocando para ${qualityLabel(next.name)}`);
+            setToast(tt('livetv_failover', { q: qualityLabel(next.name) }));
             startChannel(next, true);
         } else {
-            setToast('⚠ Todas as variantes deste canal falharam');
+            setToast(tt('livetv_all_failed'));
         }
     }, [playingChannel, failoverVariantsOf, hiddenIds, hiddenCatIds, startChannel]);
 
@@ -751,8 +754,8 @@ export function LiveTV() {
             title: stream.name,
             poster: stream.stream_icon || undefined,
         });
-        setFavTick(t => t + 1);
-        setToast(added ? `⭐ ${stream.name} favoritado` : `☆ ${stream.name} removido dos favoritos`);
+        setFavTick(n => n + 1);
+        setToast(added ? tt('livetv_fav_added', { name: stream.name }) : tt('livetv_fav_removed', { name: stream.name }));
     }, []);
 
     // Ids que a última ação de ocultar realmente escondeu (o Mostrar desfaz só isso)
@@ -793,14 +796,16 @@ export function LiveTV() {
         }
         ultimaOcultacaoRef.current = ocultar ? mudadas : [];
         setHiddenIds(new Set(set));
-        const qualidades = mudadas.length > 1 ? ` (${mudadas.length} qualidades)` : '';
-        setToast(ocultar ? `🙈 ${stream.name} oculto${qualidades}` : `👁 ${stream.name} visível de novo${qualidades}`);
+        const varias = mudadas.length > 1;
+        setToast(ocultar
+            ? (varias ? tt('aovivo_oculto_qual', { name: stream.name, n: mudadas.length }) : tt('livetv_hidden', { name: stream.name }))
+            : (varias ? tt('aovivo_visivel_qual', { name: stream.name, n: mudadas.length }) : tt('livetv_shown', { name: stream.name })));
     }, [variantsOf, representativeOf, failoverVariantsOf, groupVariantsOn, kidsAtivo, streams]);
 
     // Ocultar é livre; mostrar de novo no Kids com PIN pede o PIN
     const ocultarOuMostrar = (stream: LiveStream) => {
         if (hiddenChannels.get().has(stream.stream_id)) {
-            exigirPin('Mostrar canal oculto', 'Digite o PIN parental para mostrar este canal de novo.', () => toggleChannelHidden(stream));
+            exigirPin(t('aovivo_pin_canal_t'), t('aovivo_pin_canal_d'), () => toggleChannelHidden(stream));
         } else {
             toggleChannelHidden(stream);
             // No Kids o oculto aberto é a exceção do 🔴 e da ficha, que só vale para
@@ -815,11 +820,11 @@ export function LiveTV() {
     };
     const alternarOcultos = () => {
         if (showOnlyHidden) setShowOnlyHidden(false);
-        else exigirPin('Canais ocultos', 'Digite o PIN parental para ver os canais ocultos.', () => setShowOnlyHidden(true));
+        else exigirPin(t('aovivo_pin_ocultos_t'), t('aovivo_pin_ocultos_d'), () => setShowOnlyHidden(true));
     };
     const alternarCategoriaOculta = (id: string) => {
         if (hiddenCategories.get().has(id)) {
-            exigirPin('Mostrar categoria oculta', 'Digite o PIN parental para mostrar esta categoria de novo.',
+            exigirPin(t('aovivo_pin_catmostrar_t'), t('aovivo_pin_catmostrar_d'),
                 () => setHiddenCatIds(new Set(hiddenCategories.toggle(id))));
         } else {
             setHiddenCatIds(new Set(hiddenCategories.toggle(id)));
@@ -959,10 +964,10 @@ export function LiveTV() {
         // O dia vai na mensagem: a agenda tem vários dias e só o título não diz qual
         const quando = quandoPorExtenso(program.start, Date.now());
         setToast(estado === 'criado'
-            ? `🔔 Lembrete criado: ${program.title} · ${quando}`
+            ? tt('aovivo_lembrete_criado', { title: program.title, when: quando })
             : estado === 'cheio'
-                ? 'Não foi possível criar o lembrete: a memória da TV está cheia'
-                : `🔕 Lembrete removido: ${program.title} · ${quando}`);
+                ? tt('aovivo_memoria_cheia')
+                : tt('aovivo_lembrete_removido', { title: program.title, when: quando }));
         return estado === 'criado';
     }, []);
 
@@ -970,7 +975,7 @@ export function LiveTV() {
     const moveFavorite = useCallback((channel: LiveStream, direction: -1 | 1) => {
         const ids = favoriteChannels.map(c => c.stream_id);
         favoriteOrder.move(ids, channel.stream_id, direction);
-        setFavOrderTick(t => t + 1);
+        setFavOrderTick(n => n + 1);
     }, [favoriteChannels]);
 
     // Pause live via timeshift (item 8): só em canal com catch-up
@@ -1248,7 +1253,7 @@ export function LiveTV() {
                 </div>
 
                 <div className="loading-text">
-                    <span>Carregando canais</span>
+                    <span>{t('livetv_loading')}</span>
                     <div className="loading-dots">
                         {[0, 1, 2].map(i => (
                             <span key={i} className="loading-dot" style={{ animationDelay: `${i * 0.2}s` }} />
@@ -1276,7 +1281,7 @@ export function LiveTV() {
         return (
             <ErrorScreen
                 icon="📡"
-                title="Erro ao carregar canais"
+                title={t('livetv_error_load')}
                 message={error}
                 className="livetv-error-container"
             />
@@ -1296,7 +1301,7 @@ export function LiveTV() {
                 ref={searchRef}
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder="Buscar canais..."
+                placeholder={t('livetv_search_placeholder')}
                 tvFocused={cabecalhoFocado('search')}
                 onInputFocus={() => {
                     setFocusArea('categories');
@@ -1313,14 +1318,14 @@ export function LiveTV() {
                 type="live"
                 tvFocused={cabecalhoFocado('menu')}
                 onOpenChange={setCategoryMenuOpen}
-                extraCategories={[{ category_id: 'FAVORITES', category_name: '⭐ Favoritos', parent_id: 0 }]}
+                extraCategories={[{ category_id: 'FAVORITES', category_name: t('livetv_fav_category'), parent_id: 0 }]}
                 hiddenCategoryIds={hiddenCatIds}
                 onToggleHideCategory={alternarCategoriaOculta}
                 pausado={!!pedindoPin}
             />
 
             {/* Qual categoria está aberta: sem isto a grade filtrada não diz o que é */}
-            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular="canal" plural="canais" />
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular={t('aovivo_unid_canal')} plural={t('aovivo_unid_canais')} />
 
             {/* Nome do botão da barra que está com o foco (item 38) */}
             {itemDaBarraFocado && etiquetaDaBarra[itemDaBarraFocado] && (
@@ -1332,28 +1337,28 @@ export function LiveTV() {
                 <button
                     className={`toolbar-btn ${groupVariantsOn ? 'active' : ''} ${cabecalhoFocado('variants') ? 'tv-focused' : ''}`}
                     onClick={toggleGroupVariants}
-                    title="Agrupar variantes de qualidade (FHD/HD/SD)"
+                    title={t('livetv_tip_variants')}
                 >
                     🧬
                 </button>
                 <button
                     className={`toolbar-btn ${onlyWithEpg ? 'active' : ''} ${cabecalhoFocado('onlyepg') ? 'tv-focused' : ''}`}
                     onClick={toggleOnlyEpg}
-                    title="Só canais com EPG (🔴)"
+                    title={t('livetv_tip_onlyepg')}
                 >
                     📅
                 </button>
                 <button
                     className={`toolbar-btn ${cabecalhoFocado('guide') ? 'tv-focused' : ''}`}
                     onClick={() => setShowGuide(true)}
-                    title="Guia de programação (grade multi-canal)"
+                    title={t('livetv_tip_guide')}
                 >
-                    📊 Guia
+                    {t('aovivo_guia_btn')}
                 </button>
                 <button
                     className={`toolbar-btn ${cabecalhoFocado('random') ? 'tv-focused' : ''}`}
                     onClick={randomZap}
-                    title="Canal aleatório (🟢)"
+                    title={t('livetv_tip_random')}
                 >
                     🎲
                 </button>
@@ -1361,7 +1366,7 @@ export function LiveTV() {
                     <button
                         className={`toolbar-btn ${showOnlyHidden ? 'active' : ''} ${cabecalhoFocado('hidden') ? 'tv-focused' : ''}`}
                         onClick={alternarOcultos}
-                        title="Ver canais ocultos"
+                        title={t('livetv_tip_hidden')}
                     >
                         🙈 {hiddenIds.size}
                     </button>
@@ -1370,26 +1375,26 @@ export function LiveTV() {
                     <button
                         className={`toolbar-btn ${cabecalhoFocado('favpanel') ? 'tv-focused' : ''}`}
                         onClick={() => setShowFavoritesPanel(true)}
-                        title="Agora nos favoritos"
+                        title={t('livetv_tip_favpanel')}
                     >
-                        ⭐ Agora
+                        {t('livetv_now_btn')}
                     </button>
                 )}
                 {sportsChannels.length > 0 && (
                     <button
                         className={`toolbar-btn ${cabecalhoFocado('sports') ? 'tv-focused' : ''}`}
                         onClick={() => setShowSportsPanel(true)}
-                        title="Jogos de hoje"
+                        title={t('livetv_tip_sports')}
                     >
-                        ⚽ Jogos
+                        {t('livetv_sports_btn')}
                     </button>
                 )}
                 <button
                     className={`toolbar-btn ${cabecalhoFocado('reminders') ? 'tv-focused' : ''}`}
                     onClick={() => setShowRemindersPanel(true)}
-                    title="Meus lembretes"
+                    title={t('livetv_tip_reminders')}
                 >
-                    ⏰ Lembretes
+                    {t('livetv_reminders_btn')}
                 </button>
             </div>
 
@@ -1400,7 +1405,7 @@ export function LiveTV() {
                         <h2 className="preview-title">{selectedChannel.name}</h2>
                         <button
                             className="preview-close"
-                            aria-label="Fechar"
+                            aria-label={t('aovivo_fechar')}
                             onClick={() => {
                                 setSelectedChannel(null);
                                 setFocusArea('channels');
@@ -1415,7 +1420,7 @@ export function LiveTV() {
                                 ) : (
                                     <img decoding="async"
                                         src={selectedChannel.stream_icon}
-                                        alt={selectedChannel?.name || 'Canal'}
+                                        alt={selectedChannel?.name || t('common_channel')}
                                         onError={() => handleImageError(selectedChannel.stream_id)}
                                     />
                                 )}
@@ -1425,7 +1430,7 @@ export function LiveTV() {
                                 {/* O <span> não é decorativo: texto solto vira
                                     item flex ANÔNIMO, que nenhum seletor CSS
                                     alcança — e o fallback de gap some. */}
-                                <span>AO VIVO</span>
+                                <span>{t('livetv_live_badge')}</span>
                             </div>
                         </div>
                         <div className="preview-details">
@@ -1433,7 +1438,7 @@ export function LiveTV() {
                             {activePreviewEpg?.now ? (
                                 <div className="preview-epg">
                                     <div className="preview-epg-now">
-                                        <span className="epg-label">AGORA</span>
+                                        <span className="epg-label">{t('livetv_now')}</span>
                                         <span className="epg-title">{activePreviewEpg.now.title}</span>
                                         <span className="epg-time">
                                             {formatClock(activePreviewEpg.now.start)} – {formatClock(activePreviewEpg.now.end)}
@@ -1447,14 +1452,14 @@ export function LiveTV() {
                                     </div>
                                     {activePreviewEpg.next && (
                                         <div className="preview-epg-next">
-                                            <span className="epg-label">A SEGUIR</span>
+                                            <span className="epg-label">{t('livetv_next')}</span>
                                             <span className="epg-title-next">{activePreviewEpg.next.title}</span>
                                             <span className="epg-time">{formatClock(activePreviewEpg.next.start)}</span>
                                         </div>
                                     )}
                                 </div>
                             ) : (
-                                <div className="preview-epg preview-epg-empty">Sem programação disponível</div>
+                                <div className="preview-epg preview-epg-empty">{t('livetv_no_epg')}</div>
                             )}
 
                             {/* Variantes de qualidade */}
@@ -1477,37 +1482,37 @@ export function LiveTV() {
                                     className={`play-button ${previewFocused('play') ? 'tv-focused' : ''}`}
                                     onClick={() => playChannel(selectedChannel)}
                                 >
-                                    ▶ Assistir
+                                    {t('common_watch')}
                                 </button>
                                 <button
                                     className={`info-button ${favoriteChannelIds.has(selectedChannel.stream_id) ? 'active' : ''} ${previewFocused('fav') ? 'tv-focused' : ''}`}
                                     onClick={() => toggleChannelFavorite(selectedChannel)}
-                                    title="Favorito (🟡)"
+                                    title={t('livetv_tip_fav')}
                                 >
-                                    {favoriteChannelIds.has(selectedChannel.stream_id) ? '⭐ Favorito' : '☆ Favoritar'}
+                                    {favoriteChannelIds.has(selectedChannel.stream_id) ? t('livetv_fav_on') : t('livetv_fav_off')}
                                 </button>
                                 <button
                                     className={`info-button ${previewFocused('hide') ? 'tv-focused' : ''}`}
                                     onClick={() => ocultarOuMostrar(selectedChannel)}
-                                    title="Ocultar canal (🔵)"
+                                    title={t('livetv_tip_hide')}
                                 >
-                                    🙈 {hiddenIds.has(selectedChannel.stream_id) ? 'Mostrar' : 'Ocultar'}
+                                    🙈 {hiddenIds.has(selectedChannel.stream_id) ? t('livetv_show') : t('livetv_hide')}
                                 </button>
                                 {canRestart && (
                                     <button
                                         className={`info-button ${previewFocused('restart') ? 'tv-focused' : ''}`}
                                         onClick={restartProgram}
-                                        title="Reiniciar o programa atual (catch-up)"
+                                        title={t('livetv_tip_restart')}
                                     >
-                                        ⏮ Reiniciar
+                                        {t('livetv_restart')}
                                     </button>
                                 )}
                                 <button
                                     className={`info-button ${previewFocused('agenda') ? 'tv-focused' : ''}`}
                                     onClick={() => setShowAgenda(true)}
-                                    title="Programação do dia"
+                                    title={t('livetv_tip_agenda')}
                                 >
-                                    📋 Agenda
+                                    {t('livetv_agenda')}
                                 </button>
                             </div>
                         </div>
@@ -1524,8 +1529,8 @@ export function LiveTV() {
                             buscar" pra quem não digitou nada fazia o 📅 ligado
                             parecer o provedor perdendo os canais (T128) */}
                         <KidsSemCategoriaAviso tipo="live">
-                            <p>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0]}</p>
-                            <span>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1]}</span>
+                            <p>{t(TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0])}</p>
+                            <span>{t(TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1])}</span>
                         </KidsSemCategoriaAviso>
                     </div>
                 ) : (
@@ -1555,14 +1560,14 @@ export function LiveTV() {
 
             {/* Footer Hints */}
             <div className="livetv-hints">
-                <span>↑↓←→ Navegar</span>
-                <span>CH± Página</span>
-                <span>OK Ficha / Assistir</span>
-                <span>{voltarLimpaBusca ? '← Limpar busca' : '← Voltar'}</span>
-                <span className="hint-red">🔴 Só EPG</span>
-                <span className="hint-green">🟢 Aleatório</span>
-                <span className="hint-yellow">🟡 Favorito</span>
-                <span className="hint-blue">🔵 Ocultar</span>
+                <span>{t('hint_nav4')}</span>
+                <span>{t('hint_ch_page')}</span>
+                <span>{t('livetv_hint_ok')}</span>
+                <span>{voltarLimpaBusca ? t('aovivo_limpar_busca') : t('hint_back')}</span>
+                <span className="hint-red">{t('livetv_hint_red')}</span>
+                <span className="hint-green">{t('livetv_hint_green')}</span>
+                <span className="hint-yellow">{t('livetv_hint_yellow')}</span>
+                <span className="hint-blue">{t('livetv_hint_blue')}</span>
             </div>
 
             {/* Agenda do dia do canal (itens 2+4) */}

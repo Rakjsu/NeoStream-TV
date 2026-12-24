@@ -5,6 +5,8 @@ import { api } from '../services/api';
 import type { Series as SeriesType, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useJanelaDaGrade } from '../hooks/useJanelaDaGrade';
+import { useTranslation } from '../hooks/useTranslation';
+import { tt } from '../i18n';
 import { useFocusZone } from '../contexts/FocusContext';
 import { mapaDeGeneros, generosDisponiveis, rotuloDoGenero } from '../services/catalogGenres';
 import { CategoryMenu, type CategoryMenuHandle } from '../components/CategoryMenu';
@@ -31,6 +33,7 @@ import { COLUNAS_DOS_POSTERES, setaNaGrade, paginaDaGrade, useRolarAoFoco } from
 import { MenuDeContexto } from '../components/catalogo/MenuDeContexto';
 
 export function Series() {
+    const { t } = useTranslation();
     const { focusZone, setFocusZone } = useFocusZone();
     // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
     const noConteudo = focusZone === 'content';
@@ -138,7 +141,7 @@ export function Series() {
                 // Com o cache na tela, cair a rede não apaga o que o usuário já
                 // está navegando
                 if (servedFromCache) return;
-                setError(err instanceof Error ? err.message : 'Erro ao carregar séries');
+                setError(err instanceof Error ? err.message : tt('series_error_load'));
             } finally {
                 setLoading(false);
             }
@@ -158,7 +161,7 @@ export function Series() {
     }, [newEpisodesTick]);
 
     // A marca pode mudar por fora (ficha ou busca aberta por cima desta página)
-    useEffect(() => newEpisodes.subscribe(() => setNewEpisodesTick(t => t + 1)), []);
+    useEffect(() => newEpisodes.subscribe(() => setNewEpisodesTick(n => n + 1)), []);
 
     // Quem tem episódio novo, calculado UMA vez por lista: o selo era perguntado
     // por card a cada seta do D-pad, e cada pergunta relia o localStorage (T022)
@@ -276,13 +279,13 @@ export function Series() {
     // Grade vazia numa TV e indistinguivel de defeito: dizer QUAIS filtros
     // estao ligados e o que fecha a duvida
     const filtrosLigados = [
-        searchQuery ? `busca "${searchQuery}"` : '',
-        selectedCategory !== 'all' ? 'categoria' : '',
-        genero ? `genero ${rotuloDoGenero(genero)}` : '',
-        letterFilter ? `letra ${letterFilter}` : '',
+        searchQuery ? t('filter_search', { q: searchQuery }) : '',
+        selectedCategory !== 'all' ? t('filter_category') : '',
+        genero ? t('filter_genre', { g: rotuloDoGenero(genero) }) : '',
+        letterFilter ? t('filter_letter', { l: letterFilter }) : '',
         filters.decade > 0 ? `${filters.decade}s` : '',
-        filters.minRating > 0 ? `nota ${filters.minRating}+` : '',
-        hideWatchedOn ? 'esconder assistidos' : '',
+        filters.minRating > 0 ? t('filter_rating', { n: filters.minRating }) : '',
+        hideWatchedOn ? t('filter_hidewatched') : '',
     ].filter(Boolean);
 
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
@@ -492,7 +495,7 @@ export function Series() {
 
     const contextActions = contextItem ? [
         {
-            label: storage.isFavorite(String(contextItem.series_id), 'series') ? '💔 Remover dos favoritos' : '❤️ Favoritar',
+            label: storage.isFavorite(String(contextItem.series_id), 'series') ? t('ctx_unfav') : t('ctx_fav'),
             run: () => {
                 const added = storage.toggleFavorite({
                     id: String(contextItem.series_id),
@@ -501,11 +504,11 @@ export function Series() {
                     poster: contextItem.cover,
                     rating: contextItem.rating,
                 });
-                setToast(added ? '❤️ Adicionado aos favoritos' : '💔 Removido dos favoritos');
+                setToast(added ? t('ctx_fav_added') : t('ctx_fav_removed'));
             },
         },
         {
-            label: storage.isInWatchLater(String(contextItem.series_id), 'series') ? '➖ Tirar da Minha Lista' : '➕ Minha Lista',
+            label: storage.isInWatchLater(String(contextItem.series_id), 'series') ? t('ctx_unlist') : t('ctx_list'),
             run: () => {
                 const added = storage.toggleWatchLater({
                     id: String(contextItem.series_id),
@@ -514,7 +517,7 @@ export function Series() {
                     poster: contextItem.cover,
                     rating: contextItem.rating,
                 });
-                setToast(added ? '➕ Salvo na Minha Lista' : '➖ Removido da Minha Lista');
+                setToast(added ? t('ctx_list_added') : t('ctx_list_removed'));
             },
         },
     ] : [];
@@ -525,7 +528,7 @@ export function Series() {
         setShowModal(true);
         // Abrir a ficha "vê" os episódios novos — atualiza o baseline
         newEpisodes.markSeen(String(item.series_id), item.last_modified || '0');
-        setNewEpisodesTick(t => t + 1);
+        setNewEpisodesTick(n => n + 1);
     }, []);
 
     const handleEnter = (fromInput?: boolean) => {
@@ -614,7 +617,7 @@ export function Series() {
                 <div className="series-loading">
                     {/* Esqueleto mudo numa TV não se distingue de tela quebrada */}
                     <div className="catalog-loading-text" role="status">
-                        <span>Carregando séries</span>
+                        <span>{t('catalogo_series_carregando')}</span>
                         <div className="loading-dots">
                             {[0, 1, 2].map(i => (
                                 <span key={i} className="loading-dot" style={{ animationDelay: `${i * 0.2}s` }} />
@@ -639,7 +642,7 @@ export function Series() {
         return (
             <ErrorScreen
                 icon="🍿"
-                title="Erro ao carregar séries"
+                title={t('series_error_load')}
                 message={error}
                 className="series-error-container"
             />
@@ -662,7 +665,7 @@ export function Series() {
                 ref={searchRef}
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder="Buscar séries..."
+                placeholder={t('series_search')}
                 tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 0}
             />
 
@@ -677,19 +680,19 @@ export function Series() {
                 onOpenChange={setCategoryMenuOpen}
             />
 
-            <TituloDaCategoria nome={nomeDaCategoria} total={filteredSeries.length} singular="série" plural="séries" />
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredSeries.length} singular={t('catalogo_unid_serie')} plural={t('catalogo_unid_series')} />
 
             {/* Toolbar: ordenar + esconder assistidos */}
             <BarraDoCatalogo
                 focadoId={noConteudo && focusArea === 'categories' ? toolbarItems[focusedCategoryIndex - HEADER_BASE] ?? null : null}
                 botoes={[
-                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: 'Ordenar', aoEscolher: cycleSort },
-                    { id: 'hidewatched', texto: `🙈 Vistos${hideWatchedOn ? ': ocultos' : ''}`, ativo: hideWatchedOn, titulo: 'Esconder assistidos', aoEscolher: toggleHideWatched },
-                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : '📅 Década', ativo: filters.decade > 0, titulo: 'Filtrar por década', aoEscolher: cycleFilters },
+                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: t('movies_tip_sort'), aoEscolher: cycleSort },
+                    { id: 'hidewatched', texto: hideWatchedOn ? t('catalogo_vistos_ocultos') : t('catalogo_vistos'), ativo: hideWatchedOn, titulo: t('movies_tip_hidewatched'), aoEscolher: toggleHideWatched },
+                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : t('movies_decade_btn'), ativo: filters.decade > 0, titulo: t('movies_tip_decade'), aoEscolher: cycleFilters },
                     ...(generosDoCatalogo.length > 0 ? [
-                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : '🎭 Gênero', ativo: !!genero, titulo: 'Filtrar por gênero', aoEscolher: cycleGenero },
+                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : t('movies_genre_btn'), ativo: !!genero, titulo: t('movies_tip_genre'), aoEscolher: cycleGenero },
                     ] : []),
-                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : '⭐ Nota', ativo: filters.minRating > 0, titulo: 'Nota mínima', aoEscolher: cycleNota },
+                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : t('movies_rating_btn'), ativo: filters.minRating > 0, titulo: t('movies_tip_rating'), aoEscolher: cycleNota },
                 ]}
             />
 
@@ -753,11 +756,11 @@ export function Series() {
                     <div className="no-results">
                         <div className="no-results-icon">🍿</div>
                         <KidsSemCategoriaAviso tipo="series">
-                            <p>Nenhuma série encontrada</p>
+                            <p>{t('series_none')}</p>
                             <span>
                                 {filtrosLigados.length > 0
-                                    ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
-                                    : 'Tente buscar por outro termo'}
+                                    ? t('movies_filters_on', { list: filtrosLigados.join(' · ') })
+                                    : t('common_try_search')}
                             </span>
                         </KidsSemCategoriaAviso>
                     </div>
@@ -815,12 +818,12 @@ export function Series() {
 
             {/* Footer Hints */}
             <div className="series-hints">
-                <span>↑↓←→ Navegar</span>
-                <span>OK Selecionar</span>
-                <span>← Voltar</span>
-                <span>🟡 Ações</span>
-                <span>CH± Página</span>
-                {searchQuery && <span>🔵 Limpar busca</span>}
+                <span>{t('hint_nav4')}</span>
+                <span>{t('hint_ok_select')}</span>
+                <span>{t('hint_back')}</span>
+                <span>{t('movies_hint_yellow')}</span>
+                <span>{t('hint_ch_page')}</span>
+                {searchQuery && <span>{t('catalogo_hint_limpar_busca')}</span>}
             </div>
         </div>
     );

@@ -11,7 +11,7 @@ export default defineConfig({
         include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
         // Carga pendente da tela desmontada termina ANTES do próximo teste
         // (ver o arquivo): sem isto ela vazava pro cache de boot do seguinte.
-        setupFiles: ['src/testing/esvaziarPendencias.ts'],
+        setupFiles: ['src/testing/idiomasCarregados.ts', 'src/testing/esvaziarPendencias.ts'],
         // TZ fixo: sete módulos dependem do relógio e o EPG depende de fuso.
         // Sem isto o primeiro teste vermelho aparece no CI, numa máquina UTC,
         // e não na máquina de quem escreveu.

@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
 import { useFocusZone } from '../../contexts/FocusContext';
+import { useTranslation } from '../../hooks/useTranslation';
 
 export interface AcaoDoMenu {
     label: string;
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export function MenuDeContexto({ titulo, acoes, onFechar }: Props) {
+    const { t } = useTranslation();
     const [indice, setIndice] = useState(0);
     // Aviso de lembrete na tela = zona 'overlay': o menu de baixo fica mudo
     const { focusZone } = useFocusZone();
@@ -57,7 +59,7 @@ export function MenuDeContexto({ titulo, acoes, onFechar }: Props) {
                         {action.label}
                     </div>
                 ))}
-                <div className="context-hint">↑↓ Navegar · OK Executar · ← Fechar</div>
+                <div className="context-hint">{t('hint_ctx')}</div>
             </div>
         </div>
     );

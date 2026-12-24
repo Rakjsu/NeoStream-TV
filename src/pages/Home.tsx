@@ -4,6 +4,8 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { api } from '../services/api';
 import type { VODStream, Series, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTranslation } from '../hooks/useTranslation';
+import { getLocale, type TranslationKey } from '../i18n';
 import { useFocusZone } from '../contexts/FocusContext';
 import { progressService, type MovieProgress, type SeriesProgress } from '../services/progressService';
 import { storage } from '../services/storage';
@@ -36,6 +38,27 @@ function CardCapa({ src, alt, icon }: { src?: string; alt: string; icon: string 
     if (!src || falhou === src) return <div className="card-placeholder" aria-label={alt}>{icon}</div>;
     return <img decoding="async" src={src} alt={alt} onError={() => setFalhou(src)} />;
 }
+
+// Um Intl.NumberFormat por idioma, montado uma vez (toLocaleString refaz o formatador a cada chamada)
+const formatosDeNumero = new Map<string, Intl.NumberFormat>();
+function formatarNumero(valor: number): string {
+    const locale = getLocale();
+    let formato = formatosDeNumero.get(locale);
+    if (!formato) {
+        formato = new Intl.NumberFormat(locale);
+        formatosDeNumero.set(locale, formato);
+    }
+    return formato.format(valor);
+}
+
+// Motivos que não vêm do provedor: o texto sai na hora de mostrar, no idioma de então
+const MOTIVO_SEM_LISTA = '\u0001sem_lista';
+const MOTIVO_SEM_PROVEDOR = '\u0001sem_provedor';
+
+/** Falha da carga em dado (não em frase): a faixa traduz ao desenhar. */
+type ErroDaCarga =
+    | { tipo: 'motivo'; motivo: string }
+    | { tipo: 'partes'; nomes: TranslationKey[]; motivos: string[] };
 
 /** Identidade do card na fileira (filme e série podem ter o mesmo número). */
 const idDe = (item: VODStream | Series) => 'stream_id' in item ? `m${item.stream_id}` : `s${item.series_id}`;
@@ -73,6 +96,7 @@ interface ContentCounts {
 }
 
 export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
+    const { t } = useTranslation();
     const { focusZone, setFocusZone } = useFocusZone();
     // Com o foco no menu lateral nenhum card da Home fica aceso: dois itens
     // com realce ao mesmo tempo escondem onde a pessoa está
@@ -149,7 +173,21 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // A Home engolia qualquer falha e mostrava "0 canais / 0 filmes / 0
     // séries" sem uma palavra: o usuário concluía que a lista tinha sido
     // cancelada, não que a rede tinha caído
-    const [loadError, setLoadError] = useState('');
+    const [erroDaCarga, setErroDaCarga] = useState<ErroDaCarga | null>(null);
+    const textoDoMotivo = (motivo: string) => motivo === MOTIVO_SEM_LISTA ? t('home_list_invalid')
+        : motivo === MOTIVO_SEM_PROVEDOR ? t('home_load_error') : motivo;
+    let loadError = '';
+    if (erroDaCarga?.tipo === 'motivo') {
+        loadError = textoDoMotivo(erroDaCarga.motivo);
+    } else if (erroDaCarga) {
+        const { nomes, motivos } = erroDaCarga;
+        // Motivo igual em todas aparece uma vez só ("Séries, Filmes. Tempo esgotado.")
+        loadError = motivos.every(m => m === motivos[0])
+            ? t('home_load_failed_some', { names: nomes.map(nome => t(nome)).join(', '), reason: textoDoMotivo(motivos[0]) })
+            : t('home_load_failed_each', {
+                names: nomes.map((nome, i) => `${t(nome)} (${textoDoMotivo(motivos[i]).replace(/\.$/, '')})`).join(', '),
+            });
+    }
     const [playingMovie, setPlayingMovie] = useState<PlayableMovie | null>(null);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
     // T135: OK num card de série do Continuar Assistindo que não achou o que
@@ -179,7 +217,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
     // A marca pode mudar por fora (ficha aberta pela busca por cima da Home): refaz o selo
     const [marcaTick, setMarcaTick] = useState(0);
-    useEffect(() => newEpisodes.subscribe(() => setMarcaTick(t => t + 1)), []);
+    useEffect(() => newEpisodes.subscribe(() => setMarcaTick(n => n + 1)), []);
     // Calculado uma vez por mudança: por card, relia o localStorage a cada seta (T022)
     const comNovosEpisodios = useMemo(() => {
         void marcaTick;
@@ -232,9 +270,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 // Seção desligada nas Configurações nem é baixada. O que cada
                 // lista tem de seu (contador, fileira de recentes) aparece
                 // quando ELA chega, sem esperar a mais lenta.
-                const falhas: Array<{ nome: string; erro: unknown }> = [];
+                const falhas: Array<{ nome: TranslationKey; erro: unknown }> = [];
                 const baixar = <T extends { category_id: string }>(
-                    nome: string,
+                    nome: TranslationKey,
                     cartao: string,
                     ativa: boolean,
                     lista: () => Promise<T[]>,
@@ -249,7 +287,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         // falha: vira aviso e preserva o retrato, em vez de
                         // quebrar a tela ou regravá-lo como se tudo tivesse chegado
                         .then(([itens, cats]) => {
-                            if (!Array.isArray(itens)) throw new Error('O provedor não devolveu a lista.');
+                            if (!Array.isArray(itens)) throw new Error(MOTIVO_SEM_LISTA);
                             return [itens, cats] as [T[], Category[]];
                         })
                         // Gate do perfil Kids: precisa dos nomes das categorias.
@@ -270,16 +308,16 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 // ordenava o catálogo inteiro, e a das séries ainda construía
                 // um `Date` DENTRO do comparador (dois por comparação).
                 const [liveOuNull, moviesOuNull, seriesOuNull] = await Promise.all([
-                    baixar('Canais', 'live', secoes.tv, () => api.getLiveStreams(), () => api.getLiveCategories(),
+                    baixar('home_channels', 'live', secoes.tv, () => api.getLiveStreams(), () => api.getLiveCategories(),
                         itens => setCounts(c => ({ ...c, live: itens.length }))),
-                    baixar('Filmes', 'movies', secoes.vod, () => api.getVODStreams(), () => api.getVodCategories(),
+                    baixar('common_movies', 'movies', secoes.vod, () => api.getVODStreams(), () => api.getVodCategories(),
                         itens => {
                             const recentes = maioresPor(itens as VODStream[], addedEpoch, 15);
                             reancorar('movies', recentes.map(idDe));
                             setCounts(c => ({ ...c, vod: itens.length }));
                             setRecentMovies(recentes);
                         }),
-                    baixar('Séries', 'series', secoes.vod, () => api.getSeries(), () => api.getSeriesCategories(),
+                    baixar('common_series', 'series', secoes.vod, () => api.getSeries(), () => api.getSeriesCategories(),
                         itens => {
                             serieModificadaRef.current = new Map((itens as Series[]).map(x => [String(x.series_id), x.last_modified || '0']));
                             const recentes = maioresPor(itens as Series[], addedEpoch, 15);
@@ -302,18 +340,15 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 }
                 if (falhas.length > 0) {
                     console.error('Failed to fetch data:', falhas.map(f => f.erro));
-                    const motivo = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Não foi possível falar com o provedor.');
+                    const motivo = (e: unknown) => (e instanceof Error && e.message ? e.message : MOTIVO_SEM_PROVEDOR);
                     const total = (secoes.tv ? 1 : 0) + (secoes.vod ? 2 : 0);
                     const motivos = falhas.map(f => motivo(f.erro));
-                    const todosIguais = motivos.every(m => m === motivos[0]);
                     // Tudo caiu: só o motivo. Parte caiu: qual lista faltou E o
-                    // porquê, curto para caber na faixa em 130%. Motivo igual
-                    // em todas aparece uma vez só ("Séries, Filmes. Tempo esgotado.")
-                    setLoadError(falhas.length === total
-                        ? motivos[0]
-                        : todosIguais
-                            ? `Não carregou: ${falhas.map(f => f.nome).join(', ')}. ${motivos[0]}`
-                            : `Não carregou: ${falhas.map((f, i) => `${f.nome} (${motivos[i].replace(/\.$/, '')})`).join(', ')}.`);
+                    // porquê, curto para caber na faixa em 130%. A frase é
+                    // montada ao desenhar (erroDaCarga), no idioma de então
+                    setErroDaCarga(falhas.length === total
+                        ? { tipo: 'motivo', motivo: motivos[0] }
+                        : { tipo: 'partes', nomes: falhas.map(f => f.nome), motivos });
                 }
 
                 // Filmes OU séries caíram com o retrato na tela: as fileiras
@@ -542,7 +577,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 console.error('Failed to fetch data:', error);
                 // Mostrar "0 canais / 0 filmes / 0 séries" sem uma palavra
                 // fazia o usuário concluir que a lista dele foi cancelada
-                setLoadError(error instanceof Error ? error.message : 'Não foi possível falar com o provedor.');
+                setErroDaCarga({ tipo: 'motivo', motivo: error instanceof Error ? error.message : MOTIVO_SEM_PROVEDOR });
             } finally {
                 if (!cancelado) setCarregando({ live: false, movies: false, series: false });
             }
@@ -561,21 +596,21 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // Cartões do topo e atalhos por ID, não por posição: com uma seção
     // desligada o array encolhe, e o OK segue abrindo a tela do cartão focado
     const statCards = [
-        ...(secoes.tv ? [{ id: 'live', classe: 'stat-card-live', icone: '📺', rotulo: 'Canais', total: counts.live }] : []),
+        ...(secoes.tv ? [{ id: 'live', classe: 'stat-card-live', icone: '📺', rotulo: t('home_channels'), total: counts.live }] : []),
         ...(secoes.vod ? [
-            { id: 'movies', classe: 'stat-card-vod', icone: '🎬', rotulo: 'Filmes', total: counts.vod },
-            { id: 'series', classe: 'stat-card-series', icone: '🍿', rotulo: 'Séries', total: counts.series },
+            { id: 'movies', classe: 'stat-card-vod', icone: '🎬', rotulo: t('common_movies'), total: counts.vod },
+            { id: 'series', classe: 'stat-card-series', icone: '🍿', rotulo: t('common_series'), total: counts.series },
         ] : []),
     ];
     const quickItems = [
-        ...(secoes.tv ? [{ id: 'live', icone: '🔴', rotulo: 'TV ao Vivo' }] : []),
+        ...(secoes.tv ? [{ id: 'live', icone: '🔴', rotulo: t('common_live') }] : []),
         ...(secoes.vod ? [
-            { id: 'movies', icone: '🎥', rotulo: 'Filmes' },
-            { id: 'series', icone: '🍿', rotulo: 'Séries' },
+            { id: 'movies', icone: '🎥', rotulo: t('common_movies') },
+            { id: 'series', icone: '🍿', rotulo: t('common_series') },
         ] : []),
-        { id: 'favorites', icone: '❤️', rotulo: 'Favoritos' },
-        { id: 'settings', icone: '⚙️', rotulo: 'Configurações' },
-        ...(secoes.vod ? [{ id: 'roulette', icone: '🎲', rotulo: 'Surpreenda-me' }] : []),
+        { id: 'favorites', icone: '❤️', rotulo: t('common_favorites') },
+        { id: 'settings', icone: '⚙️', rotulo: t('sidebar_settings') },
+        ...(secoes.vod ? [{ id: 'roulette', icone: '🎲', rotulo: t('home_surprise') }] : []),
     ];
     const sections = [
         ...(statCards.length > 0 ? [{ id: 'stats', items: statCards.length }] : []),
@@ -671,7 +706,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             return naTela.length > 0 ? { pool: naTela, affinity: new Map<string, number>() } : null;
         })();
         if (!data || data.pool.length === 0) {
-            setAvisoSerie('A lista de filmes ainda não está disponível.');
+            setAvisoSerie(t('home_roulette_unavailable'));
             return;
         }
         // Refiltra na hora do sorteio: o pool do fetch pode conter um filme
@@ -958,14 +993,14 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 <div className={`home-expiry ${expiryWarning < 0 ? 'expired' : ''}`}>
                     <span className="home-expiry-text">
                         {contaBloqueada
-                            ? '⚠️ Sua lista está bloqueada — fale com o provedor.'
+                            ? t('home_expiry_blocked')
                             : expiryWarning < 0
-                                ? '⚠️ Sua lista venceu — fale com o provedor pra renovar.'
+                                ? t('home_expiry_expired')
                                 : expiryWarning === 0
-                                    ? '⚠️ Sua lista vence hoje.'
-                                    : `⚠️ Sua lista vence em ${expiryWarning} dia(s).`}
+                                    ? t('home_expiry_today')
+                                    : t(expiryWarning === 1 ? 'home_expiry_days_one' : 'home_expiry_days', { n: expiryWarning })}
                     </span>
-                    <span className="home-expiry-hint">🔴 lembrar depois</span>
+                    <span className="home-expiry-hint">{t('home_expiry_snooze')}</span>
                 </div>
             )}
 
@@ -977,7 +1012,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 <div className="home-load-error">
                     <span className="home-load-error-text">⚠️ {loadError}</span>
                     <span className="home-load-error-hint">
-                        {expiryWarning !== null ? '🔴 adia o aviso acima' : '🔴 tentar de novo'}
+                        {expiryWarning !== null ? t('home_red_snooze') : t('home_red_retry')}
                     </span>
                 </div>
             )}
@@ -992,7 +1027,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         onClick={() => onNavigate?.(card.id)}
                     >
                         <div className="stat-icon">{card.icone}</div>
-                        <div className="stat-value">{carregando[card.id] ? '...' : card.total.toLocaleString()}</div>
+                        <div className="stat-value">{carregando[card.id] ? '...' : formatarNumero(card.total)}</div>
                         <div className="stat-label">{card.rotulo}</div>
                     </button>
                 ))}
@@ -1006,9 +1041,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 {continueItems.length > 0 && (
                     <div id="home-continue" className="content-section">
                         <h2 className="section-title">
-                            ▶ Continuar Assistindo
+                            {t('home_continue')}
                             {focusedSection === sectionIndex('continue') && expiryWarning === null && !loadError && (
-                                <span className="section-hint">🔴 tirar da fileira</span>
+                                <span className="section-hint">{t('home_remove_hint')}</span>
                             )}
                         </h2>
                         <div className="content-row">
@@ -1021,8 +1056,8 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 const subtitle = isMovie
                                     ? null
                                     : proximo
-                                        ? `Próximo: T${proximo.season} E${proximo.episode}`
-                                        : `T${item.progress.season} E${item.progress.episode}`;
+                                        ? t('home_episode_next', { s: proximo.season, e: proximo.episode })
+                                        : t('home_episode', { s: item.progress.season, e: item.progress.episode });
                                 const pct = !proximo && item.progress.duration > 0
                                     ? Math.min(100, (item.progress.time / item.progress.duration) * 100)
                                     : 0;
@@ -1059,7 +1094,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     lista de foco vira uma fileira que o D-pad nunca alcança. */}
                 {seedRow && (
                     <div id="home-seed" className="content-section">
-                        <h2 className="section-title">▶ Porque você assistiu {seedRow.nome}</h2>
+                        <h2 className="section-title">{t('home_because', { name: seedRow.nome })}</h2>
                         <div className="content-row">
                             {seedRow.itens.map((item, index) => (
                                 <button
@@ -1080,7 +1115,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 {/* Top 10 (item 33) */}
                 {topItems.length > 0 && (
                     <div id="home-top10" className="content-section">
-                        <h2 className="section-title">🔟 Top 10 do seu aparelho</h2>
+                        <h2 className="section-title">{t('home_top10')}</h2>
                         <div className="content-row">
                             {topItems.map((item, index) => (
                                 <button
@@ -1102,7 +1137,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 {/* Novos episódios de séries seguidas */}
                 {newEpisodesList.length > 0 && (
                     <div id="home-newepisodes" className="content-section">
-                        <h2 className="section-title">🆕 Novos Episódios</h2>
+                        <h2 className="section-title">{t('home_new_episodes')}</h2>
                         <div className="content-row">
                             {newEpisodesList.map((s, index) => (
                                 <button
@@ -1112,7 +1147,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 >
                                     <div className="card-image card-image-poster">
                                         <CardCapa src={s.cover} alt={s.name} icon="🍿" />
-                                        {!episodiosVistos.has(String(s.series_id)) && comNovosEpisodios.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
+                                        {!episodiosVistos.has(String(s.series_id)) && comNovosEpisodios.has(String(s.series_id)) && <div className="new-episodes-badge">{t('home_new_eps_badge')}</div>}
                                     </div>
                                     <div className="card-title">{s.name}</div>
                                 </button>
@@ -1126,7 +1161,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     "Recomendados Para Você" com uma fileira vazia embaixo. */}
                 {recommendations.length > 0 && (
                 <div id="home-recommendations" className="content-section">
-                    <h2 className="section-title">💡 Recomendados Para Você</h2>
+                    <h2 className="section-title">{t('home_recommended')}</h2>
                     <div className="content-row">
                         {recommendations.map((item, index) => (
                             <button
@@ -1147,7 +1182,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 {/* Recent Series — condicional IGUAL ao array `sections` */}
                 {recentSeries.length > 0 && (
                 <div id="home-series" className="content-section">
-                    <h2 className="section-title">🆕 Séries Recentes</h2>
+                    <h2 className="section-title">{t('home_recent_series')}</h2>
                     <div className="content-row">
                         {recentSeries.map((series, index) => (
                             <button
@@ -1169,7 +1204,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 {/* Recent Movies — condicional IGUAL ao array `sections` */}
                 {recentMovies.length > 0 && (
                 <div id="home-movies" className="content-section">
-                    <h2 className="section-title">🎬 Filmes Recentes</h2>
+                    <h2 className="section-title">{t('home_recent_movies')}</h2>
                     <div className="content-row">
                         {recentMovies.map((movie, index) => (
                             <button
@@ -1190,7 +1225,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
 
             {/* Quick Access */}
             <section id="home-quick" className="home-quick-access">
-                <h2 className="section-title">⚡ Acesso Rápido</h2>
+                <h2 className="section-title">{t('home_quick')}</h2>
                 <div className="quick-grid">
                     {quickItems.map((atalho, index) => (
                         <button
@@ -1267,7 +1302,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 <div className="home-aviso-serie" role="alert">⚠️ {avisoSerie}</div>
             )}
             {abrindoSerie && (
-                <div className="home-aviso-serie" role="status">Abrindo {abrindoSerie}... (Voltar cancela)</div>
+                <div className="home-aviso-serie" role="status">{t('home_opening', { name: abrindoSerie })}</div>
             )}
 
             {/* Continue Watching: Series Player */}

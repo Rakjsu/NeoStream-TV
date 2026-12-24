@@ -95,6 +95,8 @@ que falta é o aparelho.
 - [ ] Guia de Voz da TV ligado: o app fala o item em foco no menu, na grade e no player
 - [ ] Deixar um filme terminar: "Acabou" e o player fecha em 10 s; qualquer tecla cancela
 - [ ] Pausar por 10 minutos: a tela escurece ou descansa; a tecla que acorda só acende
+- [ ] Trocar para alemão nas Configurações, fechar o app e abrir: a tela de carregamento e a primeira tela já
+      vêm em alemão, sem piscar português; voltar para português
 
 ## Certificado de assinatura (validade e renovação)
 O certificado de **autor** que assina o `.wgt` tem validade de um ano. O atual

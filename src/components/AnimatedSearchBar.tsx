@@ -5,6 +5,7 @@
 // teclado com o texto, para corrigir; só o clique do mouse limpava)
 
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
+import { useTranslation } from '../hooks/useTranslation';
 import './AnimatedSearchBar.css';
 
 export interface AnimatedSearchBarHandle {
@@ -24,7 +25,8 @@ interface AnimatedSearchBarProps {
 }
 
 export const AnimatedSearchBar = forwardRef<AnimatedSearchBarHandle, AnimatedSearchBarProps>(
-    function AnimatedSearchBar({ value, onChange, placeholder = 'Buscar...', tvFocused = false, onInputFocus }, ref) {
+    function AnimatedSearchBar({ value, onChange, placeholder, tvFocused = false, onInputFocus }, ref) {
+        const { t } = useTranslation();
         const [isExpanded, setIsExpanded] = useState(false);
         const [isFocused, setIsFocused] = useState(false);
         const inputRef = useRef<HTMLInputElement>(null);
@@ -77,14 +79,14 @@ export const AnimatedSearchBar = forwardRef<AnimatedSearchBarHandle, AnimatedSea
                         onChange={(e) => onChange(e.target.value)}
                         onFocus={() => { setIsFocused(true); onInputFocus?.(); }}
                         onBlur={handleBlur}
-                        placeholder={placeholder}
+                        placeholder={placeholder ?? t('search_placeholder')}
                         className={`search-input ${isExpanded ? 'expanded' : ''}`}
                     />
                 </div>
 
                 <button
                     onClick={handleToggle}
-                    aria-label={isExpanded && value ? 'Limpar a busca' : 'Buscar'}
+                    aria-label={isExpanded && value ? t('catalogo_limpar_busca_aria') : t('sidebar_search')}
                     className={`search-btn ${isExpanded ? 'expanded' : ''} ${tvFocused ? 'tv-focused' : ''}`}
                 >
                     {isExpanded && value ? (

@@ -15,6 +15,7 @@ import {
     PREFIXOS_CACHE,
     PREFIXOS_PREFERENCIAS,
 } from './storageKeys';
+import { tt } from '../i18n';
 
 export type DataGroup = 'progresso' | 'listas' | 'perfis' | 'caches' | 'preferencias' | 'conta';
 
@@ -38,43 +39,43 @@ interface GroupDef {
 
 export const DATA_GROUPS: Record<DataGroup, GroupDef> = {
     progresso: {
-        label: 'Progresso e histórico',
-        description: 'Continuar assistindo, itens marcados como vistos e a retrospectiva.',
+        get label() { return tt('reset_progresso_label'); },
+        get description() { return tt('reset_progresso_desc'); },
         bases: [...KEYS_PROGRESSO],
         prefixes: [],
         escopo: 'perfil',
     },
     listas: {
-        label: 'Favoritos e Minha Lista',
-        description: 'Favoritos, Minha Lista e listas nomeadas, ordem dos canais favoritos, lembretes e último canal. Os canais ocultos ficam.',
+        get label() { return tt('reset_listas_label'); },
+        get description() { return tt('reset_listas_desc'); },
         bases: [...LISTAS_SEM_OCULTACAO],
         prefixes: [],
         escopo: 'perfil',
     },
     perfis: {
-        label: 'Favoritos e progresso de TODOS os perfis',
-        description: 'Favoritos, listas, lembretes e progresso de todos os perfis da casa, não só deste. Os canais ocultos ficam.',
+        get label() { return tt('reset_perfis_label'); },
+        get description() { return tt('reset_perfis_desc'); },
         bases: [...KEYS_PROGRESSO, ...LISTAS_SEM_OCULTACAO],
         prefixes: [],
         escopo: 'todos',
     },
     caches: {
-        label: 'Caches',
-        description: 'Capas e fichas do TMDB e o catálogo guardado. Tudo volta sozinho.',
+        get label() { return tt('reset_caches_label'); },
+        get description() { return tt('reset_caches_desc'); },
         bases: [...KEYS_CACHE],
         prefixes: [...PREFIXOS_CACHE],
         escopo: 'todos',
     },
     preferencias: {
-        label: 'Preferências',
-        description: 'Tema, acessibilidade, filtros, ajustes do player e da TV ao vivo.',
+        get label() { return tt('reset_prefs_label'); },
+        get description() { return tt('reset_prefs_desc'); },
         bases: [...KEYS_PREFERENCIAS],
         prefixes: [...PREFIXOS_PREFERENCIAS],
         escopo: 'todos',
     },
     conta: {
-        label: 'Conta e perfis',
-        description: 'Credenciais, playlists, perfis, PIN e o estado da configuração inicial.',
+        get label() { return tt('reset_conta_label'); },
+        get description() { return tt('reset_conta_desc'); },
         bases: [...KEYS_CONTA],
         prefixes: [],
         escopo: 'todos',

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { POLYFILLS_DO_BUILD, MARCA_NO_BUNDLE } from './tizen-polyfills.mjs';
 import { errosDeSintaxeDoPacote, ECMA_DA_TV } from './tizen-guardas.mjs';
 import { avisoDoUltimoPacote, limparPacoteVelho } from './tizen-pacote.mjs';
+import { siglasSeparadas } from './idiomas-separados.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = join(root, 'dist-tizen', 'assets');
@@ -87,6 +88,9 @@ console.log(`  ${humanKb(total).padStart(8)}  TOTAL\n`);
 const html = readFileSync(join(tizenDir, 'index.html'), 'utf8');
 const referenced = [...html.matchAll(/\.\/assets\/([\w.-]+\.(?:js|css))/g)].map(m => m[1]);
 const present = new Set(readdirSync(assetsDir));
+// O index.html monta o nome do arquivo de idioma na hora (idioma-<sigla>.js):
+// a expressão acima não o vê, então cada idioma é cobrado pela tabela que tem.
+for (const sigla of siglasSeparadas()) referenced.push(`idioma-${sigla}.js`);
 const missing = [...new Set(referenced)].filter(name => !present.has(name));
 if (missing.length > 0) {
     console.error(`

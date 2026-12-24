@@ -14,6 +14,7 @@ import {
     limparPacoteVelho,
     validadeDoCertificado,
 } from '../scripts/tizen-pacote.mjs';
+import { siglasSeparadas } from '../scripts/idiomas-separados.mjs';
 
 /**
  * Conferências do empacotamento Tizen (scripts/tizen-guardas.mjs): o build-tizen
@@ -102,7 +103,8 @@ describe('diferença contra o baseline do bundle', () => {
 
     it('o baseline versionado cobre os arquivos que o build gera', () => {
         const baseline = JSON.parse(ler('scripts', 'bundle-baseline.json')) as Record<string, number>;
-        expect(Object.keys(baseline).sort()).toEqual(['index.js', 'polyfills.js', 'style.css']);
+        const idiomas = siglasSeparadas().map(sigla => `idioma-${sigla}.js`);
+        expect(Object.keys(baseline).sort()).toEqual([...idiomas, 'index.js', 'polyfills.js', 'style.css']);
     });
 });
 
@@ -146,7 +148,7 @@ function projetoTemporario(): string {
     mkdirSync(join(raiz, 'scripts'));
     mkdirSync(join(raiz, 'tizen', '.buildResult'), { recursive: true });
     mkdirSync(join(raiz, 'build-tizen'));
-    for (const nome of ['build-tizen.mjs', 'package-tizen.mjs', 'tizen-guardas.mjs', 'tizen-pacote.mjs', 'tizen-polyfills.mjs']) {
+    for (const nome of ['build-tizen.mjs', 'idiomas-separados.mjs', 'package-tizen.mjs', 'tizen-guardas.mjs', 'tizen-pacote.mjs', 'tizen-polyfills.mjs']) {
         copyFileSync(join(RAIZ, 'scripts', nome), join(raiz, 'scripts', nome));
     }
     writeFileSync(join(raiz, 'package.json'), '{"version":"1.0.0"}');

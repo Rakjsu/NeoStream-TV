@@ -2,6 +2,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { FaPlay, FaPause, FaCog, FaStepForward, FaStepBackward, FaListUl, FaMoon, FaExpand } from 'react-icons/fa';
 import { useHls, type StreamErrorCause } from '../../hooks/useHls';
+import { useTranslation } from '../../hooks/useTranslation';
+import { tt, type TranslationKey } from '../../i18n';
 import { useReconexao, type Acoes } from '../../hooks/useReconexao';
 import { MAX_RECONNECT_ATTEMPTS } from '../../services/playerDecisions';
 import { primeiraCarga, type Causa } from '../../services/reconexao';
@@ -10,14 +12,14 @@ import { playbackPrefs } from '../../services/playbackPrefs';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
 import { useFocusZone } from '../../contexts/FocusContext';
 import { epgService, type EpgProgram } from '../../services/epgService';
-import { aspectPrefs, ASPECT_MODES, ASPECT_LABELS, zapHistory, type AspectMode } from '../../services/liveExtras';
+import { aspectPrefs, ASPECT_MODES, zapHistory, type AspectMode } from '../../services/liveExtras';
 import {
     qualityByContent,
     qualityCap,
     subtitleSize as subtitleSizePref,
     statsOverlay,
     SUBTITLE_SIZES,
-    SUBTITLE_SIZE_LABELS,
+    SUBTITLE_SIZE_KEYS,
     type SubtitleSize,
 } from '../../services/playerPrefs';
 import { logWarning } from '../../services/diagnostics';
@@ -156,22 +158,30 @@ const AVISO_NUMERO_MS = 1500;
 // Barra de progresso focada sem pulo pendente e sem tecla: devolve o foco e deixa a barra sumir
 const SEEKBAR_OCIOSA_MS = 6000;
 
+const ASPECT_KEYS: Record<AspectMode, TranslationKey> = {
+    original: 'vp_aspect_original',
+    stretch: 'vp_aspect_stretch',
+    fill: 'vp_aspect_fill',
+    zoom: 'vp_aspect_zoom',
+};
+
 // Mensagem acionável por causa (R1 item 45)
-const CAUSE_MESSAGES: Record<string, string> = {
-    notfound: 'Canal indisponível no provedor (404). Tente outra variante ou canal.',
-    forbidden: 'O provedor recusou este canal (403). Tente outra variante ou canal.',
+// Guarda a CHAVE: a frase sai na hora de mostrar, no idioma de então
+const CAUSE_MESSAGES: Record<string, TranslationKey> = {
+    notfound: 'vp_cause_notfound',
+    forbidden: 'vp_cause_forbidden',
     // A TV não toca o codec deste stream: só outra variante resolve
-    codec: 'Este canal usa um formato que a TV não toca. Tente outra variante ou canal.',
+    codec: 'vp_cause_codec',
     // Lista vencida/bloqueada: o provedor recusa o vídeo e a culpa não é do canal
-    lista: 'Sua lista venceu ou foi bloqueada. Fale com o provedor.',
+    lista: 'vp_cause_lista',
     // Filme/episódio: o <video> não diz o status HTTP — o mesmo código vale
     // pra arquivo inexistente e pra formato que a TV não toca (T121)
-    notfoundVod: 'Conteúdo indisponível ou formato não suportado.',
-    network: 'Falha de rede. Verifique a conexão da TV.',
-    media: 'Falha ao decodificar o vídeo (codec não suportado?).',
-    stall: 'O stream congelou.',
-    fatal: 'Erro no stream.',
-    generico: 'Erro ao reproduzir vídeo',
+    notfoundVod: 'vp_cause_notfoundvod',
+    network: 'vp_cause_network',
+    media: 'vp_cause_media',
+    stall: 'vp_cause_stall',
+    fatal: 'vp_cause_fatal',
+    generico: 'vp_err_play',
 };
 
 /** Texto da tela de erro. Recusa do provedor com a lista vencida ou bloqueada
@@ -180,13 +190,13 @@ const CAUSE_MESSAGES: Record<string, string> = {
 function textoDaFalha(falha: Causa | 'generico', aoVivo: boolean): string {
     if (falha === 'notfound' || falha === 'forbidden') {
         const situacao = accountService.situacao();
-        if (situacao === 'vencida' || situacao === 'bloqueada') return CAUSE_MESSAGES.lista;
+        if (situacao === 'vencida' || situacao === 'bloqueada') return tt(CAUSE_MESSAGES.lista);
         // Fora do ao vivo (filme, episódio, arquivo de programa já exibido)
         // "canal" e "outra variante" não existem
-        if (!aoVivo) return CAUSE_MESSAGES.notfoundVod;
+        if (!aoVivo) return tt(CAUSE_MESSAGES.notfoundVod);
     }
-    if (falha === 'codec' && !aoVivo) return CAUSE_MESSAGES.notfoundVod;
-    return CAUSE_MESSAGES[falha] || CAUSE_MESSAGES.fatal;
+    if (falha === 'codec' && !aoVivo) return tt(CAUSE_MESSAGES.notfoundVod);
+    return tt(CAUSE_MESSAGES[falha] || CAUSE_MESSAGES.fatal);
 }
 
 /** forbidden e codec chegam ao pai como 'notfound' (LiveTV e MoviePlayer não mudam). */
@@ -297,6 +307,7 @@ export function VideoPlayer({
     autoAdvance,
     isOverlayOwner = false
 }: VideoPlayerProps) {
+    const { t } = useTranslation();
     // Um overlay do App (o aviso de lembrete) toma as teclas mudando a zona
     // pra 'overlay'. Sem consultar isso aqui, o MESMO OK pausava o vídeo por
     // baixo do aviso e ainda trocava o "último canal" do usuário.
@@ -327,7 +338,7 @@ export function VideoPlayer({
     // Estado que a tela mostra, derivado da máquina
     const emReplay = vista.srcBase === src && vista.fonte === 'replay' && !!vista.replayUrl;
     const aviso = vista.srcBase === src && vista.aviso === 'sem-replay'
-        ? 'Este canal não permitiu guardar a pausa' : null;
+        ? t('vp_aviso_sem_replay') : null;
     const error = vista.srcBase === src && vista.falha ? textoDaFalha(vista.falha, isLiveContent) : null;
     const reconnecting = vista.srcBase === src && vista.reconectando > 0;
     const reconnectAttempt = vista.reconectando;
@@ -414,7 +425,7 @@ export function VideoPlayer({
     const [nextSoonTick, setNextSoonTick] = useState(0);
     useEffect(() => {
         if (!isLiveContent) return;
-        const interval = setInterval(() => setNextSoonTick(t => t + 1), 30000);
+        const interval = setInterval(() => setNextSoonTick(n => n + 1), 30000);
         return () => clearInterval(interval);
     }, [isLiveContent]);
     void nextSoonTick;
@@ -758,9 +769,9 @@ export function VideoPlayer({
     }, []);
 
     // Número que não existe: o OSD diz isso por um instante em vez de sumir calado
-    const [avisoNumero, setAvisoNumero] = useState<string | null>(null);
+    const [avisoNumero, setAvisoNumero] = useState<number | null>(null);
     useEffect(() => {
-        if (!avisoNumero) return;
+        if (avisoNumero == null) return;
         const timeout = setTimeout(() => setAvisoNumero(null), AVISO_NUMERO_MS);
         return () => clearTimeout(timeout);
     }, [avisoNumero]);
@@ -768,7 +779,7 @@ export function VideoPlayer({
     // Variante escondida que o OK vai abrir. Vive o mesmo tempo que o aviso na
     // tela (fica aceso até a próxima tecla): o OK nunca troca por algo que a
     // pessoa não está vendo
-    const [variantePendente, setVariantePendente] = useState<{ id: number; texto: string } | null>(null);
+    const [variantePendente, setVariantePendente] = useState<{ id: number; num: number; nome: string } | null>(null);
 
     // Digit-jump: número digitado vira canal após pequena pausa. Na lista
     // agrupada o canal pode ser uma variante escondida (FHD/HD/SD): a troca
@@ -784,14 +795,14 @@ export function VideoPlayer({
             const naLista = playerFocusRef.current === 'zap-list';
             const variante = index < 0 ? indiceDoNumero(variantesDaLista, num) : -1;
             if (index < 0 && variante < 0) {
-                setAvisoNumero(`Canal ${num} não está nesta lista`);
+                setAvisoNumero(num);
                 return;
             }
             if (naLista && index < 0) {
                 // Variante escondida pelo agrupamento: não há linha para acender,
                 // então o OK seguinte troca para ela (T004: quem troca é o OK)
                 const v = variantesDaLista![variante];
-                setVariantePendente({ id: v.stream_id, texto: `Canal ${num}, ${v.name}: OK troca` });
+                setVariantePendente({ id: v.stream_id, num, nome: v.name });
                 return;
             }
             // Com a lista 📺 aberta o número só leva o FOCO ao canal (T004):
@@ -1431,8 +1442,8 @@ export function VideoPlayer({
 
     const currentAudioLabel = audioTracks.find(track => track.id === currentAudioTrack)?.label || '—';
     const currentSubLabel = currentSubtitleTrack >= 0
-        ? (subtitleTracks.find(track => track.id === currentSubtitleTrack)?.label || 'Ligada')
-        : 'Desligadas';
+        ? (subtitleTracks.find(track => track.id === currentSubtitleTrack)?.label || t('vp_subs_on'))
+        : t('vp_subs_off');
 
     // Itens do menu aberto. A raiz só mostra o que o stream realmente oferece —
     // linha morta em menu de TV é pior que ausência.
@@ -1441,25 +1452,25 @@ export function VideoPlayer({
             const entries: MenuEntry[] = [];
             if (qualityLevels.length > 0) {
                 entries.push({
-                    label: 'Qualidade',
-                    hint: isAutoQuality ? 'Auto' : (qualityLevels.find(l => l.index === currentQualityIndex)?.label || 'Auto'),
+                    label: t('vp_quality'),
+                    hint: isAutoQuality ? t('vp_auto') : (qualityLevels.find(l => l.index === currentQualityIndex)?.label || t('vp_auto')),
                     run: () => openMenu('quality'),
                 });
             }
             if (audioTracks.length > 1) {
-                entries.push({ label: 'Áudio', hint: currentAudioLabel, run: () => openMenu('audio') });
+                entries.push({ label: t('vp_audio'), hint: currentAudioLabel, run: () => openMenu('audio') });
             }
             if (subtitleTracks.length > 0) {
-                entries.push({ label: 'Legendas', hint: currentSubLabel, run: () => openMenu('subs') });
+                entries.push({ label: t('vp_subs'), hint: currentSubLabel, run: () => openMenu('subs') });
                 entries.push({
-                    label: 'Tamanho da legenda',
-                    hint: SUBTITLE_SIZE_LABELS[subSize],
+                    label: t('vp_subsize'),
+                    hint: t(SUBTITLE_SIZE_KEYS[subSize]),
                     run: () => openMenu('subsize'),
                 });
             }
             entries.push({
-                label: 'Estatísticas do stream',
-                hint: showStats ? 'Ligadas' : 'Desligadas',
+                label: t('vp_stats'),
+                hint: showStats ? t('vp_stats_on') : t('vp_subs_off'),
                 run: toggleStats,
             });
             return entries;
@@ -1467,7 +1478,7 @@ export function VideoPlayer({
         if (menu === 'quality') {
             return [
                 {
-                    label: 'Auto',
+                    label: t('vp_auto'),
                     hint: isAutoQuality && currentQualityIndex >= 0
                         ? qualityLevels.find(l => l.index === currentQualityIndex)?.label
                         : undefined,
@@ -1493,7 +1504,7 @@ export function VideoPlayer({
         if (menu === 'subs') {
             return [
                 {
-                    label: 'Desligadas',
+                    label: t('vp_subs_off'),
                     selected: currentSubtitleTrack < 0,
                     run: () => { setSubtitleTrack(-1); closeMenu(); },
                 },
@@ -1507,7 +1518,7 @@ export function VideoPlayer({
         }
         if (menu === 'subsize') {
             return SUBTITLE_SIZES.map(size => ({
-                label: SUBTITLE_SIZE_LABELS[size],
+                label: t(SUBTITLE_SIZE_KEYS[size]),
                 selected: size === subSize,
                 run: () => {
                     subtitleSizePref.set(size);
@@ -1519,7 +1530,7 @@ export function VideoPlayer({
         return [];
     }, [menu, qualityLevels, isAutoQuality, currentQualityIndex, audioTracks, currentAudioTrack,
         subtitleTracks, currentSubtitleTrack, subSize, showStats, currentAudioLabel, currentSubLabel,
-        openMenu, selectQuality, setAudioTrack, setSubtitleTrack, closeMenu, toggleStats]);
+        openMenu, selectQuality, setAudioTrack, setSubtitleTrack, closeMenu, toggleStats, t]);
 
     // As listas vêm do useHls, que as ESVAZIA em todo reload() (retry,
     // watchdog de travamento, volta do standby) — não só na troca de canal.
@@ -1546,11 +1557,11 @@ export function VideoPlayer({
     }, [menu, menuIndex]);
 
     const MENU_TITLES: Record<MenuId, string> = {
-        root: 'Opções',
-        quality: 'Qualidade',
-        audio: 'Áudio',
-        subs: 'Legendas',
-        subsize: 'Tamanho da legenda',
+        root: t('vp_menu_root'),
+        quality: t('vp_quality'),
+        audio: t('vp_audio'),
+        subs: t('vp_subs'),
+        subsize: t('vp_subsize'),
     };
 
     // Execute focused control action
@@ -1672,7 +1683,7 @@ export function VideoPlayer({
             const index = indiceDoNumero(channelList, num);
             const variante = index < 0 ? indiceDoNumero(variantesDaLista, num) : -1;
             setDigitBuffer('');
-            if (index < 0 && variante < 0) setAvisoNumero(`Canal ${num} não está nesta lista`);
+            if (index < 0 && variante < 0) setAvisoNumero(num);
             else onSwitchChannel?.((index >= 0 ? channelList![index] : variantesDaLista![variante]).stream_id);
             return;
         }
@@ -1696,7 +1707,7 @@ export function VideoPlayer({
             const idVariante = digitBuffer
                 ? (alvo < 0 ? variantesDaLista?.[indiceDoNumero(variantesDaLista, num)]?.stream_id ?? null : null)
                 : variantePendente?.id ?? null;
-            if (digitBuffer && alvo < 0 && idVariante == null) setAvisoNumero(`Canal ${num} não está nesta lista`);
+            if (digitBuffer && alvo < 0 && idVariante == null) setAvisoNumero(num);
             setDigitBuffer('');
             const channel = channelList?.[alvo];
             if (idVariante != null) {
@@ -1796,10 +1807,10 @@ export function VideoPlayer({
     const getCurrentQualityLabel = (): string => {
         if (isAutoQuality) {
             const current = qualityLevels.find(l => l.index === currentQualityIndex);
-            return current ? `Auto (${current.label})` : 'Auto';
+            return current ? t('vp_auto_cur', { label: current.label }) : t('vp_auto');
         }
         const level = qualityLevels.find(l => l.index === currentQualityIndex);
-        return level?.label || 'Auto';
+        return level?.label || t('vp_auto');
     };
 
     // Com a lista 📺 aberta o título e a barra saem do desenho (sem mexer em
@@ -1810,23 +1821,29 @@ export function VideoPlayer({
     const botaoFocado = (botao: ControlButton) => focoEfetivo === botao && playerFocus === 'controls' && !error;
     // Arquivo da TV ao vivo: ⏮/⏭ levam a outro programa do canal, não a episódio
     const ehArquivoDoCanal = !!logo || !!contentKey?.startsWith('live-');
+    // Aviso do OSD: número que não existe, ou a variante escondida que o OK vai abrir
+    const textoDoAviso = avisoNumero != null
+        ? t('vp_chan_missing', { n: avisoNumero })
+        : (playerFocus === 'zap-list' && variantePendente
+            ? t('vp_chan_variant', { n: variantePendente.num, name: variantePendente.nome })
+            : null);
     const etiquetaDoBotao = (botao: ControlButton): string => {
         switch (botao) {
-            case 'prev': return ehArquivoDoCanal ? 'Programa anterior' : 'Episódio anterior';
-            case 'play': return mostraPausa ? 'Pausar' : 'Reproduzir';
-            case 'golive': return 'Voltar ao vivo';
-            case 'next': return ehArquivoDoCanal ? 'Próximo programa' : 'Próximo episódio';
+            case 'prev': return ehArquivoDoCanal ? t('vp_lbl_prev_prog') : t('vp_lbl_prev_ep');
+            case 'play': return mostraPausa ? t('vp_lbl_pause') : t('vp_lbl_play');
+            case 'golive': return t('vp_lbl_golive');
+            case 'next': return ehArquivoDoCanal ? t('vp_lbl_next_prog') : t('vp_lbl_next_ep');
             case 'options': {
                 const itens = [
-                    qualityLevels.length > 0 && 'qualidade',
-                    audioTracks.length > 1 && 'áudio',
-                    subtitleTracks.length > 0 && 'legendas',
+                    qualityLevels.length > 0 && t('vp_lbl_opt_quality'),
+                    audioTracks.length > 1 && t('vp_lbl_opt_audio'),
+                    subtitleTracks.length > 0 && t('vp_lbl_opt_subs'),
                 ].filter(Boolean);
-                return itens.length ? `Opções: ${itens.join(', ')}` : 'Opções';
+                return itens.length ? t('vp_lbl_options_with', { lista: itens.join(', ') }) : t('vp_lbl_options');
             }
-            case 'channels': return 'Lista de canais';
-            case 'sleep': return `Timer de desligamento: ${sleepRemainingMin != null ? `${sleepRemainingMin} min` : 'desligado'}`;
-            case 'aspect': return `Proporção da imagem: ${ASPECT_LABELS[aspectMode]}`;
+            case 'channels': return t('vp_lbl_channels');
+            case 'sleep': return sleepRemainingMin != null ? t('vp_lbl_sleep_on', { n: sleepRemainingMin }) : t('vp_lbl_sleep_off');
+            case 'aspect': return t('vp_lbl_aspect', { modo: t(ASPECT_KEYS[aspectMode]) });
         }
     };
 
@@ -1841,7 +1858,7 @@ export function VideoPlayer({
                 <button
                     className="video-player-close"
                     onClick={handleClose}
-                    aria-label="Fechar o player"
+                    aria-label={t('vp_lbl_close_player')}
                 >
                     ✕
                 </button>
@@ -1866,10 +1883,10 @@ export function VideoPlayer({
                 {/* Modo rádio (item 13): sem imagem no stream — logo + relógio */}
                 {isRadio && (
                     <div className="radio-stage">
-                        <LogoCanal src={poster} alt={title || 'Rádio'} className="radio-logo" classeVazio="radio-logo radio-logo-fallback" vazio="📻" />
+                        <LogoCanal src={poster} alt={title || t('vp_radio')} className="radio-logo" classeVazio="radio-logo radio-logo-fallback" vazio="📻" />
                         <div className="radio-name">{title}</div>
                         <RadioClock />
-                        <div className="radio-hint">{loading && !error ? 'Carregando...' : 'CH+ / CH− trocam de estação'}</div>
+                        <div className="radio-hint">{loading && !error ? t('vp_loading') : t('vp_radio_hint')}</div>
                     </div>
                 )}
             </div>
@@ -1877,7 +1894,7 @@ export function VideoPlayer({
             {/* Aviso "a seguir" perto do fim do programa (item 9) */}
             {nextSoon && !showControls && liveEpg?.now && (
                 <div className="next-soon-banner">
-                    Em {Math.max(1, Math.ceil((liveEpg.now.end - Date.now()) / 60000))} min: {nextSoon.title}
+                    {t('vp_next_in', { min: Math.max(1, Math.ceil((liveEpg.now.end - Date.now()) / 60000)), title: nextSoon.title })}
                 </div>
             )}
 
@@ -1901,8 +1918,8 @@ export function VideoPlayer({
             {digitBuffer && (
                 <div className="digit-osd">{digitBuffer}</div>
             )}
-            {!digitBuffer && (avisoNumero ?? (playerFocus === 'zap-list' ? variantePendente?.texto : null)) && (
-                <div className="digit-osd digit-osd-aviso" role="status">{avisoNumero ?? variantePendente?.texto}</div>
+            {!digitBuffer && textoDoAviso && (
+                <div className="digit-osd digit-osd-aviso" role="status">{textoDoAviso}</div>
             )}
 
             {/* Overlay de zapping (lista de canais) */}
@@ -1912,7 +1929,7 @@ export function VideoPlayer({
                 const visible = channelList.slice(start, start + ZAP_WINDOW);
                 return (
                     <div className="zap-overlay">
-                        <div className="zap-overlay-header">📺 Canais</div>
+                        <div className="zap-overlay-header">{t('vp_zap_title')}</div>
                         <div className="zap-overlay-list">
                             {visible.map((channel, i) => {
                                 const realIndex = start + i;
@@ -1929,7 +1946,7 @@ export function VideoPlayer({
                                         <span className="zap-name">
                                             {channel.name}
                                             {realIndex === zapIndex && zapEpg?.id === channel.stream_id && (
-                                                <span className="zap-epg-now">agora: {zapEpg.title}</span>
+                                                <span className="zap-epg-now">{t('vp_zap_now', { title: zapEpg.title })}</span>
                                             )}
                                         </span>
                                         {channel.stream_id === currentChannelId && <span className="zap-playing">▶</span>}
@@ -1937,7 +1954,7 @@ export function VideoPlayer({
                                 );
                             })}
                         </div>
-                        <div className="zap-overlay-hint">↑↓ Navegar · CH± Página · 0-9 Nº · OK Assistir · ← Fechar</div>
+                        <div className="zap-overlay-hint">{t('vp_zap_hint')}</div>
                     </div>
                 );
             })()}
@@ -1945,21 +1962,21 @@ export function VideoPlayer({
             {/* Ainda está assistindo? (item 51) */}
             {stillWatching && (
                 <div className="still-watching">
-                    <div className="still-watching-title">Ainda está assistindo?</div>
+                    <div className="still-watching-title">{t('vp_still_title')}</div>
                     <div className="still-watching-sub">
-                        {AUTO_EPISODE_LIMIT} vídeos seguidos sem toque no controle.
+                        {t('vp_still_sub', { n: AUTO_EPISODE_LIMIT })}
                     </div>
                     <button className="still-watching-btn" onClick={confirmStillWatching}>
-                        ▶ Continuar
+                        {t('vp_still_continue')}
                     </button>
-                    <div className="still-watching-hint">OK continua · Voltar sai</div>
+                    <div className="still-watching-hint">{t('vp_still_hint')}</div>
                 </div>
             )}
 
             {fimAviso && (
                 <div className="still-watching">
-                    <div className="still-watching-title">Acabou</div>
-                    <div className="still-watching-hint">Fechando em instantes · qualquer tecla cancela</div>
+                    <div className="still-watching-title">{t('vp_fim_title')}</div>
+                    <div className="still-watching-hint">{t('vp_fim_hint')}</div>
                 </div>
             )}
 
@@ -1967,7 +1984,7 @@ export function VideoPlayer({
             {seekDisplay && (
                 <div className="seek-osd">
                     <span className="seek-osd-target">{formatTime(seekDisplay.target)}</span>
-                    <span className="seek-osd-step">passo de {seekDisplay.step}s</span>
+                    <span className="seek-osd-step">{t('vp_seek_step', { s: seekDisplay.step })}</span>
                 </div>
             )}
 
@@ -2004,14 +2021,14 @@ export function VideoPlayer({
                         <div className="spinner-ring"></div>
                         <div className="spinner-ring"></div>
                     </div>
-                    <span className="loading-text">Carregando...</span>
+                    <span className="loading-text">{t('vp_loading')}</span>
                 </div>
             )}
 
             {/* Pausado no ao vivo (item 8) */}
             {emReplay && !playing && vista.quer === 'pausar' && (
                 <div className="paused-live-badge">
-                    ⏸ Pausado — retomar continua de onde parou
+                    {t('vp_paused_live')}
                 </div>
             )}
 
@@ -2022,7 +2039,7 @@ export function VideoPlayer({
             {/* Reconectando (R1 item 44) */}
             {reconnecting && !error && (
                 <div className="reconnect-overlay">
-                    🔄 Reconectando… tentativa {reconnectAttempt}/{MAX_RECONNECT_ATTEMPTS}
+                    {t('vp_reconnecting', { n: reconnectAttempt, max: MAX_RECONNECT_ATTEMPTS })}
                 </div>
             )}
 
@@ -2031,8 +2048,8 @@ export function VideoPlayer({
                 <div className="video-player-error">
                     <p>⚠️ {error}</p>
                     <div className="video-player-error-actions">
-                        <button className={playerFocus === 'menu' || playerFocus === 'zap-list' ? undefined : 'tv-focused'} onClick={tentarDeNovo}>Tentar de novo (OK)</button>
-                        {onClose && <button onClick={handleClose}>Fechar (Voltar)</button>}
+                        <button className={playerFocus === 'menu' || playerFocus === 'zap-list' ? undefined : 'tv-focused'} onClick={tentarDeNovo}>{t('vp_retry')}</button>
+                        {onClose && <button onClick={handleClose}>{t('vp_close')}</button>}
                     </div>
                 </div>
             )}
@@ -2055,7 +2072,7 @@ export function VideoPlayer({
                             </div>
                         ))}
                     </div>
-                    <div className="quality-menu-hint">OK escolhe · ← Voltar</div>
+                    <div className="quality-menu-hint">{t('vp_menu_hint')}</div>
                 </div>
             )}
 
@@ -2081,7 +2098,7 @@ export function VideoPlayer({
                             />
                         </div>
                         {liveEpg.next && (
-                            <div className="mini-epg-next">A seguir: {liveEpg.next.title}</div>
+                            <div className="mini-epg-next">{t('vp_next', { title: liveEpg.next.title })}</div>
                         )}
                     </div>
                 )}
@@ -2096,7 +2113,7 @@ export function VideoPlayer({
                         onMouseLeave={() => setHoverTime(null)}
                     >
                         {playerFocus === 'seekbar' && !error && (
-                            <div className="seek-hint">← → pulam · OK confirma · ↓ volta</div>
+                            <div className="seek-hint">{t('vp_seek_hint')}</div>
                         )}
                         {hoverTime !== null && (
                             <div
@@ -2141,7 +2158,7 @@ export function VideoPlayer({
                         <button
                             className={`control-btn ${botaoFocado('play') ? 'focused' : ''}`}
                             onClick={togglePlay}
-                            aria-label={mostraPausa ? 'Pausar' : 'Reproduzir'}
+                            aria-label={etiquetaDoBotao('play')}
                         >
                             {mostraPausa ? <FaPause /> : <FaPlay />}
                         </button>
@@ -2167,12 +2184,12 @@ export function VideoPlayer({
                                     <span className="live-dot" />
                                     {/* Texto solto vira item flex anônimo e o
                                         fallback de gap não o alcança */}
-                                    <span>VOLTAR AO VIVO</span>
+                                    <span>{t('vp_golive')}</span>
                                 </button>
                             ) : (
                                 <span className="live-badge">
                                     <span className="live-dot" />
-                                    <span>AO VIVO</span>
+                                    <span>{t('vp_live')}</span>
                                 </span>
                             )
                         ) : (
@@ -2187,8 +2204,8 @@ export function VideoPlayer({
                         <button
                             className={`control-btn quality-btn ${botaoFocado('options') ? 'focused' : ''}`}
                             onClick={() => openMenu('root')}
-                            title="Opções"
-                            aria-label="Opções"
+                            title={t('vp_tip_options')}
+                            aria-label={t('vp_tip_options')}
                         >
                             <FaCog />
                             {qualityLevels.length > 0 && (
@@ -2201,8 +2218,8 @@ export function VideoPlayer({
                             <button
                                 className={`control-btn ${botaoFocado('channels') ? 'focused' : ''}`}
                                 onClick={openZapList}
-                                title="Lista de canais"
-                                aria-label="Lista de canais"
+                                title={t('vp_tip_channels')}
+                                aria-label={t('vp_tip_channels')}
                             >
                                 <FaListUl />
                             </button>
@@ -2212,7 +2229,7 @@ export function VideoPlayer({
                         <button
                             className={`control-btn ${sleepUntil ? 'active' : ''} ${botaoFocado('sleep') ? 'focused' : ''}`}
                             onClick={cycleSleep}
-                            title="Timer de desligamento"
+                            title={t('vp_tip_sleep')}
                             aria-label={etiquetaDoBotao('sleep')}
                         >
                             <FaMoon />
@@ -2225,12 +2242,12 @@ export function VideoPlayer({
                         <button
                             className={`control-btn ${botaoFocado('aspect') ? 'focused' : ''}`}
                             onClick={cycleAspect}
-                            title="Proporção"
+                            title={t('vp_tip_aspect')}
                             aria-label={etiquetaDoBotao('aspect')}
                         >
                             <FaExpand />
                             {aspectMode !== 'original' && (
-                                <span className="quality-label">{ASPECT_LABELS[aspectMode]}</span>
+                                <span className="quality-label">{t(ASPECT_KEYS[aspectMode])}</span>
                             )}
                         </button>
                     </div>

@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { installFakeStorage, setPerfilAtivo } from '../testing/fakeStorage';
 import {
-    listsService, nomeDisponivel, NOMES_SUGERIDOS, MAX_LISTAS, MAX_ITENS_POR_LISTA,
+    listsService, nomeDisponivel, nomesSugeridos, MAX_LISTAS, MAX_ITENS_POR_LISTA,
 } from './listsService';
 import { storage } from './storage';
 
@@ -68,8 +68,8 @@ describe('nomeDisponivel', () => {
 
 describe('CRUD', () => {
     it('cria com nome sugerido e nasce vazia', () => {
-        const lista = listsService.create(NOMES_SUGERIDOS[0]);
-        expect(lista?.nome).toBe(NOMES_SUGERIDOS[0]);
+        const lista = listsService.create(nomesSugeridos()[0]);
+        expect(lista?.nome).toBe('Maratona de sexta');
         expect(lista?.itens).toEqual([]);
         expect(listsService.list()).toHaveLength(1);
     });

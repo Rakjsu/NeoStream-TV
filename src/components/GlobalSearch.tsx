@@ -5,12 +5,14 @@
 import { useState, useEffect, useRef, useMemo, Fragment } from 'react';
 import { loadSearchCatalog, searchGroup, searchMovies, searchTypo, type SearchCatalogData } from '../services/searchCatalog';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTranslation } from '../hooks/useTranslation';
 import { useWatchSession } from '../hooks/useWatchSession';
 import { api } from '../services/api';
 import { zapHistory } from '../services/liveExtras';
 import { storage } from '../services/storage';
 import { progressService } from '../services/progressService';
 import type { LiveStream, VODStream, Series } from '../types';
+import type { TranslationKey } from '../i18n';
 import { VideoPlayer } from './VideoPlayer';
 import { MoviePlayer } from './MoviePlayer';
 import { SeriesQueuePlayer } from './SeriesQueuePlayer';
@@ -31,7 +33,15 @@ type ResultItem =
 
 const GROUP_LIMIT = 8;
 
+/** "+ N resultados em …": uma frase inteira por grupo e número, porque a ordem das palavras muda de idioma. */
+const MAIS_DO_GRUPO: Record<ResultItem['kind'], Record<'one' | 'other', TranslationKey>> = {
+    channel: { one: 'gs_more_channels_one', other: 'gs_more_channels_other' },
+    movie: { one: 'gs_more_movies_one', other: 'gs_more_movies_other' },
+    series: { one: 'gs_more_series_one', other: 'gs_more_series_other' },
+};
+
 export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
+    const { t } = useTranslation();
     const [query, setQuery] = useState('');
     const [catalog, setCatalog] = useState<SearchCatalogData | null>(null);
     const [loadError, setLoadError] = useState(false);
@@ -206,9 +216,9 @@ export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
     });
 
     const resultLabel = (item: ResultItem): { icon: string; name: string; type: string } => {
-        if (item.kind === 'channel') return { icon: '📺', name: item.channel.name, type: 'Canal' };
-        if (item.kind === 'movie') return { icon: '🎬', name: item.movie.name, type: 'Filme' };
-        return { icon: '🍿', name: item.series.name, type: 'Série' };
+        if (item.kind === 'channel') return { icon: '📺', name: item.channel.name, type: t('type_channel') };
+        if (item.kind === 'movie') return { icon: '🎬', name: item.movie.name, type: t('type_movie') };
+        return { icon: '🍿', name: item.series.name, type: t('type_series') };
     };
 
     return (
@@ -224,26 +234,26 @@ export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
                             setQuery(e.target.value);
                             setFocusedIndex(-1);
                         }}
-                        placeholder="Buscar canais, filmes e séries..."
+                        placeholder={t('gs_placeholder')}
                         autoComplete="off"
                         spellCheck={false}
                         onBlur={() => { lastInputBlurAtRef.current = Date.now(); }}
                     />
-                    <button className="gs-close" onClick={onClose} aria-label="Fechar a busca">✕</button>
+                    <button className="gs-close" onClick={onClose} aria-label={t('gs_close')}>✕</button>
                 </div>
 
                 <div ref={listRef} className="gs-results">
                     {loadError && (
-                        <div className="gs-empty">Erro ao carregar o catálogo. Volte e tente de novo.</div>
+                        <div className="gs-empty">{t('gs_error')}</div>
                     )}
                     {!loadError && !catalog && (
-                        <div className="gs-empty">Carregando catálogo...</div>
+                        <div className="gs-empty">{t('gs_loading')}</div>
                     )}
                     {catalog && query.trim().length < 2 && (
-                        <div className="gs-empty">Digite pelo menos 2 letras.</div>
+                        <div className="gs-empty">{t('gs_min_chars')}</div>
                     )}
                     {catalog && query.trim().length >= 2 && results.length === 0 && (
-                        <div className="gs-empty">Nada encontrado para "{query}".</div>
+                        <div className="gs-empty">{t('gs_none', { q: query })}</div>
                     )}
                     {results.map((item, index) => {
                         const label = resultLabel(item);
@@ -260,7 +270,7 @@ export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
                                 </div>
                                 {ultimoDoGrupo && mais[item.kind] > 0 && (
                                     <div className="gs-more">
-                                        + {mais[item.kind]} {mais[item.kind] === 1 ? 'resultado' : 'resultados'} em {label.type === 'Canal' ? 'canais' : label.type === 'Filme' ? 'filmes' : 'séries'} · escreva mais do nome
+                                        {t(MAIS_DO_GRUPO[item.kind][mais[item.kind] === 1 ? 'one' : 'other'], { n: mais[item.kind] })}
                                     </div>
                                 )}
                             </Fragment>
@@ -269,9 +279,9 @@ export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
                 </div>
 
                 <div className="gs-hints">
-                    <span>↑↓ Navegar</span>
-                    <span>OK Abrir</span>
-                    <span>← Fechar</span>
+                    <span>{t('hint_nav2')}</span>
+                    <span>{t('hint_ok_open')}</span>
+                    <span>{t('hint_close')}</span>
                 </div>
             </div>
 

@@ -9,6 +9,7 @@
 import { memo, useMemo, type RefObject } from 'react';
 import { PosterPreguicoso } from '../PosterPreguicoso';
 import { tagsOf } from '../../services/vodVariants';
+import { useTranslation } from '../../hooks/useTranslation';
 
 // Nomes por extenso (e não `${tipo}-card`): o guarda de classe órfã só enxerga texto literal
 const CLASSES = {
@@ -42,9 +43,11 @@ interface Props<T> {
 function CardDePosterBase<T>({
     tipo, item, id, indice, nome, capa, capaQuebrada, nota, novo, versoes, focado, selecionado, raiz, onAbrir, onErroCapa,
 }: Props<T>) {
+    // Dentro do card: com React.memo a troca de idioma só chega por aqui
+    const { t } = useTranslation();
     // Uma vez por card (e não por seta): são as regex que o D-pad refazia
     const tags = useMemo(
-        () => (tipo === 'movie' ? tagsOf(nome).filter(t => t !== 'H265').slice(0, 2).join(' ') : ''),
+        () => (tipo === 'movie' ? tagsOf(nome).filter(tag => tag !== 'H265').slice(0, 2).join(' ') : ''),
         [tipo, nome],
     );
     const c = CLASSES[tipo];
@@ -66,13 +69,13 @@ function CardDePosterBase<T>({
                 {capaQuebrada && (
                     <div className="poster-placeholder">{tipo === 'movie' ? '🎬' : '🍿'}</div>
                 )}
-                {novo === 'eps' && <div className="new-badge new-badge-episodes">NOVOS EPS</div>}
-                {novo === 'novo' && <div className="new-badge">NOVO</div>}
-                {versoes > 1 && <div className="version-badge">{versoes} versões</div>}
+                {novo === 'eps' && <div className="new-badge new-badge-episodes">{t('home_new_eps_badge')}</div>}
+                {novo === 'novo' && <div className="new-badge">{t('common_new')}</div>}
+                {versoes > 1 && <div className="version-badge">{t('movies_versions', { n: versoes })}</div>}
                 {tags && <div className="tag-badge">{tags}</div>}
                 {nota && parseFloat(nota) > 0 && <div className={c.rating}>⭐ {nota}</div>}
             </PosterPreguicoso>
-            <div className={c.title}>{nome || (tipo === 'movie' ? 'Filme Sem Nome' : 'Série Sem Nome')}</div>
+            <div className={c.title}>{nome || (tipo === 'movie' ? t('common_unnamed_movie') : t('common_unnamed_series'))}</div>
         </div>
     );
 }

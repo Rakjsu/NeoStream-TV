@@ -3,6 +3,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { profileService, MAX_PROFILES } from '../../services/profileService';
 import type { Profile } from '../../types/profile';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
+import { useTranslation } from '../../hooks/useTranslation';
+import type { TranslationKey } from '../../i18n';
 import './ProfileManager.css';
 import { parentalService } from '../../services/parentalService';
 import { PinPrompt, PinRecovery } from '../PinPrompt';
@@ -28,13 +30,14 @@ interface ProfileManagerProps {
 const DEFAULT_AVATAR = '👤';
 // Gravação que não coube nem depois de podar os caches (T107): sem isto a
 // tela voltava pra lista como se o perfil existisse, e ele sumia no boot.
-const SEM_ESPACO = 'Não foi possível salvar: a memória da TV está cheia. Libere espaço em Configurações → Sistema → Apagar dados e tente de novo.';
+// Os avisos guardam a CHAVE (não a frase): trocar o idioma com o aviso na tela traduz o aviso.
+const SEM_ESPACO: TranslationKey = 'pm_err_space';
 // O Salvar sempre responde (T047): antes, nome vazio e PIN incompleto davam
 // um `return` mudo, e o limite de perfis caía no aviso de memória cheia.
-const SEM_NOME = 'Dê um nome ao perfil.';
-const PIN_INCOMPLETO = 'O PIN precisa ter 4 dígitos.';
-const PIN_DIFERENTE = 'Os dois PINs precisam ser iguais.';
-const LIMITE_PERFIS = `Limite de ${MAX_PROFILES} perfis atingido. Exclua um perfil para criar outro.`;
+const SEM_NOME: TranslationKey = 'pm_err_name';
+const PIN_INCOMPLETO: TranslationKey = 'pm_err_pin';
+const PIN_DIFERENTE: TranslationKey = 'pm_err_pin_diff';
+const LIMITE_PERFIS: TranslationKey = 'pm_err_limit';
 const AVATARES = [DEFAULT_AVATAR, '😀', '😎', '🐱', '🐶', '🦊', '🚀', '🎮'];
 
 /**
@@ -56,13 +59,14 @@ type ModalMode = 'list' | 'create' | 'edit' | 'pin-verify' | 'delete-confirm';
  * dava pra tirar o PIN do adulto ou apagar o perfil dele sem provar nada.
  */
 type AcaoPerfil = 'switch' | 'edit' | 'delete';
-const ROTULO_ACAO: Record<AcaoPerfil, string> = {
-    switch: 'Entrar',
-    edit: 'Editar perfil',
-    delete: 'Excluir perfil',
+const ROTULO_ACAO: Record<AcaoPerfil, TranslationKey> = {
+    switch: 'pm_action_switch',
+    edit: 'pm_action_edit',
+    delete: 'pm_action_delete',
 };
 
 export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled = true }: ProfileManagerProps) {
+    const { t } = useTranslation();
     const escolhendo = !!escolher;
     const aoMexer = escolher?.onMexer;
     const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -76,7 +80,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
     const [formAvatar, setFormAvatar] = useState(DEFAULT_AVATAR);
     const [formPin, setFormPin] = useState(''); // vazio = manter/sem PIN
     const [removePin, setRemovePin] = useState(false);
-    const [saveError, setSaveError] = useState('');
+    const [saveError, setSaveError] = useState<TranslationKey | ''>('');
     const [avatarFocusIndex, setAvatarFocusIndex] = useState(0);
     // Zonas do formulário: nome → PIN → avatares → botões (tudo por D-pad)
     const [editFocusZone, setEditFocusZone] = useState<ZonaForm>('name');
@@ -573,12 +577,12 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
         <div className="pm-overlay ns-surface">
             {/* Header */}
             <div className="pm-header">
-                <h1 className="pm-title">{escolher ? 'Quem está assistindo?' : 'Gerenciar Perfis'}</h1>
+                <h1 className="pm-title">{escolher ? t('pm_who') : t('pm_title')}</h1>
                 {!escolhendo && (
                     <button
                         className={`pm-close-btn ${closeButtonFocused ? 'focused' : ''}`}
                         onClick={onClose}
-                        aria-label="Fechar"
+                        aria-label={t('pm_close')}
                     >
                         X
                     </button>
@@ -612,7 +616,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                             >
                                 {isActive && (
                                     <div className="pm-active-badge">
-                                        <span>✓</span> <span>Ativo</span>
+                                        <span>✓</span> <span>{t('pm_active')}</span>
                                     </div>
                                 )}
 
@@ -622,12 +626,12 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
 
                                 <h3 className="pm-profile-name">
                                     {profile.name}
-                                    {profile.isKids && <span className="pm-kids-badge">Kids</span>}
+                                    {profile.isKids && <span className="pm-kids-badge">{t('pm_kids_badge')}</span>}
                                 </h3>
 
                                 {profile.pin && (
                                     <div className="pm-pin-indicator">
-                                        PIN ativo
+                                        {t('pm_pin_active')}
                                     </div>
                                 )}
 
@@ -639,7 +643,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                                                 className={`pm-btn pm-btn-edit ${isFocused && cardZone === 'edit' ? 'tv-focused' : ''}`}
                                                 onClick={(e) => { e.stopPropagation(); startEdit(profile); }}
                                             >
-                                                Editar
+                                                {t('pm_edit_btn')}
                                             </button>
                                         )}
                                         <button
@@ -647,7 +651,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                                             onClick={(e) => { e.stopPropagation(); startDelete(profile); }}
                                             disabled={isActive || profiles.length <= 1}
                                         >
-                                            Excluir
+                                            {t('pm_delete_btn')}
                                         </button>
                                     </div>
                                 )}
@@ -675,7 +679,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                             }}
                         >
                             <div className="pm-add-icon">+</div>
-                            <span className="pm-add-label">Adicionar Perfil</span>
+                            <span className="pm-add-label">{t('pm_add')}</span>
                         </button>
                     )}
                 </div>
@@ -685,11 +689,11 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
             {(mode === 'create' || mode === 'edit') && (
                 <div className="pm-modal">
                     <div className="pm-modal-header">
-                        <h2>{mode === 'create' ? 'Novo Perfil' : 'Editar Perfil'}</h2>
+                        <h2>{mode === 'create' ? t('pm_new') : t('pm_edit_title')}</h2>
                     </div>
 
                     <div className="pm-form">
-                        <label className="pm-label">Nome do Perfil</label>
+                        <label className="pm-label">{t('pm_name_label')}</label>
                         <input
                             ref={nameInputRef}
                             type="text"
@@ -700,13 +704,13 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                                 // O aviso era sobre o que estava aqui antes
                                 setSaveError('');
                             }}
-                            placeholder="Digite o nome..."
+                            placeholder={t('pm_name_ph')}
                             maxLength={20}
                             autoFocus
                         />
 
                         <label className="pm-label">
-                            PIN (4 dígitos){mode === 'edit' && editingProfile?.pin ? ' — vazio mantém o atual' : ' — opcional'}
+                            {t('pm_pin_label')}{mode === 'edit' && editingProfile?.pin ? t('pm_pin_keep') : t('pm_pin_optional')}
                         </label>
                         <input
                             ref={pinInputRef}
@@ -720,13 +724,13 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                                 setRemovePin(false);
                                 setSaveError('');
                             }}
-                            placeholder={mode === 'edit' && editingProfile?.pin ? '••••' : 'Sem PIN'}
+                            placeholder={mode === 'edit' && editingProfile?.pin ? '••••' : t('pm_pin_none')}
                             maxLength={4}
                             inputMode="numeric"
                         />
                         {formPin && (
                             <>
-                                <label className="pm-label">Repita o PIN</label>
+                                <label className="pm-label">{t('pm_pin2_label')}</label>
                                 <input
                                     ref={pin2InputRef}
                                     type="text"
@@ -742,24 +746,24 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                             </>
                         )}
                         {removePin && (
-                            <p className="pm-pin-remove-note">O PIN será removido ao salvar.</p>
+                            <p className="pm-pin-remove-note">{t('pm_pin_will_remove')}</p>
                         )}
-                        {saveError && <p className="pm-pin-remove-note" role="alert">{saveError}</p>}
+                        {saveError && <p className="pm-pin-remove-note" role="alert">{t(saveError, { n: MAX_PROFILES })}</p>}
 
                         {mode === 'create' && (
                             <>
-                                <label className="pm-label">Perfil infantil</label>
+                                <label className="pm-label">{t('pm_kids_label')}</label>
                                 <button
                                     type="button"
                                     className={`pm-kids-toggle ${formKids ? 'on' : ''} ${editFocusZone === 'kids' ? 'tv-focused' : ''}`}
                                     onClick={() => setFormKids(prev => !prev)}
                                 >
-                                    {formKids ? 'Sim: só conteúdo infantil' : 'Não'}
+                                    {formKids ? t('pm_kids_yes') : t('pm_kids_no')}
                                 </button>
                             </>
                         )}
 
-                        <label className="pm-label">Avatar</label>
+                        <label className="pm-label">{t('pm_avatar')}</label>
                         <div className="pm-avatar-grid">
                             {opcoesAvatar.map((avatar, index) => (
                                 <button
@@ -778,13 +782,13 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                             className={`pm-btn pm-btn-cancel ${editFocusZone === 'buttons' && buttonFocusIndex === 0 ? 'focused' : ''}`}
                             onClick={() => { setMode('list'); setEditFocusZone('name'); }}
                         >
-                            Cancelar
+                            {t('common_cancel')}
                         </button>
                         <button
                             className={`pm-btn pm-btn-save ${editFocusZone === 'buttons' && buttonFocusIndex === 1 ? 'focused' : ''}`}
                             onClick={mode === 'create' ? handleCreateProfile : handleEditProfile}
                         >
-                            ✓ Salvar
+                            {t('pm_save')}
                         </button>
                         {mode === 'edit' && editingProfile?.pin && (
                             <button
@@ -796,7 +800,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                                     setSaveError('');
                                 }}
                             >
-                                {removePin ? '↩ Manter PIN' : '🗑 Remover PIN'}
+                                {removePin ? t('pm_pin_keep_btn') : t('pm_pin_remove_btn')}
                             </button>
                         )}
                     </div>
@@ -811,9 +815,9 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
             {mode === 'pin-verify' && pendingProfile && !recuperando && (
                 <PinPrompt
                     enabled={enabled}
-                    title="Digite o PIN"
-                    hint={`Perfil: ${pendingProfile.name}`}
-                    confirmLabel={ROTULO_ACAO[pendingAction]}
+                    title={t('pin_enter')}
+                    hint={t('pm_pin_hint', { name: pendingProfile.name })}
+                    confirmLabel={t(ROTULO_ACAO[pendingAction])}
                     trava={profileService.travaDoPin(pendingProfile.id)}
                     onSubmit={handlePinSubmit}
                     onForgot={profileService.podeResgatarPin(pendingProfile.id) || parentalService.isSet()
@@ -829,7 +833,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                 <PinRecovery
                     enabled={enabled}
                     trava={profileService.travaDoPin(pendingProfile.id)}
-                    descricao={`Digite a senha da sua conta IPTV (a mesma do login)${parentalService.isSet() ? ' ou o PIN parental' : ''}. Se conferir, o PIN de "${pendingProfile.name}" é removido; favoritos e progresso ficam.`}
+                    descricao={t(parentalService.isSet() ? 'pm_recover_desc_parental' : 'pm_recover_desc', { name: pendingProfile.name })}
                     conferirSenha={resgatarPin}
                     onRecovered={() => {
                         const alvo = pendingProfile;
@@ -848,29 +852,29 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
             {mode === 'delete-confirm' && deleteTarget && (
                 <div className="pm-modal pm-modal-delete">
                     <div className="pm-modal-header">
-                        <h2>Excluir Perfil?</h2>
+                        <h2>{t('pm_delete_title')}</h2>
                     </div>
 
                     <p className="pm-delete-msg">
-                        Deseja excluir o perfil <strong>{deleteTarget.name}</strong>?
+                        {t('pm_delete_msg_a')}<strong>{deleteTarget.name}</strong>{t('pm_delete_msg_b')}
                         <br />
-                        <span className="pm-delete-warning">Esta ação não pode ser desfeita.</span>
+                        <span className="pm-delete-warning">{t('pm_delete_warn')}</span>
                     </p>
-                    {saveError && <p className="pm-pin-remove-note" role="alert">{saveError}</p>}
-                    <p className="pm-hint">◀ ▶ escolhe · OK confirma · Voltar cancela</p>
+                    {saveError && <p className="pm-pin-remove-note" role="alert">{t(saveError, { n: MAX_PROFILES })}</p>}
+                    <p className="pm-hint">{t('pm_delete_hint')}</p>
 
                     <div className="pm-modal-buttons">
                         <button
                             className={`pm-btn pm-btn-cancel ${deleteFocusIndex === 0 ? 'tv-focused' : ''}`}
                             onClick={() => { setMode('list'); setDeleteTarget(null); }}
                         >
-                            Cancelar
+                            {t('common_cancel')}
                         </button>
                         <button
                             className={`pm-btn pm-btn-danger ${deleteFocusIndex === 1 ? 'tv-focused' : ''}`}
                             onClick={handleDeleteProfile}
                         >
-                            Excluir
+                            {t('pm_delete_btn')}
                         </button>
                     </div>
                 </div>
@@ -880,12 +884,10 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
             {parentalTarget && (
                 <PinPrompt
                     enabled={enabled}
-                    title={pendingAction === 'switch' ? 'Sair do modo Kids' : 'Controle parental'}
+                    title={pendingAction === 'switch' ? t('pm_leave_kids') : t('pm_parental_title')}
                     parental
-                    confirmLabel={pendingAction === 'switch' ? undefined : ROTULO_ACAO[pendingAction]}
-                    hint={pendingAction === 'switch'
-                        ? `Digite o PIN parental para entrar em "${parentalTarget.name}".`
-                        : `Digite o PIN parental para ${pendingAction === 'edit' ? 'editar' : 'excluir'} "${parentalTarget.name}".`}
+                    confirmLabel={pendingAction === 'switch' ? undefined : t(ROTULO_ACAO[pendingAction])}
+                    hint={t(pendingAction === 'switch' ? 'pm_hint_enter' : pendingAction === 'edit' ? 'pm_hint_edit' : 'pm_hint_delete', { name: parentalTarget.name })}
                     onSubmit={async (pin) => {
                         const ok = await parentalService.verify(pin);
                         if (!ok) return false;

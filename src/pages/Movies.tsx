@@ -5,6 +5,8 @@ import { api } from '../services/api';
 import type { VODStream, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useJanelaDaGrade } from '../hooks/useJanelaDaGrade';
+import { useTranslation } from '../hooks/useTranslation';
+import { tt } from '../i18n';
 import { useFocusZone } from '../contexts/FocusContext';
 import { mapaDeGeneros, generosDisponiveis, rotuloDoGenero } from '../services/catalogGenres';
 import { CategoryMenu, type CategoryMenuHandle } from '../components/CategoryMenu';
@@ -32,6 +34,7 @@ import { COLUNAS_DOS_POSTERES, setaNaGrade, paginaDaGrade, useRolarAoFoco } from
 import { MenuDeContexto } from '../components/catalogo/MenuDeContexto';
 
 export function Movies() {
+    const { t } = useTranslation();
     const { focusZone, setFocusZone } = useFocusZone();
     // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
     const noConteudo = focusZone === 'content';
@@ -151,7 +154,7 @@ export function Movies() {
                 // Com o cache na tela, cair a rede não apaga o que o usuário já
                 // está navegando
                 if (!servedFromCache) {
-                    setError(err instanceof Error ? err.message : 'Erro ao carregar filmes');
+                    setError(err instanceof Error ? err.message : tt('movies_error_load'));
                 }
             } finally {
                 setLoading(false);
@@ -257,14 +260,14 @@ export function Movies() {
     // estao ligados e o que fecha a duvida — o caso classico e genero e
     // categoria se contradizendo ("Comedia" com a categoria "Terror" aberta).
     const filtrosLigados = [
-        searchQuery ? `busca "${searchQuery}"` : '',
-        selectedCategory !== 'all' ? 'categoria' : '',
-        genero ? `genero ${rotuloDoGenero(genero)}` : '',
-        letterFilter ? `letra ${letterFilter}` : '',
+        searchQuery ? t('filter_search', { q: searchQuery }) : '',
+        selectedCategory !== 'all' ? t('filter_category') : '',
+        genero ? t('filter_genre', { g: rotuloDoGenero(genero) }) : '',
+        letterFilter ? t('filter_letter', { l: letterFilter }) : '',
         activeTags.length > 0 ? activeTags.join('+') : '',
         filters.decade > 0 ? `${filters.decade}s` : '',
-        filters.minRating > 0 ? `nota ${filters.minRating}+` : '',
-        hideWatchedOn ? 'esconder assistidos' : '',
+        filters.minRating > 0 ? t('filter_rating', { n: filters.minRating }) : '',
+        hideWatchedOn ? t('filter_hidewatched') : '',
     ].filter(Boolean);
 
     // Barra A-Z (item 23): navegável por D-pad (→ da última coluna entra)
@@ -505,7 +508,7 @@ export function Movies() {
 
     const contextActions = contextItem ? [
         {
-            label: storage.isFavorite(String(contextItem.stream_id), 'movie') ? '💔 Remover dos favoritos' : '❤️ Favoritar',
+            label: storage.isFavorite(String(contextItem.stream_id), 'movie') ? t('ctx_unfav') : t('ctx_fav'),
             run: () => {
                 const added = storage.toggleFavorite({
                     id: String(contextItem.stream_id),
@@ -515,11 +518,11 @@ export function Movies() {
                     rating: contextItem.rating,
                     container: contextItem.container_extension,
                 });
-                setToast(added ? '❤️ Adicionado aos favoritos' : '💔 Removido dos favoritos');
+                setToast(added ? t('ctx_fav_added') : t('ctx_fav_removed'));
             },
         },
         {
-            label: storage.isInWatchLater(String(contextItem.stream_id), 'movie') ? '➖ Tirar da Minha Lista' : '➕ Minha Lista',
+            label: storage.isInWatchLater(String(contextItem.stream_id), 'movie') ? t('ctx_unlist') : t('ctx_list'),
             run: () => {
                 const added = storage.toggleWatchLater({
                     id: String(contextItem.stream_id),
@@ -529,11 +532,11 @@ export function Movies() {
                     rating: contextItem.rating,
                     container: contextItem.container_extension,
                 });
-                setToast(added ? '➕ Salvo na Minha Lista' : '➖ Removido da Minha Lista');
+                setToast(added ? t('ctx_list_added') : t('ctx_list_removed'));
             },
         },
         {
-            label: '▶ Assistir agora',
+            label: t('ctx_watch_now'),
             run: () => {
                 setPlayingMovie(contextItem);
                 setShowPlayer(true);
@@ -652,7 +655,7 @@ export function Movies() {
                 <div className="movies-loading">
                     {/* Esqueleto mudo numa TV não se distingue de tela quebrada */}
                     <div className="catalog-loading-text" role="status">
-                        <span>Carregando filmes</span>
+                        <span>{t('catalogo_filmes_carregando')}</span>
                         <div className="loading-dots">
                             {[0, 1, 2].map(i => (
                                 <span key={i} className="loading-dot" style={{ animationDelay: `${i * 0.2}s` }} />
@@ -677,7 +680,7 @@ export function Movies() {
         return (
             <ErrorScreen
                 icon="🎬"
-                title="Erro ao carregar filmes"
+                title={t('movies_error_load')}
                 message={error}
                 className="movies-error-container"
             />
@@ -700,7 +703,7 @@ export function Movies() {
                 ref={searchRef}
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder="Buscar filmes..."
+                placeholder={t('movies_search')}
                 tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 0}
             />
 
@@ -715,20 +718,20 @@ export function Movies() {
                 onOpenChange={setCategoryMenuOpen}
             />
 
-            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular="filme" plural="filmes" />
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular={t('catalogo_unid_filme')} plural={t('catalogo_unid_filmes')} />
 
             {/* Toolbar: ordenar + esconder assistidos + filtros */}
             <BarraDoCatalogo
                 focadoId={noConteudo && focusArea === 'categories' ? toolbarItems[focusedCategoryIndex - HEADER_BASE] ?? null : null}
                 botoes={[
-                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: 'Ordenar', aoEscolher: cycleSort },
-                    { id: 'hidewatched', texto: `🙈 Vistos${hideWatchedOn ? ': ocultos' : ''}`, ativo: hideWatchedOn, titulo: 'Esconder assistidos', aoEscolher: toggleHideWatched },
-                    { id: 'tags', texto: activeTags.length > 0 ? activeTags.join('+') : '🏷 Tags', ativo: activeTags.length > 0, titulo: 'Filtrar por Dublado/Legendado/qualidade', aoEscolher: cycleTagFilter },
-                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : '📅 Década', ativo: filters.decade > 0, titulo: 'Filtrar por década', aoEscolher: cycleFilters },
+                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: t('movies_tip_sort'), aoEscolher: cycleSort },
+                    { id: 'hidewatched', texto: hideWatchedOn ? t('catalogo_vistos_ocultos') : t('catalogo_vistos'), ativo: hideWatchedOn, titulo: t('movies_tip_hidewatched'), aoEscolher: toggleHideWatched },
+                    { id: 'tags', texto: activeTags.length > 0 ? activeTags.join('+') : t('movies_tags_btn'), ativo: activeTags.length > 0, titulo: t('movies_tip_tags'), aoEscolher: cycleTagFilter },
+                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : t('movies_decade_btn'), ativo: filters.decade > 0, titulo: t('movies_tip_decade'), aoEscolher: cycleFilters },
                     ...(generosDoCatalogo.length > 0 ? [
-                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : '🎭 Gênero', ativo: !!genero, titulo: 'Filtrar por gênero', aoEscolher: cycleGenero },
+                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : t('movies_genre_btn'), ativo: !!genero, titulo: t('movies_tip_genre'), aoEscolher: cycleGenero },
                     ] : []),
-                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : '⭐ Nota', ativo: filters.minRating > 0, titulo: 'Nota mínima', aoEscolher: cycleNota },
+                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : t('movies_rating_btn'), ativo: filters.minRating > 0, titulo: t('movies_tip_rating'), aoEscolher: cycleNota },
                 ]}
             />
 
@@ -819,11 +822,11 @@ export function Movies() {
                     <div className="no-results">
                         <div className="no-results-icon">🎬</div>
                         <KidsSemCategoriaAviso tipo="vod">
-                            <p>Nenhum filme encontrado</p>
+                            <p>{t('movies_none')}</p>
                             <span>
                                 {filtrosLigados.length > 0
-                                    ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
-                                    : 'Tente buscar por outro termo'}
+                                    ? t('movies_filters_on', { list: filtrosLigados.join(' · ') })
+                                    : t('common_try_search')}
                             </span>
                         </KidsSemCategoriaAviso>
                     </div>
@@ -881,12 +884,12 @@ export function Movies() {
 
             {/* Footer Hints */}
             <div className="movies-hints">
-                <span>↑↓←→ Navegar</span>
-                <span>OK Selecionar</span>
-                <span>← Voltar</span>
-                <span>🟡 Ações</span>
-                {searchQuery && <span>🔵 Limpar busca</span>}
-                <span>CH± Página</span>
+                <span>{t('hint_nav4')}</span>
+                <span>{t('hint_ok_select')}</span>
+                <span>{t('hint_back')}</span>
+                <span>{t('movies_hint_yellow')}</span>
+                {searchQuery && <span>{t('catalogo_hint_limpar_busca')}</span>}
+                <span>{t('hint_ch_page')}</span>
             </div>
         </div>
     );

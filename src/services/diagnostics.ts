@@ -4,6 +4,7 @@
 
 import { api } from './api';
 import { storage } from './storage';
+import { tt } from '../i18n';
 
 const MAX_ERRORS = 20;
 
@@ -28,7 +29,7 @@ export function installErrorCapture(): void {
 
     window.addEventListener('error', (event) => {
         const filename = event.filename ? `${event.filename}:${event.lineno}` : undefined;
-        push(event.message || 'Erro desconhecido', filename);
+        push(event.message || tt('diag_unknown_error'), filename);
     });
 
     window.addEventListener('unhandledrejection', (event) => {
@@ -127,7 +128,7 @@ export interface LatencyResult {
 /** Ida e volta até o painel do provedor (não até o CDN de vídeo). */
 export async function measureProviderLatency(): Promise<LatencyResult> {
     const credentials = storage.getCredentials();
-    if (!credentials) return { ms: null, error: 'Sem credenciais salvas.' };
+    if (!credentials) return { ms: null, error: tt('diag_no_credentials') };
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     const started = Date.now();
@@ -139,14 +140,14 @@ export async function measureProviderLatency(): Promise<LatencyResult> {
         // Um 502 do painel responde rapidíssimo: sem checar o status, o
         // diagnóstico mostrava "23 ms" para um provedor fora do ar
         if (!response.ok) {
-            return { ms: null, error: `Provedor respondeu ${response.status}.` };
+            return { ms: null, error: tt('st_provider_status', { status: response.status }) };
         }
         // Corpo não lido segura a conexão até o GC; drenar é barato aqui
         await response.text().catch(() => '');
         return { ms };
     } catch (error) {
-        const message = error instanceof Error ? error.message : 'Falhou';
-        return { ms: null, error: message === 'The user aborted a request.' ? 'Tempo esgotado (10s).' : message };
+        const message = error instanceof Error ? error.message : tt('diag_failed_cap');
+        return { ms: null, error: message === 'The user aborted a request.' ? tt('diag_timeout_10s') : message };
     } finally {
         clearTimeout(timeout);
     }

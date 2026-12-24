@@ -16,6 +16,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTranslation } from '../hooks/useTranslation';
 import {
     themeService,
     ACCENTS,
@@ -31,11 +32,7 @@ import './SetupWizard.css';
 
 type StepId = 'fundo' | 'cor' | 'tamanho';
 
-const STEPS: Array<{ id: StepId; title: string; help: string }> = [
-    { id: 'fundo', title: 'Fundo da tela', help: 'AMOLED deixa o preto realmente preto e economiza energia em telas OLED.' },
-    { id: 'cor', title: 'Cor de destaque', help: 'É a cor do foco: o que mostra onde você está na tela.' },
-    { id: 'tamanho', title: 'Tamanho da interface', help: 'Se você assiste de longe ou enxerga pouco, aumente aqui.' },
-];
+const STEP_IDS: StepId[] = ['fundo', 'cor', 'tamanho'];
 
 interface SetupWizardProps {
     onFinish: () => void;
@@ -44,6 +41,12 @@ interface SetupWizardProps {
 }
 
 export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
+    const { t } = useTranslation();
+    const STEPS = useMemo<Array<{ id: StepId; title: string; help: string }>>(() => [
+        { id: 'fundo', title: t('wiz_step_bg'), help: t('wiz_step_bg_help') },
+        { id: 'cor', title: t('wiz_step_accent'), help: t('wiz_step_accent_help') },
+        { id: 'tamanho', title: t('wiz_step_size'), help: t('wiz_step_size_help') },
+    ], [t]);
     const [stepIndex, setStepIndex] = useState(0);
     const [background, setBackground] = useState<BackgroundId>(() => themeService.getBackground());
     const [accent, setAccent] = useState<AccentId>(() => themeService.getAccent());
@@ -85,9 +88,9 @@ export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
     }, [step.id, background, accent, textScale]);
 
     const goNext = useCallback(() => {
-        if (stepIndex < STEPS.length - 1) {
+        if (stepIndex < STEP_IDS.length - 1) {
             setStepIndex(prev => prev + 1);
-            setOptionIndex(indiceEscolhido(STEPS[stepIndex + 1].id));
+            setOptionIndex(indiceEscolhido(STEP_IDS[stepIndex + 1]));
             return;
         }
         setupWizard.markDone();
@@ -103,7 +106,7 @@ export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
             return;
         }
         setStepIndex(prev => prev - 1);
-        setOptionIndex(indiceEscolhido(STEPS[stepIndex - 1].id));
+        setOptionIndex(indiceEscolhido(STEP_IDS[stepIndex - 1]));
     }, [stepIndex, onFinish, indiceEscolhido]);
 
     useTVNavigation({
@@ -125,8 +128,8 @@ export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
         <div className="wizard-overlay ns-surface">
             <div className="wizard-panel">
                 <div className="wizard-steps">
-                    <span className="wizard-done">✓ Idioma</span>
-                    <span className="wizard-done">✓ Playlist</span>
+                    <span className="wizard-done">{t('wiz_done_lang')}</span>
+                    <span className="wizard-done">{t('wiz_done_playlist')}</span>
                     {STEPS.map((item, index) => (
                         <span
                             key={item.id}
@@ -155,7 +158,7 @@ export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
                 </div>
 
                 <div className="wizard-footer">
-                    ◀ ▶ escolhe · OK confirma e avança · Voltar {stepIndex === 0 ? 'pula tudo' : 'volta um passo'}
+                    {stepIndex === 0 ? t('wiz_footer_skip') : t('wiz_footer_back')}
                 </div>
             </div>
         </div>

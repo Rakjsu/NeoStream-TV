@@ -11,6 +11,9 @@ unchanged: cutting the release is the owner's call.
 
 ### Added
 
+- The whole interface in English, Spanish and German, not only the first screens. The strings and the
+  German translation come from PR #96, contributed by @oasisjpeg. Dates, times and numbers follow the
+  language too. On the TV each language is a file of its own, and only the chosen one is read.
 - "Who's watching?" when the TV is turned on, for homes with an extra profile or a profile PIN: the PIN
   is respected, and a night in standby asks again. It can be turned off in Settings.
 - Favorites, lists, progress, reminders and the last channel are kept per provider. A provider with

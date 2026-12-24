@@ -1,17 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { translations, metadadosDoIdioma, type Language, type TranslationKey } from '../i18n';
-import { storage } from '../services/storage';
+import { getLanguage, idiomaNaTela, metadadosDoIdioma, traduzir, type Language, type TranslationKey, type TranslationVars } from '../i18n';
 
-// Qualquer idioma registrado em translations vale; fallback pt
-function idiomaSalvo(): Language {
-    const { language } = storage.getSettings();
-    return (language in translations ? language : 'pt') as Language;
-}
-
-// O <html lang> acompanha o idioma salvo: o leitor de tela da TV escolhe a voz por ele.
-// Roda na carga do módulo e a cada troca, sem depender de tela montada.
+// O <html lang> acompanha o idioma na tela: o leitor de tela da TV escolhe a voz por ele.
+// Roda na carga do módulo e a cada aviso de troca (o main.tsx avisa quando a tabela do
+// boot chega), sem depender de tela montada.
 function aplicarLangDoHtml(): void {
-    document.documentElement.lang = metadadosDoIdioma[idiomaSalvo()].html;
+    document.documentElement.lang = metadadosDoIdioma[idiomaNaTela()].html;
 }
 if (typeof document !== 'undefined') {
     aplicarLangDoHtml();
@@ -20,10 +14,10 @@ if (typeof document !== 'undefined') {
 
 export function useTranslation() {
     // Lido já na primeira pintura: o storage é síncrono, e começar em 'pt' piscava português
-    const [currentLang, setCurrentLang] = useState<Language>(idiomaSalvo);
+    const [currentLang, setCurrentLang] = useState<Language>(getLanguage);
 
     useEffect(() => {
-        const fetchLanguage = () => setCurrentLang(idiomaSalvo());
+        const fetchLanguage = () => setCurrentLang(getLanguage());
 
         // Só este evento: o 'storage' nativo chega apenas a OUTROS documentos da mesma origem,
         // nunca ao que gravou (e o app é um documento só em file://)
@@ -34,10 +28,7 @@ export function useTranslation() {
         };
     }, []);
 
-    const t = useCallback((key: TranslationKey): string => {
-        // Fallback to Portuguese key if missing in the selected language somehow
-        return translations[currentLang][key] || translations['pt'][key] || key;
-    }, [currentLang]);
+    const t = useCallback((key: TranslationKey, vars?: TranslationVars): string => traduzir(currentLang, key, vars), [currentLang]);
 
     return { t, currentLang };
 }

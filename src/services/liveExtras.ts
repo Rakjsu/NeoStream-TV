@@ -118,13 +118,6 @@ export type AspectMode = 'original' | 'stretch' | 'fill' | 'zoom';
 
 export const ASPECT_MODES: AspectMode[] = ['original', 'stretch', 'fill', 'zoom'];
 
-export const ASPECT_LABELS: Record<AspectMode, string> = {
-    original: 'Original',
-    stretch: 'Esticar',
-    fill: 'Preencher',
-    zoom: 'Zoom',
-};
-
 export const aspectPrefs = {
     get(contentKey: string): AspectMode {
         const map = readJson<Record<string, AspectMode>>(ASPECT_KEY, {});

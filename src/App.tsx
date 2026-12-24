@@ -136,7 +136,8 @@ function descreverFalhaDoBoot(erro: unknown): FalhaDoBoot {
   }
 }
 
-const SEM_ESPACO_NA_TV = 'Não foi possível trocar de playlist: a memória da TV está cheia. Apague algum aplicativo da TV e tente de novo, ou entre por Usar outro login.';
+// Guarda a CHAVE da frase (traduzida só na hora de mostrar), não o texto
+const SEM_ESPACO_NA_TV: TranslationKey = 'app_no_space';
 
 function OfflineRetry({ falha, onRetry, onOtherLogin, onTrocouDePlaylist, onRequestExit, onCancelExit }: {
   falha: FalhaDoBoot;
@@ -151,7 +152,7 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onTrocouDePlaylist, onRequ
   // playlists já salvas na TV (sem isto era redigitar tudo no D-pad)
   const { t } = useTranslation();
   const [focusedIndex, setFocusedIndex] = useState(0);
-  const [aviso, setAviso] = useState('');
+  const [aviso, setAviso] = useState<TranslationKey | ''>('');
   // A playlist a trocar, ou 'login' (usar outro login): os dois pedem o mesmo PIN
   const [pedindoPin, setPedindoPin] = useState<PlaylistEntry | 'login' | null>(null);
   // "Esqueci o PIN": quem perdeu o provedor não chega às Configurações, onde
@@ -222,13 +223,13 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onTrocouDePlaylist, onRequ
           className={`app-offline-retry ${focusedIndex === 0 ? 'tv-focused' : ''}`}
           onClick={onRetry}
         >
-          🔄 Tentar novamente
+          {t('app_retry')}
         </button>
         <button
           className={`app-offline-retry app-offline-secondary ${focusedIndex === 1 ? 'tv-focused' : ''}`}
           onClick={pedirOutroLogin}
         >
-          👤 Usar outro login
+          {t('app_other_login')}
         </button>
       </div>
       {outras.length > 0 && (
@@ -239,12 +240,12 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onTrocouDePlaylist, onRequ
               className={`app-offline-retry app-offline-secondary ${focusedIndex === i + 2 ? 'tv-focused' : ''}`}
               onClick={() => escolherPlaylist(entry)}
             >
-              📋 Usar {entry.alias}
+              {t('app_use_playlist', { alias: entry.alias })}
             </button>
           ))}
         </div>
       )}
-      {aviso && <p className="app-offline-hint" role="alert">{aviso}</p>}
+      {aviso && <p className="app-offline-hint" role="alert">{t(aviso)}</p>}
     </div>
     {/* Fora do .app-loading: filho dele pegava a margem do fallback de gap e o véu descia */}
     {pedindoPin && resgatandoPin && (
@@ -262,11 +263,11 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onTrocouDePlaylist, onRequ
     )}
     {pedindoPin && !resgatandoPin && (
       <PinPrompt
-        title={pedindoPin === 'login' ? 'Usar outro login' : 'Trocar de playlist'}
+        title={pedindoPin === 'login' ? t('app_pin_title_login') : t('app_pin_title_playlist')}
         onForgot={parentalService.podeResgatar() ? () => setResgatandoPin(true) : undefined}
         hint={pedindoPin === 'login'
-          ? 'Digite o PIN parental para entrar com outra conta.'
-          : 'Digite o PIN parental para usar outra playlist.'}
+          ? t('app_pin_hint_login')
+          : t('app_pin_hint_playlist')}
         parental
         onSubmit={async (pin) => {
           const ok = await parentalService.verify(pin);
@@ -298,17 +299,18 @@ function ReminderToast({ reminder, jaComecou, onWatch, onDismiss }: {
   onWatch: () => void;
   onDismiss: () => void;
 }) {
+  const { t } = useTranslation();
   // O OK que fecha o teclado da TV (veio de um campo de texto) não é "Assistir agora": o segundo OK é
   useTVNavigation({ onEnter: (deCampoDeTexto) => { if (!deCampoDeTexto) onWatch(); }, onBack: onDismiss });
   return (
     <div className="reminder-toast">
       <span className="reminder-toast-text">
-        🔔 {reminder.programTitle} {jaComecou ? 'já começou' : 'começa já'} em {reminder.channelName}
+        {t(jaComecou ? 'app_reminder_started' : 'app_reminder_text', { title: reminder.programTitle, channel: reminder.channelName })}
       </span>
       <button className="app-offline-retry tv-focused" onClick={onWatch}>
-        ▶ Assistir agora
+        {t('app_watch_now')}
       </button>
-      <span className="reminder-toast-hint">OK assiste · Voltar dispensa</span>
+      <span className="reminder-toast-hint">{t('app_reminder_hint')}</span>
     </div>
   );
 }
@@ -322,15 +324,17 @@ function ReminderToast({ reminder, jaComecou, onWatch, onDismiss }: {
  * Como componente, o mesmo aviso serve os dois caminhos.
  */
 function ExitToast({ visivel, sobreTelaCheia = false }: { visivel: boolean; sobreTelaCheia?: boolean }) {
+  const { t } = useTranslation();
   if (!visivel) return null;
   return (
     <div className={`app-exit-toast${sobreTelaCheia ? ' app-exit-toast-sobre-tela' : ''}`} role="status">
-      Pressione Voltar de novo para sair do NeoStream
+      {t('app_exit_hint')}
     </div>
   );
 }
 
 function App() {
+  const { t } = useTranslation();
   const [authState, setAuthState] = useState<AuthState>('loading');
   // Espelho para ouvintes que vivem fora do render (visibilitychange)
   const authStateRef = useRef<AuthState>('loading');
@@ -696,7 +700,7 @@ function App() {
     const mesmo = perfilAoEscolher.current !== null && profileService.getActiveProfile()?.id === perfilAoEscolher.current;
     perfilAoEscolher.current = null;
     if (mesmo) {
-      setProfileTick(t => t + 1);
+      setProfileTick(n => n + 1);
       return;
     }
     // Fila e aviso do perfil anterior saem ANTES do reset: o reset
@@ -705,7 +709,7 @@ function App() {
     if (abertoRef.current) hideReminderToast();
     reminderService.reset();
     voltouDaEspera.current = false;
-    setProfileTick(t => t + 1);
+    setProfileTick(n => n + 1);
   };
 
   // Conferência da credencial em voo: o Voltar no spinner aborta por aqui
@@ -1048,7 +1052,7 @@ function App() {
                 if (tocandoCanal && currentPage === 'live' && storage.getLastChannel()) {
                   sessionStorage.setItem('neostream_autoplay_last', '1');
                 }
-                setProfileTick(t => t + 1);
+                setProfileTick(n => n + 1);
               }
               // Aviso de lembrete no ar segue dono das teclas
               if (abertoRef.current) zoneBeforeReminder.current = 'content';
@@ -1061,7 +1065,7 @@ function App() {
           <PinRecovery
             enabled={!activeReminder}
             // Aqui a saída segue e apaga a conta: o texto padrão ("nada mais é apagado") mentiria
-            descricao="Digite a senha da sua conta IPTV. Se ela conferir, o PIN parental é removido e o Sair continua: a conta e as playlists desta TV são apagadas."
+            descricao={t('app_pin_recovery_logout')}
             onRecovered={() => {
               // A senha da conta conferiu e o PIN saiu: o Sair já foi confirmado
               setPedindoPinSair(false);
@@ -1075,8 +1079,8 @@ function App() {
 
         {pedindoPinSair && !resgatandoSair && (
           <PinPrompt
-            title="Sair da conta"
-            hint="Digite o PIN parental para sair. Isso apaga a conta e as playlists desta TV."
+            title={t('app_pin_title_logout')}
+            hint={t('app_pin_hint_logout')}
             parental
             // O aviso de lembrete é o dono das teclas enquanto está na tela
             enabled={!activeReminder}

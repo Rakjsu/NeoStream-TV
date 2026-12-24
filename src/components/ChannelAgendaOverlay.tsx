@@ -6,6 +6,7 @@ import { Fragment, useState, useEffect, useRef } from 'react';
 import { epgService, type EpgProgram } from '../services/epgService';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { useTranslation } from '../hooks/useTranslation';
 import { rotuloDoDia, chaveDoDia } from '../services/diaDoPrograma';
 import { dentroDoArquivo, diasDeArquivo, avisoArquivoExpirado } from '../services/janelaDeArquivo';
 import type { LiveStream } from '../types';
@@ -33,6 +34,7 @@ function formatClock(ms: number): string {
 
 export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, onToggleReminder, isReminded }: ChannelAgendaOverlayProps) {
     const { focusZone } = useFocusZone();
+    const { t } = useTranslation();
     const [programs, setPrograms] = useState<EpgProgram[] | null>(null);
     // Falha de rede ≠ canal sem agenda: o OK na mensagem pede de novo
     const [falhou, setFalhou] = useState(false);
@@ -133,7 +135,7 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
             if (Date.now() - fimTentativaRef.current < 700) return;
             if (falhou) {
                 setPrograms(null);
-                setTentativa(t => t + 1);
+                setTentativa(n => n + 1);
                 return;
             }
             const program = programs[focusedIndex];
@@ -147,11 +149,11 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
                 // NO AR sem arquivo: o que a pessoa quer é assistir (como no guia)
                 onPlay?.();
             } else if (program.end <= nowMs) {
-                setAviso('Este canal não guarda programas passados.');
+                setAviso(t('epg_no_archive'));
             } else if (program.start > nowMs && onToggleReminder) {
                 // Programa futuro: OK vira 🔔 lembrete (item 3)
                 onToggleReminder(program);
-                setReminderTick(t => t + 1);
+                setReminderTick(n => n + 1);
             }
         },
         onBack: onClose,
@@ -178,13 +180,13 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
 
                 <div ref={listRef} className="agenda-list">
                     {programs === null && (
-                        <div className="agenda-empty">Carregando programação...</div>
+                        <div className="agenda-empty">{t('agenda_loading')}</div>
                     )}
                     {programs !== null && programs.length === 0 && falhou && (
-                        <div className="agenda-empty">Falhou ao carregar · OK tenta de novo</div>
+                        <div className="agenda-empty">{t('aovivo_falhou_tentar')}</div>
                     )}
                     {programs !== null && programs.length === 0 && !falhou && (
-                        <div className="agenda-empty">Sem programação disponível para este canal.</div>
+                        <div className="agenda-empty">{t('agenda_empty')}</div>
                     )}
                     {programs?.map((program, index) => {
                         const novoDia = index === 0
@@ -203,12 +205,12 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
                                     {formatClock(program.start)}–{formatClock(program.end)}
                                 </span>
                                 <span className="agenda-name">{program.title}</span>
-                                {isCurrent && <span className="agenda-badge-live">NO AR</span>}
-                                {playable && !isCurrent && <span className="agenda-badge-replay">⏮ Replay</span>}
-                                {isPast && isExpired(program) && <span className="agenda-badge-expired">Expirou</span>}
+                                {isCurrent && <span className="agenda-badge-live">{t('agenda_live')}</span>}
+                                {playable && !isCurrent && <span className="agenda-badge-replay">{t('agenda_replay')}</span>}
+                                {isPast && isExpired(program) && <span className="agenda-badge-expired">{t('aovivo_expirou')}</span>}
                                 {program.start > now && onToggleReminder && (
                                     <span className="agenda-badge-bell">
-                                        {isReminded?.(program) ? '🔔 Lembrete' : 'OK lembrar'}
+                                        {isReminded?.(program) ? t('agenda_reminder_on') : t('agenda_reminder_set')}
                                     </span>
                                 )}
                             </div>
@@ -220,10 +222,10 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
                 {aviso && <div className="agenda-aviso">{aviso}</div>}
 
                 <div className="agenda-hints">
-                    <span>↑↓ Navegar</span>
-                    <span>CH± Página</span>
-                    <span>OK Assistir / Replay / 🔔 Lembrete</span>
-                    <span>← Fechar</span>
+                    <span>{t('hint_nav2')}</span>
+                    <span>{t('hint_ch_page')}</span>
+                    <span>{t('agenda_hint_ok')}</span>
+                    <span>{t('hint_close')}</span>
                 </div>
             </div>
         </div>

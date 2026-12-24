@@ -9,6 +9,9 @@ beforeEach(() => { localStorage.clear(); vi.resetModules(); });
 describe('<html lang>', () => {
     it('nasce no idioma salvo e muda quando a pessoa troca', async () => {
         localStorage.setItem('neostream_settings', JSON.stringify({ language: 'es' }));
+        const { registrarTabela } = await import('../i18n');
+        registrarTabela('es', (await import('../i18n/es')).es);
+        registrarTabela('en', (await import('../i18n/en')).en);
         await import('./useTranslation');
         expect(document.documentElement.lang).toBe('es');
 
@@ -18,6 +21,12 @@ describe('<html lang>', () => {
 
         localStorage.setItem('neostream_settings', JSON.stringify({ language: 'pt' }));
         window.dispatchEvent(new Event('neostream-lang-change'));
+        expect(document.documentElement.lang).toBe('pt-BR');
+    });
+
+    it('sem a tabela do idioma salvo o texto sai em português, e o lang também', async () => {
+        localStorage.setItem('neostream_settings', JSON.stringify({ language: 'es' }));
+        await import('./useTranslation');
         expect(document.documentElement.lang).toBe('pt-BR');
     });
 });

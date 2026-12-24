@@ -3,6 +3,7 @@
 
 import { memo, type RefObject } from 'react';
 import { PosterPreguicoso } from '../PosterPreguicoso';
+import { useTranslation } from '../../hooks/useTranslation';
 import type { LiveStream } from '../../types';
 
 interface Props {
@@ -21,6 +22,7 @@ interface Props {
 export const CardDeCanal = memo(function CardDeCanal({
     stream, indice, focado, selecionado, favorito, logoQuebrado, raiz, onAbrir, onErroLogo,
 }: Props) {
+    const { t } = useTranslation();
     return (
         <div
             className={`channel-card ${focado ? 'tv-focused' : ''} ${selecionado ? 'selected' : ''}`}
@@ -32,7 +34,7 @@ export const CardDeCanal = memo(function CardDeCanal({
             <PosterPreguicoso
                 className="channel-logo"
                 src={logoQuebrado ? null : stream?.stream_icon}
-                alt={stream?.name || 'Canal'}
+                alt={stream?.name || t('common_channel')}
                 raiz={raiz}
                 onError={() => onErroLogo(stream.stream_id)}
             >
@@ -43,7 +45,7 @@ export const CardDeCanal = memo(function CardDeCanal({
             <div className="channel-info">
                 <div className="channel-name">
                     {favorito && <span className="channel-fav">⭐ </span>}
-                    {stream?.name || 'Canal Sem Nome'}
+                    {stream?.name || t('common_unnamed_channel')}
                     {Number(stream.tv_archive) > 0 && <span className="channel-catchup"> ⏮</span>}
                 </div>
             </div>

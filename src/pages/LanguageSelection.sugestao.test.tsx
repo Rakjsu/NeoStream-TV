@@ -26,7 +26,8 @@ describe('primeira tela de idioma', () => {
         ['pt-BR', 'Português (Brasil)', 'Selecione seu idioma'],
         ['en-GB', 'English', 'Select your language'],
         ['es-MX', 'Español', 'Selecciona tu idioma'],
-        ['de-DE', 'English', 'Select your language'],
+        ['de-DE', 'Deutsch', 'Wählen Sie Ihre Sprache'],
+        ['fr-FR', 'English', 'Select your language'],
         ['', 'Português (Brasil)', 'Selecione seu idioma'],
     ])('TV em "%s" foca %s', async (navegador, botao, textoDoTitulo) => {
         aparelhoEm(navegador);

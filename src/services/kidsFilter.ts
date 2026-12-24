@@ -12,6 +12,7 @@ import { parentalService } from './parentalService';
 import { playlistService } from './playlistService';
 import { normalizarUrlDoServidor } from './api';
 import type { Category } from '../types';
+import { tt } from '../i18n';
 
 /** Minúsculas, sem acento, pontuação e '_' viram espaço: "XXX_HD" → "xxx hd". */
 export function chaveDaCategoria(name: string): string {
@@ -219,7 +220,7 @@ export const kidsFilter = {
         if (!forcar && !this.isKidsActive()) return { items, categories };
         // Sem categorias não há como saber o que é de criança. Falha fechado, como o resto das telas já trata.
         if (items.length > 0 && categories.length === 0) {
-            throw new Error('Não deu para conferir as categorias deste perfil.');
+            throw new Error(tt('kidsfilter_sem_categorias'));
         }
         const escolhas = this.getEscolhas();
         const allowed = this.getAllowedCategoryIds(categories, escolhas);

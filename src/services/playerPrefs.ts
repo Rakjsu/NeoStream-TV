@@ -3,6 +3,7 @@
 // uma exceção aqui derrubaria a reprodução inteira.
 
 import { chaveDoConteudo } from './profileScope';
+import { tt, type TranslationKey } from '../i18n';
 
 const QUALITY_BY_KEY = 'neostream_quality_by_content';
 const QUALITY_CAP = 'neostream_quality_cap';
@@ -78,7 +79,7 @@ export const qualityCap = {
         }
     },
     label(cap: QualityCap): string {
-        return cap === 0 ? 'Sem limite' : `Máx ${cap}p`;
+        return cap === 0 ? tt('quality_no_limit') : tt('quality_max', { cap });
     },
 };
 
@@ -88,10 +89,11 @@ export const qualityCap = {
 export const SUBTITLE_SIZES = ['normal', 'grande', 'enorme'] as const;
 export type SubtitleSize = (typeof SUBTITLE_SIZES)[number];
 
-export const SUBTITLE_SIZE_LABELS: Record<SubtitleSize, string> = {
-    normal: 'Normal',
-    grande: 'Grande',
-    enorme: 'Enorme',
+// Chaves da tabela de idiomas: quem mostra traduz na hora (nada fica preso ao idioma do boot)
+export const SUBTITLE_SIZE_KEYS: Record<SubtitleSize, TranslationKey> = {
+    normal: 'vp_subsize_normal',
+    grande: 'vp_subsize_grande',
+    enorme: 'vp_subsize_enorme',
 };
 
 export const subtitleSize = {

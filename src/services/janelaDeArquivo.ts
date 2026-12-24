@@ -10,6 +10,8 @@
 // apagava todo replay até o fetch real voltar. Nesse caso vale o que o app já
 // fazia (confiar em tv_archive + has_archive).
 
+import { tt } from '../i18n';
+
 const DIA_MS = 86_400_000;
 
 /** Teto de dias que a grade anda pra trás (painel com "365" não vira um ano de toques). */
@@ -36,9 +38,7 @@ export function dentroDoArquivo(programa: { start: number }, canal: ComDuracao, 
 
 /** Aviso honesto no lugar do erro do player. */
 export function avisoArquivoExpirado(dias: number): string {
-    return dias === 1
-        ? 'Este canal guarda só 1 dia de programas passados.'
-        : `Este canal guarda só ${dias} dias de programas passados.`;
+    return dias === 1 ? tt('aovivo_arq_um') : tt('aovivo_arq_varios', { n: dias });
 }
 
 /**

@@ -13,6 +13,8 @@ import {
 } from '../services/kidsFilter';
 import { useTVNavigation, teclaAtualRepete } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { useTranslation } from '../hooks/useTranslation';
+import type { TranslationKey } from '../i18n';
 import type { Category } from '../types';
 import './KidsCategoriasEditor.css';
 
@@ -21,23 +23,27 @@ interface LinhaDeCategoria {
     id: string;
     chave: string;
     nome: string;
-    onde: string;
+    /** De onde veio (a frase sai na hora de mostrar, no idioma de então) */
+    onde: Onde[];
 }
+
+type Onde = 'live' | 'vod' | 'series';
+const ROTULO_ONDE: Record<Onde, TranslationKey> = { live: 'home_channels', vod: 'common_movies', series: 'common_series' };
 
 const LINHAS_VISIVEIS = 7;
 const SEM_LINHAS: LinhaDeCategoria[] = [];
 
-const ROTULO: Record<EstadoDaCategoria, string> = {
-    adulta: '🔞 Adulta · sempre bloqueada',
-    liberada: '✅ Liberada por você',
-    bloqueada: '⛔ Bloqueada por você',
-    'padrao-liberada': '✅ Liberada (infantil)',
-    'padrao-bloqueada': '⛔ Bloqueada',
+const ROTULO: Record<EstadoDaCategoria, TranslationKey> = {
+    adulta: 'kidscat_adulta',
+    liberada: 'kidscat_liberada',
+    bloqueada: 'kidscat_bloqueada',
+    'padrao-liberada': 'kidscat_padrao_liberada',
+    'padrao-bloqueada': 'kidscat_padrao_bloqueada',
 };
 
 /** Junta as categorias de canais, filmes e séries numa lista só, pelo nome. */
-function juntar(grupos: Array<{ onde: string; categorias: Category[] }>): LinhaDeCategoria[] {
-    const porChave = new Map<string, { chave: string; nome: string; onde: string[] }>();
+function juntar(grupos: Array<{ onde: Onde; categorias: Category[] }>): LinhaDeCategoria[] {
+    const porChave = new Map<string, { chave: string; nome: string; onde: Onde[] }>();
     for (const { onde, categorias } of grupos) {
         for (const categoria of categorias) {
             const nome = (categoria.category_name || '').trim();
@@ -52,11 +58,12 @@ function juntar(grupos: Array<{ onde: string; categorias: Category[] }>): LinhaD
         }
     }
     return [...porChave.entries()]
-        .map(([id, v]) => ({ id, chave: v.chave, nome: v.nome, onde: v.onde.join(' · ') }))
+        .map(([id, v]) => ({ id, chave: v.chave, nome: v.nome, onde: v.onde }))
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
 export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
+    const { t } = useTranslation();
     const perfisKids = useMemo(() => profileService.getAllProfiles().filter(p => p.isKids), []);
     const [perfilIndex, setPerfilIndex] = useState(() => {
         const ativo = profileService.getActiveProfile()?.id;
@@ -64,26 +71,27 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
     });
     const [linhas, setLinhas] = useState<LinhaDeCategoria[] | null>(null);
     // Quais pedidos falharam (Canais, Filmes, Séries): falha parcial não pode sumir sem aviso
-    const [falhas, setFalhas] = useState<string[]>([]);
+    const [falhas, setFalhas] = useState<Onde[]>([]);
     const [foco, setFoco] = useState(0);
-    const [aviso, setAviso] = useState('');
+    // A chave do aviso (não a frase): trocar o idioma com o aviso na tela traduz o aviso
+    const [aviso, setAviso] = useState<TranslationKey | ''>('');
     // Sobe a cada gravação para reler as escolhas do armazenamento
     const [versao, setVersao] = useState(0);
     const perfil = perfisKids[perfilIndex];
 
     useEffect(() => {
         let vivo = true;
-        const quais: string[] = [];
-        const ler = <T,>(onde: string, pedido: Promise<T[]>): Promise<T[]> =>
+        const quais: Onde[] = [];
+        const ler = <T,>(onde: Onde, pedido: Promise<T[]>): Promise<T[]> =>
             pedido.catch(() => { quais.push(onde); return [] as T[]; });
         Promise.all([
-            ler('Canais', api.getLiveCategories()), ler('Filmes', api.getVodCategories()), ler('Séries', api.getSeriesCategories()),
+            ler('live', api.getLiveCategories()), ler('vod', api.getVodCategories()), ler('series', api.getSeriesCategories()),
         ]).then(([canais, filmes, series]) => {
             if (!vivo) return;
             const juntas = juntar([
-                { onde: 'Canais', categorias: canais },
-                { onde: 'Filmes', categorias: filmes },
-                { onde: 'Séries', categorias: series },
+                { onde: 'live', categorias: canais },
+                { onde: 'vod', categorias: filmes },
+                { onde: 'series', categorias: series },
             ]);
             setLinhas(juntas);
             setFalhas(quais);
@@ -127,7 +135,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
             if (!linha || !perfil) return;
             const estado = estados[focoSeguro];
             if (estado === 'adulta') {
-                setAviso('Categoria adulta: o Kids nunca mostra.');
+                setAviso('kidscat_adulta_aviso');
                 return;
             }
             const liberar = !estaLiberada(estado);
@@ -137,7 +145,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                 setAviso('');
                 setVersao(v => v + 1);
             } else {
-                setAviso('Não coube no armazenamento da TV. Tente de novo.');
+                setAviso('kidscat_sem_espaco');
             }
         },
         onBack: onClose,
@@ -148,36 +156,36 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
     const visiveis = lista.slice(inicio, inicio + LINHAS_VISIVEIS);
 
     return (
-        <div className="kids-cats-overlay" role="dialog" aria-label="Categorias do Kids">
+        <div className="kids-cats-overlay" role="dialog" aria-label={t('kidscat_title')}>
             <div className="kids-cats-painel">
-                <h2 className="kids-cats-titulo">🧒 Categorias do Kids</h2>
+                <h2 className="kids-cats-titulo">🧒 {t('kidscat_title')}</h2>
                 {perfisKids.length === 0 ? (
                     <p className="kids-cats-vazio">
-                        Nenhum perfil Kids ainda. Crie um em Perfis para escolher o que ele pode ver.
+                        {t('kidscat_sem_perfil')}
                     </p>
                 ) : (
                     <>
                         <p className="kids-cats-sub">
-                            Perfil: <strong>{perfil.avatar} {perfil.name}</strong>
-                            {perfisKids.length > 1 ? ' (← → troca)' : ''} · vale em todas as playlists
+                            {t('kidscat_perfil')} <strong>{perfil.avatar} {perfil.name}</strong>
+                            {perfisKids.length > 1 ? t('kidscat_troca') : ''}{t('kidscat_todas')}
                         </p>
-                        {linhas === null && <p className="kids-cats-vazio">Carregando categorias…</p>}
+                        {linhas === null && <p className="kids-cats-vazio">{t('kidscat_carregando')}</p>}
                         {semNada && falhas.length > 0 && (
                             <p className="kids-cats-vazio">
-                                Não consegui ler as categorias desta lista. Confira a conexão e abra de novo.
+                                {t('kidscat_falha_total')}
                             </p>
                         )}
                         {linhas !== null && !(semNada && falhas.length > 0) && (
                             <>
                                 {falhas.length > 0 && (
                                     <p className="kids-cats-aviso" role="status">
-                                        Não consegui ler as categorias de {falhas.join(' e ')}. Feche e abra de novo.
+                                        {t('kidscat_falha_parcial', { onde: falhas.map(f => t(ROTULO_ONDE[f])).join(t('kidscat_e')) })}
                                     </p>
                                 )}
                                 <p className="kids-cats-sub">
                                     {lista.length === 0
-                                        ? 'Esta lista não trouxe nenhuma categoria.'
-                                        : `${liberadas} de ${lista.length} categorias liberadas${liberadas === 0 ? ' · nenhuma liberada para o Kids: libere as que quiser abaixo' : ''}`}
+                                        ? t('kidscat_vazia')
+                                        : `${t(lista.length === 1 ? 'kidscat_contagem_one' : 'kidscat_contagem', { n: liberadas, total: lista.length })}${liberadas === 0 ? t('kidscat_nenhuma') : ''}`}
                                 </p>
                                 <ul className="kids-cats-lista">
                                     {visiveis.map((linha, i) => {
@@ -189,8 +197,8 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                                                 className={`kids-cats-linha ${focada ? 'focused' : ''} ${estaLiberada(estado) ? 'liberada' : 'bloqueada'}`}
                                             >
                                                 <span className="kids-cats-nome">{linha.nome}</span>
-                                                <span className="kids-cats-onde">{linha.onde}</span>
-                                                <span className="kids-cats-estado">{ROTULO[estado]}</span>
+                                                <span className="kids-cats-onde">{linha.onde.map(o => t(ROTULO_ONDE[o])).join(' · ')}</span>
+                                                <span className="kids-cats-estado">{t(ROTULO[estado])}</span>
                                             </li>
                                         );
                                     })}
@@ -199,8 +207,8 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                         )}
                     </>
                 )}
-                {aviso && <p className="kids-cats-aviso" role="status">{aviso}</p>}
-                <div className="kids-cats-dica">↑↓ Escolhe · OK Libera/bloqueia · Voltar Fecha</div>
+                {aviso && <p className="kids-cats-aviso" role="status">{t(aviso)}</p>}
+                <div className="kids-cats-dica">{t('kidscat_dica')}</div>
             </div>
         </div>
     );

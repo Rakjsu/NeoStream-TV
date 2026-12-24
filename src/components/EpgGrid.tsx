@@ -22,6 +22,8 @@ import {
 } from '../services/epgGridLayout';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { useTranslation } from '../hooks/useTranslation';
+import { getLocale } from '../i18n';
 import { dentroDoArquivo, diasDeArquivo, avisoArquivoExpirado, diasAtrasDaGrade } from '../services/janelaDeArquivo';
 import type { LiveStream } from '../types';
 import './EpgGrid.css';
@@ -48,6 +50,18 @@ function relogio(ms: number): string {
 }
 
 const alinhar = (ms: number) => alinharJanela(ms, PASSO_MS);
+
+// Um formatador por idioma: montar Intl a cada render pesa numa TV fraca.
+const formatadoresDeDia = new Map<string, Intl.DateTimeFormat>();
+function diaDaSemanaEData(ms: number): string {
+    const locale = getLocale();
+    let formatador = formatadoresDeDia.get(locale);
+    if (!formatador) {
+        formatador = new Intl.DateTimeFormat(locale, { weekday: 'short', day: '2-digit', month: '2-digit' });
+        formatadoresDeDia.set(locale, formatador);
+    }
+    return formatador.format(ms);
+}
 
 interface EpgGridProps {
     channels: LiveStream[];
@@ -77,6 +91,7 @@ export function EpgGrid({
     channels, onClose, onPlay, onPlayArchive, onToggleReminder, isReminded, initialChannelId,
 }: EpgGridProps) {
     const { focusZone } = useFocusZone();
+    const { t } = useTranslation();
     // Date.now() no render viola react-hooks/purity — congelado em state e
     // atualizado por tick (a linha do AGORA precisa andar sozinha)
     const [nowMs, setNowMs] = useState(() => Date.now());
@@ -349,7 +364,7 @@ export function EpgGrid({
                 if (!carregando.has(id)) {
                     falhasRef.current.delete(id);
                     manualRef.current.set(id, Infinity);
-                    setTentativa(t => t + 1);
+                    setTentativa(n => n + 1);
                     return;
                 }
             }
@@ -365,7 +380,7 @@ export function EpgGrid({
         if (focado.end <= nowMs) {
             const temArquivo = Number(canalAtual.tv_archive) > 0 && focado.hasArchive !== false;
             if (!temArquivo) {
-                setAviso('Este canal não guarda programas passados.');
+                setAviso(t('epg_no_archive'));
                 return;
             }
             // Mais velho que a janela do provedor: a URL de timeshift já não
@@ -382,10 +397,10 @@ export function EpgGrid({
         // Futuro: lembrete
         const existia = isReminded(canalAtual, focado);
         const ativo = onToggleReminder(canalAtual, focado);
-        setLembreteTick(t => t + 1);
+        setLembreteTick(n => n + 1);
         // Sem lembrete antes nem depois: não coube na memória, não "removeu"
-        if (!ativo && !existia) setAviso('Não foi possível criar o lembrete: a memória da TV está cheia.');
-        else setAviso(ativo ? '⏰ Lembrete criado.' : 'Lembrete removido.');
+        if (!ativo && !existia) setAviso(t('aovivo_memoria_cheia_ponto'));
+        else setAviso(ativo ? t('epg_reminder_on') : t('epg_reminder_off'));
     };
 
     useTVNavigation({
@@ -412,21 +427,21 @@ export function EpgGrid({
 
     // Régua: uma marca a cada 30 min
     const marcas: number[] = [];
-    for (let t = janelaInicio; t < janelaFim; t += PASSO_MS) marcas.push(t);
+    for (let marca = janelaInicio; marca < janelaFim; marca += PASSO_MS) marcas.push(marca);
 
     const pct = (ms: number) => ((ms - janelaInicio) / JANELA_MS) * 100;
     const agoraPct = pct(nowMs);
     const linhasVisiveis = channels.slice(primeiraLinha, primeiraLinha + LINHAS_VISIVEIS);
 
     const rotuloDia = new Date(janelaInicio).toDateString() === new Date(nowMs).toDateString()
-        ? 'Hoje'
-        : new Date(janelaInicio).toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: '2-digit' });
+        ? t('epg_today')
+        : diaDaSemanaEData(janelaInicio);
 
     return (
         <div className="epgrid-overlay">
             <div className="epgrid-panel">
                 <div className="epgrid-header">
-                    <h2 className="epgrid-title">📊 Guia de programação</h2>
+                    <h2 className="epgrid-title">{t('epg_title')}</h2>
                     <span className="epgrid-day">{rotuloDia}</span>
                 </div>
 
@@ -434,9 +449,9 @@ export function EpgGrid({
                 <div className="epgrid-ruler">
                     <div className="epgrid-ruler-gutter" />
                     <div className="epgrid-ruler-track">
-                        {marcas.map(t => (
-                            <span key={t} className="epgrid-tick" style={{ left: `${pct(t)}%` }}>
-                                {relogio(t)}
+                        {marcas.map(marca => (
+                            <span key={marca} className="epgrid-tick" style={{ left: `${pct(marca)}%` }}>
+                                {relogio(marca)}
                             </span>
                         ))}
                     </div>
@@ -478,12 +493,12 @@ export function EpgGrid({
                                     {programas.length === 0 && (
                                         <div className="epgrid-empty">
                                             {buscando
-                                                ? 'Carregando…'
+                                                ? t('common_loading')
                                                 : falhou.has(canal.stream_id)
                                                     ? (desistiu.has(canal.stream_id)
-                                                        ? 'Sem resposta do provedor · OK assiste'
-                                                        : 'Falhou ao carregar · OK tenta de novo')
-                                                    : !jaVeio ? 'Carregando…' : 'Sem programação'}
+                                                        ? t('aovivo_sem_resposta')
+                                                        : t('aovivo_falhou_tentar'))
+                                                    : !jaVeio ? t('common_loading') : t('epg_none')}
                                         </div>
                                     )}
                                     {programas.map((programa, pIndex) => {
@@ -534,20 +549,20 @@ export function EpgGrid({
                         </>
                     ) : (
                         <span className="epgrid-detail-title">
-                            {canalAtual ? canalAtual.name : 'Nenhum canal'}
+                            {canalAtual ? canalAtual.name : t('epg_no_channel')}
                         </span>
                     )}
                     {aviso && <span className="epgrid-aviso">{aviso}</span>}
                 </div>
 
                 <div className="epgrid-hints">
-                    <span>OK: no ar assiste · passado abre o arquivo · futuro cria lembrete</span>
-                    <span>CH± Página</span>
-                    <span className="hint-red">🔴 −1h</span>
-                    <span className="hint-green">🟢 +1h</span>
-                    <span className="hint-yellow">🟡 Agora</span>
-                    <span className="hint-blue">🔵 Assistir</span>
-                    <span>Voltar fecha</span>
+                    <span>{t('epg_hint_ok')}</span>
+                    <span>{t('hint_ch_page')}</span>
+                    <span className="hint-red">{t('epg_hint_red')}</span>
+                    <span className="hint-green">{t('epg_hint_green')}</span>
+                    <span className="hint-yellow">{t('epg_hint_yellow')}</span>
+                    <span className="hint-blue">{t('epg_hint_blue')}</span>
+                    <span>{t('epg_hint_back')}</span>
                 </div>
             </div>
         </div>

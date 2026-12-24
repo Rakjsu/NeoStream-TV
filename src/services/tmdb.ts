@@ -1,11 +1,10 @@
 // TMDB API Service for NeoStream TV
 import { storage } from './storage';
-import { translations, metadadosDoIdioma, type Language } from '../i18n';
+import { getLanguage, metadadosDoIdioma } from '../i18n';
 
 /** Idioma do TMDB para a ficha: o do app. As buscas e a saga ficam em pt-BR, porque casam por nome. */
 function idiomaDaFicha(): string {
-    const { language } = storage.getSettings();
-    return metadadosDoIdioma[(language in translations ? language : 'pt') as Language].tmdb;
+    return metadadosDoIdioma[getLanguage()].tmdb;
 }
 
 /** Chave do cache da ficha: pt-BR mantém a chave antiga (o que já está gravado na TV continua valendo). */

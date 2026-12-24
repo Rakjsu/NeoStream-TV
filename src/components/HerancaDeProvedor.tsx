@@ -5,6 +5,8 @@
 
 import { useEffect, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTranslation } from '../hooks/useTranslation';
+import type { TranslationKey } from '../i18n';
 import { aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado, legadoTemDadoCompartilhado } from '../services/profileScope';
 import { MAX_LISTAS } from '../services/listsService';
 import './SystemOverlays.css';
@@ -22,16 +24,17 @@ interface Props {
 const SEM_OK_ATE_MS = 1000;
 
 export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = false }: Props) {
+    const { t } = useTranslation();
     // Lido uma vez: depois de copiar, as origens mudam
     const [origens] = useState(() => origensDaHeranca());
     // A origem pode ter sumido com a página aberta (perfil apagado): sem origem não há o que perguntar
     const semOrigem = origens.length === 0;
     const [temDado] = useState(() => provedorAtivoTemDado());
-    const nomeDe = (i: number) => origens[i].nome || (origens.length > 1 ? `provedor anterior ${i + 1}` : 'o provedor anterior');
     // 0..n-1 = trazer de cada origem, n = Não trazer. O padrão é a escolha que não copia nada
     const naoTrazer = origens.length;
     const [indice, setIndice] = useState(naoTrazer);
-    const [aviso, setAviso] = useState('');
+    // A chave do aviso (não a frase): trocar o idioma com o aviso na tela traduz o aviso
+    const [aviso, setAviso] = useState<TranslationKey | ''>('');
     // Trouxe, mas algo ficou de fora: a pessoa precisa ler antes de a pergunta fechar
     const [deFora, setDeFora] = useState(0);
     // Dado de antes da separação: era o mesmo para todas as playlists, não "de outro provedor"
@@ -44,15 +47,15 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     useEffect(() => {
-        const t = setTimeout(() => setPassou(true), SEM_OK_ATE_MS);
-        return () => clearTimeout(t);
+        const espera = setTimeout(() => setPassou(true), SEM_OK_ATE_MS);
+        return () => clearTimeout(espera);
     }, []);
 
     const escolher = (i: number) => {
         if (i < naoTrazer) {
             const r = aceitarHerancaComResumo(origens[i].marca);
             if (!r.ok) {
-                setAviso('Sem espaço na TV para trazer tudo. Tente de novo depois de limpar algo em Configurações.');
+                setAviso('heranca_sem_espaco_trazer');
                 return;
             }
             if (r.listasDeFora > 0) {
@@ -65,7 +68,7 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
         if (!passouOPrimeiroSegundo) return;
         // Sem espaço para anotar a resposta, não responde: pergunta de novo
         if (!recusarHeranca()) {
-            setAviso('Sem espaço na TV para guardar sua escolha. Tente de novo depois de limpar algo em Configurações.');
+            setAviso('heranca_sem_espaco_guardar');
             return;
         }
         onDone(false);
@@ -97,13 +100,12 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
         return (
             <div className="sysov-overlay sysov-overlay-acima" role="dialog" aria-modal="true">
                 <div className="sysov-panel sysov-panel-qr">
-                    <h2 className="sysov-title">Favoritos e progresso trazidos</h2>
+                    <h2 className="sysov-title">{t('heranca_fora_titulo')}</h2>
                     <p className="sysov-empty">
-                        {deFora === 1 ? '1 lista não coube' : `${deFora} listas não couberam`} aqui (o limite é de {MAX_LISTAS} listas).
-                        {' '}{deFora === 1 ? 'Ela continua' : 'Elas continuam'} no provedor de origem; apague uma lista que você criou neste provedor e traga de novo pelas Configurações.
+                        {t(deFora === 1 ? 'heranca_fora_uma' : 'heranca_fora_varias', { n: deFora, max: MAX_LISTAS })}
                     </p>
                     <div className="sysov-actions">
-                        <button className="sysov-btn tv-focused" onClick={() => onDone(true)}>OK</button>
+                        <button className="sysov-btn tv-focused" onClick={() => onDone(true)}>{t('heranca_ok')}</button>
                     </div>
                 </div>
             </div>
@@ -113,34 +115,38 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
     return (
         <div className="sysov-overlay sysov-overlay-acima" role="dialog" aria-modal="true">
             <div className="sysov-panel sysov-panel-qr">
-                <h2 className="sysov-title">Trazer favoritos e progresso?</h2>
+                <h2 className="sysov-title">{t('heranca_titulo')}</h2>
                 <p className="sysov-subtitle">
                     {doLegado
-                        ? 'Antes desta versão os favoritos eram os mesmos para todas as suas playlists'
-                        : temDado ? 'O que você já tem aqui continua' : 'Este provedor ainda não tem nada seu'}
+                        ? t('heranca_sub_legado')
+                        : temDado ? t('heranca_sub_tem') : t('heranca_sub_vazio')}
                 </p>
                 <p className="sysov-empty">
                     {doLegado
-                        ? `Trazer uma cópia ${origens[0].nome ? `de ${origens[0].nome}` : 'do provedor anterior'} para esta também? Os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos de lá não se perdem; só os números dos canais e filmes podem não ser os mesmos aqui.`
+                        ? (origens[0].nome ? t('heranca_legado_nome', { origem: origens[0].nome }) : t('heranca_legado_anonimo'))
                         : (<>
                             {origens.length > 1
-                                ? 'Se ele só mudou de endereço, escolha de qual endereço trazer os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.'
-                                : `Se ele só mudou de endereço, traga de ${nomeDe(0)} os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.`}
-                            {' '}Se é outro provedor, escolha Não: os números dos canais e filmes não são os mesmos.
+                                ? t('heranca_texto_varios')
+                                : origens[0].nome
+                                    ? t('heranca_texto_um', { origem: origens[0].nome })
+                                    : t('heranca_texto_um_anonimo')}
+                            {' '}{t('heranca_texto_fim')}
                         </>)}
                 </p>
-                {aviso && <p className="sysov-empty">{aviso}</p>}
+                {aviso && <p className="sysov-empty">{t(aviso)}</p>}
                 <div className="sysov-actions">
                     {origens.map((o, i) => (
                         <button key={o.marca} className={`sysov-btn ${indice === i ? 'tv-focused' : ''}`} onClick={() => escolher(i)}>
-                            {origens.length > 1 ? `Trazer de ${nomeDe(i)}` : 'Trazer tudo'}
+                            {origens.length > 1
+                                ? (o.nome ? t('heranca_trazer_de', { origem: o.nome }) : t('heranca_trazer_de_n', { n: i + 1 }))
+                                : t('heranca_trazer_tudo')}
                         </button>
                     ))}
                     <button className={`sysov-btn ${indice === naoTrazer ? 'tv-focused' : ''}`} onClick={() => escolher(naoTrazer)}>
-                        Não trazer
+                        {t('heranca_nao')}
                     </button>
                 </div>
-                <div className="sysov-hint">◀ ▶ escolhe · OK confirma · Voltar decide depois</div>
+                <div className="sysov-hint">{t('heranca_hint')}</div>
             </div>
         </div>
     );
