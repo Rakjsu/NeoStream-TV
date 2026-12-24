@@ -77,7 +77,7 @@ describe('a escolha do adulto sobrevive a Sair e entrar na mesma conta', () => {
         playlistService.registerFromLogin(conta);
         const antes = listaAtivaId();
         perfil('k1');
-        parentalService.setKidsEscolha('k1', antes, 'desenhos', 'bloquear');
+        parentalService.setKidsEscolha('k1', 'desenhos', 'bloquear');
 
         playlistService.clearAll();
         playlistService.registerFromLogin({ ...conta, password: 'outra-senha' });
@@ -122,7 +122,7 @@ describe('busca global por perfil Kids e por escolha do adulto', () => {
     const nomes = async () => (await loadSearchCatalog()).movies.map(m => m.name);
 
     it('o Kids com Terror liberado não passa o catálogo dele para o outro Kids', async () => {
-        parentalService.setKidsEscolha('k1', 'lista-1', 'filmes terror', 'liberar');
+        parentalService.setKidsEscolha('k1', 'filmes terror', 'liberar');
         perfil('k1');
         expect(await nomes()).toEqual(['Desenho', 'Terror']);
         perfil('k2');
@@ -132,9 +132,9 @@ describe('busca global por perfil Kids e por escolha do adulto', () => {
     it('o adulto bloqueia ou libera com o Kids ativo e a busca acompanha na hora', async () => {
         perfil('k1');
         expect(await nomes()).toEqual(['Desenho']);
-        parentalService.setKidsEscolha('k1', 'lista-1', 'filmes terror', 'liberar');
+        parentalService.setKidsEscolha('k1', 'filmes terror', 'liberar');
         expect(await nomes()).toEqual(['Desenho', 'Terror']);
-        parentalService.setKidsEscolha('k1', 'lista-1', 'infantil', 'bloquear');
+        parentalService.setKidsEscolha('k1', 'infantil', 'bloquear');
         expect(await nomes()).toEqual(['Terror']);
     });
 });

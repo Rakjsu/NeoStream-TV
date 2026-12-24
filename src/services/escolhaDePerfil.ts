@@ -11,6 +11,8 @@ import { removeKey, writeRaw } from './safeStorage';
 const KEY = 'neostream_ask_profile_on_boot';
 /** Marca de uso único: o app se recarregou sozinho, a pessoa continua a mesma. */
 const MARCA_RECARGA = 'neostream_reload_keep_profile';
+/** Marca de uso único: a recarga veio da TROCA de playlist (não deve abrir o player sozinho). */
+const MARCA_TROCA = 'neostream_reload_switch_playlist';
 /** Os dois perfis que o profileService cria no primeiro uso. */
 const PERFIS_AUTOMATICOS = 2;
 
@@ -36,7 +38,10 @@ export const escolhaDePerfil = {
      * rede): quem já entrou não escolhe perfil nem digita PIN de novo. A marca
      * vive no sessionStorage e é lida UMA vez no boot seguinte.
      */
-    recarregar(): void {
+    recarregar(opcoes: { trocaDePlaylist?: boolean } = {}): void {
+        try {
+            if (opcoes.trocaDePlaylist) sessionStorage.setItem(MARCA_TROCA, '1');
+        } catch { /* sem marca, o player pode abrir */ }
         try { sessionStorage.setItem(MARCA_RECARGA, '1'); } catch { /* sem marca, só pergunta de novo */ }
         window.location.reload();
     },
@@ -46,8 +51,14 @@ export const escolhaDePerfil = {
         try { return sessionStorage.getItem(MARCA_RECARGA) === '1'; } catch { return false; }
     },
 
+    /** A recarga veio da troca de playlist? Só lê. */
+    veioDeTrocaDePlaylist(): boolean {
+        try { return sessionStorage.getItem(MARCA_TROCA) === '1'; } catch { return false; }
+    },
+
     /** Gasta a marca: o próximo boot (app fechado e aberto) volta a perguntar. */
     gastarMarcaDeRecarga(): void {
+        try { sessionStorage.removeItem(MARCA_TROCA); } catch { /* nada a gastar */ }
         try { sessionStorage.removeItem(MARCA_RECARGA); } catch { /* nada a gastar */ }
     },
 };

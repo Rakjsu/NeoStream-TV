@@ -11,7 +11,7 @@ interface ProfileManagerProps {
     onClose: () => void;
     /** Chamado após trocar de perfil (o App remonta a página com o gate certo) */
     onProfileSwitched?: () => void;
-    /** Falso com um aviso por cima (lembrete): ele é o dono das teclas, senão uma tecla faz duas coisas */
+    /** Falso quando outra coisa é dona das teclas (o aviso de lembrete): uma tecla, uma ação */
     enabled?: boolean;
     /**
      * "Quem está assistindo?" ao ligar a TV: só escolhe. Sem Editar, Excluir,

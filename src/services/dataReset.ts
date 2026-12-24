@@ -1,11 +1,11 @@
 // Reset seletivo e inventário de dados (itens 61, 62, 63).
 //
 // As chaves são casadas por PREDICADO sobre tudo que existe no localStorage,
-// nunca por uma lista fixa: o app tem chaves com sufixo de perfil (`__p_<id>`)
+// nunca por uma lista fixa: o app tem chaves com sufixo de perfil (`__p_<id>`, `__v_<provedor>`)
 // e com prefixo dinâmico (ordenação por aba, offset de EPG por playlist).
 // Uma lista fixa deixaria lixo para trás na primeira chave nova.
 
-import { scopedKey } from './profileScope';
+import { scopedKey, partesDaChave, aoApagarDadosDeTodosOsPerfis } from './profileScope';
 import {
     KEYS_CONTA,
     KEYS_PROGRESSO,
@@ -14,7 +14,6 @@ import {
     KEYS_CACHE,
     PREFIXOS_CACHE,
     PREFIXOS_PREFERENCIAS,
-    SUFIXO_PERFIL,
 } from './storageKeys';
 
 export type DataGroup = 'progresso' | 'listas' | 'perfis' | 'caches' | 'preferencias' | 'conta';
@@ -99,7 +98,7 @@ function allKeys(): string[] {
 
 /** A chave pertence ao grupo? Aceita o sufixo de perfil `__p_<id>`. */
 function belongsTo(key: string, group: GroupDef): boolean {
-    const base = key.split(SUFIXO_PERFIL)[0];
+    const base = partesDaChave(key).base;
     // Grupo de perfil: só a chave do perfil ativo (a do 'default' é a base pura)
     if (group.escopo === 'perfil' && key !== scopedKey(base)) return false;
     return group.bases.includes(base) || group.prefixes.some(prefix => base.startsWith(prefix));
@@ -131,6 +130,7 @@ export function resetGroup(group: DataGroup): ResetResult {
             // segue removendo as outras
         }
     }
+    if (group === 'perfis') aoApagarDadosDeTodosOsPerfis();
     return { removed: keys.length, bytes };
 }
 

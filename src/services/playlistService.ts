@@ -4,7 +4,7 @@
 
 import { storage } from './storage';
 import { normalizarUrlDoServidor } from './api';
-import { limparCanalDeTodosOsPerfis } from './profileScope';
+import { garantirDonoDosDados, garantirDonoDe, provedorAnterior, limparCanalDeTodosOsPerfis, temDonoGravado } from './profileScope';
 import { removeKey, writeJson } from './safeStorage';
 import type { Credentials } from '../types';
 
@@ -143,6 +143,13 @@ export const playlistService = {
 
     /** Registra (ou reaproveita) a playlist do login e a torna ativa. */
     registerFromLogin(credentials: Credentials): void {
+        // O dado de hoje fica com o provedor de hoje, antes de o ativo mudar. O
+        // Login já gravou a credencial NOVA: o "de antes" é o da lista.
+        const anterior = provedorAnterior();
+        // Sem dono nem provedor de antes (saiu da conta e entrou em outro): o último canal e o
+        // zap que sobraram eram de quem saiu
+        if (!anterior && !temDonoGravado()) limparCanalDeTodosOsPerfis();
+        garantirDonoDosDados(anterior);
         const data = read();
         // Compara pela URL NORMALIZADA dos dois lados: entradas antigas
         // guardaram o link m3u inteiro (com usuário e senha na query) e agora
@@ -152,7 +159,6 @@ export const playlistService = {
         const existing = data.playlists.find(
             p => urlComparavel(p.url) === alvo && p.username === credentials.username
         );
-        const anterior = data.activeId;
         // Flags do Login (o app esconde TV/VOD por playlist)
         const includeTV = localStorage.getItem('includeTV') !== 'false';
         const includeVOD = localStorage.getItem('includeVOD') !== 'false';
@@ -174,12 +180,15 @@ export const playlistService = {
             data.playlists.push(entry);
             data.activeId = entry.id;
         }
-        // Outro provedor: o último canal e o zap dos perfis eram do anterior
-        if (data.activeId !== anterior) limparCanalDeTodosOsPerfis();
         // Sem espaço nem depois da poda, a credencial ativa segue no espelho
         // do storage.credentials (gravado antes pelo Login): o app funciona,
         // só a lista de playlists fica sem a entrada
         write(data);
+        // Sem espaço para o dono lá em cima, tenta de novo com a marca de ANTES
+        // da troca (o write acima já podou o que era descartável). Sem
+        // anterior é o primeiro login: o dado que vier é deste provedor.
+        if (!garantirDonoDe(anterior?.marca ?? null)) return;
+        garantirDonoDosDados();
     },
 
     /** Ativa outra playlist e espelha na credencial única (o caller recarrega). */
@@ -187,22 +196,24 @@ export const playlistService = {
         const data = read();
         const entry = data.playlists.find(p => p.id === id);
         if (!entry) return false;
+        // Sem o dono gravado a troca mostraria no provedor novo o dado do atual
+        if (!garantirDonoDosDados()) return false;
         data.activeId = id;
         // Sem gravar a lista, NÃO troca a credencial: a lista e o espelho
         // apontariam para provedores diferentes depois do reload
         if (!write(data)) return false;
         storage.saveCredentials({ url: entry.url, username: entry.username, password: entry.password });
+        // O provedor novo também conta como "usado agora" (é de onde a herança escolhe a origem)
+        garantirDonoDosDados();
         // Flags de TV/VOD acompanham a playlist
         try {
             localStorage.setItem('includeTV', String(entry.includeTV !== false));
             localStorage.setItem('includeVOD', String(entry.includeVOD !== false));
-            // Estado específico do provedor anterior (ids não valem no novo).
-            // Tem que ser a chave ESCOPADA: com um perfil próprio ativo, o
-            // dado real mora em `..__p_<id>` e apagar a base crua não fazia
-            // nada — "ligar e assistir" abria um canal do provedor anterior.
-            limparCanalDeTodosOsPerfis();
+            // Último canal e histórico de zap não são mais apagados aqui: ids
+            // não valem entre provedores, então cada provedor tem os seus
+            // (profileScope) e voltar para o A reencontra o que era dele.
         } catch {
-            // quota — segue sem limpar
+            // quota — as flags ficam como estavam
         }
         return true;
     },

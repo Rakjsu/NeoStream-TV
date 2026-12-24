@@ -15,11 +15,13 @@ import { VideoPlayer } from './VideoPlayer';
 import { MoviePlayer } from './MoviePlayer';
 import { SeriesQueuePlayer } from './SeriesQueuePlayer';
 import { ContentDetailModal } from './ContentDetailModal';
-import { montarFilaOuAviso, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
+import { montarFilaOuAviso, marcarSerieVista, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './GlobalSearch.css';
 
 interface GlobalSearchProps {
     onClose: () => void;
+    /** Falso quando outra coisa é dona das teclas (o aviso de lembrete): uma tecla, uma ação */
+    enabled?: boolean;
 }
 
 type ResultItem =
@@ -29,7 +31,7 @@ type ResultItem =
 
 const GROUP_LIMIT = 8;
 
-export function GlobalSearch({ onClose }: GlobalSearchProps) {
+export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
     const [query, setQuery] = useState('');
     const [catalog, setCatalog] = useState<SearchCatalogData | null>(null);
     const [loadError, setLoadError] = useState(false);
@@ -105,6 +107,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         } else if (item.kind === 'movie') {
             setPlayingMovie(versaoParaTocar(item.movie));
         } else {
+            marcarSerieVista(item.series.series_id, item.series.last_modified);
             setModalSeries(item.series);
         }
     };
@@ -157,7 +160,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
     const overlayBusy = !!(playingChannel || playingMovie || modalSeries || seriesQueue);
 
     useTVNavigation({
-        enabled: !overlayBusy,
+        enabled: enabled && !overlayBusy,
         onNavigate: (direction) => {
             if (direction === 'down') {
                 setFocusedIndex(prev => Math.min(results.length - 1, prev + 1));
@@ -276,6 +279,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
             {playingChannel && (
                 <VideoPlayer
                     isOverlayOwner
+                    navEnabled={enabled}
                     src={playingChannel.direct_source || api.getLiveStreamUrl(playingChannel.stream_id)}
                     title={playingChannel.name}
                     poster={playingChannel.stream_icon}
@@ -290,6 +294,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
             {playingMovie && (
                 <MoviePlayer
                     isOverlayOwner
+                    navEnabled={enabled}
                     movieId={playingMovie.idDoProgresso ?? String(playingMovie.stream_id)}
                     streamId={playingMovie.playStreamId}
                     title={playingMovie.name}
@@ -314,12 +319,14 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
                         release_date: modalSeries.release_date,
                     }}
                     onPlay={(season, episode, ctx) => playSeriesEpisode(modalSeries, season, episode, ctx)}
+                    enabled={enabled}
                 />
             )}
 
             {seriesQueue && (
                 <SeriesQueuePlayer
                     isOverlayOwner
+                    navEnabled={enabled}
                     queue={seriesQueue}
                     onClose={() => setSeriesQueue(null)}
                 />

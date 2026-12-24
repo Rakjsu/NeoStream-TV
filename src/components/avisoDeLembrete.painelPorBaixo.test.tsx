@@ -20,6 +20,24 @@ import { KidsCategoriasEditor } from './KidsCategoriasEditor';
 import { api } from '../services/api';
 import { parentalService } from '../services/parentalService';
 import type { LiveStream } from '../types';
+import { ContentDetailModal } from './ContentDetailModal';
+import { CategoryMenu, type CategoryMenuHandle } from './CategoryMenu';
+import { MenuDeContexto } from './catalogo/MenuDeContexto';
+import { TrailerOverlay } from './TrailerOverlay';
+import { createRef } from 'react';
+
+// a ficha consulta o TMDB ao abrir: aqui não interessa
+vi.mock('../services/tmdb', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../services/tmdb')>();
+    return {
+        ...original,
+        searchMovieByName: vi.fn(async () => null),
+        searchSeriesByName: vi.fn(async () => null),
+        fetchSeriesDetails: vi.fn(async () => null),
+        fetchMovieDetails: vi.fn(async () => null),
+        fetchColecao: vi.fn(async () => null),
+    };
+});
 
 beforeAll(() => {
     if (!Element.prototype.scrollIntoView) {
@@ -140,6 +158,61 @@ const CASOS: Caso[] = [
             vi.spyOn(parentalService, 'setKidsEscolha').mockImplementation(() => { acao(); return true; });
             return emZona(zona, <KidsCategoriasEditor onClose={acao} />);
         },
+    },
+    {
+        // O Voltar do aviso fechava a ficha; o OK favoritava o filme por baixo
+        nome: 'ficha de filme/série (ContentDetailModal)',
+        montar: (zona, acao) => emZona(zona, (
+            <ContentDetailModal
+                isOpen
+                onClose={acao}
+                contentId="42"
+                contentType="movie"
+                contentData={{ name: 'Filme de Teste', cover: '' }}
+                onPlay={acao}
+            />
+        )),
+    },
+    {
+        nome: 'menu de categorias (CategoryMenu)',
+        montar: (zona, acao) => {
+            const ref = createRef<CategoryMenuHandle>();
+            const tela = emZona('content', (
+                <CategoryMenu
+                    ref={ref}
+                    categories={[{ category_id: '1', category_name: 'Ação', parent_id: 0 }]}
+                    selectedCategory="all"
+                    onSelectCategory={acao}
+                    onOpenChange={() => { /* não interessa */ }}
+                />
+            ));
+            act(() => { ref.current?.open(); });
+            // o aviso chega com o menu já aberto
+            tela.rerender(
+                <FocusContext.Provider value={{ focusZone: zona, setFocusZone: () => { /* não interessa */ } }}>
+                    <CategoryMenu
+                        ref={ref}
+                        categories={[{ category_id: '1', category_name: 'Ação', parent_id: 0 }]}
+                        selectedCategory="all"
+                        onSelectCategory={acao}
+                        onOpenChange={() => { /* não interessa */ }}
+                    />
+                </FocusContext.Provider>
+            );
+            return tela;
+        },
+    },
+    {
+        nome: 'menu de contexto (segurar OK num card)',
+        montar: (zona, acao) => emZona(zona, (
+            <MenuDeContexto titulo="Filme" acoes={[{ label: 'Favoritar', run: acao }]} onFechar={acao} />
+        )),
+    },
+    {
+        nome: 'trailer da ficha (TrailerOverlay)',
+        montar: (zona, acao) => emZona(zona, (
+            <TrailerOverlay youtubeKey="abcdefghijk" title="Filme" onClose={acao} enabled={zona !== 'overlay'} />
+        )),
     },
 ];
 

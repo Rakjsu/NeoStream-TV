@@ -2,6 +2,8 @@
 // Tudo em localStorage, sempre com try/catch: numa TV com armazenamento cheio
 // uma exceção aqui derrubaria a reprodução inteira.
 
+import { chaveDoConteudo } from './profileScope';
+
 const QUALITY_BY_KEY = 'neostream_quality_by_content';
 const QUALITY_CAP = 'neostream_quality_cap';
 const SUBTITLE_SIZE = 'neostream_subtitle_size';
@@ -33,17 +35,18 @@ export const qualityByContent = {
     get(contentKey: string | undefined): number | null {
         if (!contentKey) return null;
         const map = readJson<Record<string, number>>(QUALITY_BY_KEY, {});
-        const height = map[contentKey];
+        const height = map[chaveDoConteudo(contentKey)];
         return typeof height === 'number' && height > 0 ? height : null;
     },
 
     set(contentKey: string | undefined, height: number | null): void {
         if (!contentKey) return;
+        const chave = chaveDoConteudo(contentKey);
         const map = readJson<Record<string, number>>(QUALITY_BY_KEY, {});
         if (height == null) {
-            delete map[contentKey];
+            delete map[chave];
         } else {
-            map[contentKey] = height;
+            map[chave] = height;
         }
         // Poda simples: o mapa cresce a cada canal visitado
         const keys = Object.keys(map);

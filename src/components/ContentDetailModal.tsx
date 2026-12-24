@@ -5,6 +5,7 @@ import { api, aoLimparCacheDeCatalogo } from '../services/api';
 import { storage } from '../services/storage';
 import { searchMovieByName, searchSeriesByName, fetchMovieDetails, fetchSeriesDetails, getImageUrl, formatGenres, type TMDBMovieDetails, type TMDBSeriesDetails, IMAGE_SIZE_FICHA, IMAGE_SIZE_FUNDO } from '../services/tmdb';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import { fetchColecao } from '../services/tmdb';
 import { indexarCatalogo, cruzarComCatalogo } from '../services/tmdbMatch';
 import { abrirExterno, podeAbrirExterno } from '../services/tizenApp';
@@ -12,7 +13,7 @@ import { TrailerOverlay } from './TrailerOverlay';
 import { ImagemPreguicosa } from './ImagemPreguicosa';
 import { extrairChaveYoutube } from '../services/trailer';
 import { progressService } from '../services/progressService';
-import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, type ContextoDoPlay } from '../services/seriesPlayback';
+import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, marcarSerieVista, type ContextoDoPlay } from '../services/seriesPlayback';
 import type { Episode, SeriesInfo } from '../types';
 import './ContentDetailModal.css';
 
@@ -65,6 +66,13 @@ interface ContentDetailModalProps {
     }>;
     /** Abrir outro filme do catálogo (um da saga) */
     onOpenRelated?: (streamId: string) => void;
+    /**
+     * Dono das teclas? Sem a prop, vale a zona do App: o aviso de lembrete a
+     * muda pra 'overlay' e a ficha para de ouvir (senão o OK em "Assistir
+     * agora" agiria também no botão focado daqui). Dentro da Busca a zona já é
+     * 'overlay' o tempo todo, então ali a Busca diz por esta prop.
+     */
+    enabled?: boolean;
 }
 
 function formatRuntime(minutes: number): string {
@@ -194,8 +202,11 @@ export function ContentDetailModal({
     versions,
     onSelectVersion,
     catalogoFilmes,
-    onOpenRelated
+    onOpenRelated,
+    enabled
 }: ContentDetailModalProps) {
+    const { focusZone: zonaDoApp } = useFocusZone();
+    const ouveTeclas = enabled ?? zonaDoApp !== 'overlay';
     const [seriesInfo, setSeriesInfo] = useState<SeriesInfo | null>(null);
     // Nascem no ponto SALVO, não em T1 E1: até o painel responder, o OK não
     // pode tocar o começo da série e gravar por cima de onde a pessoa estava
@@ -478,6 +489,8 @@ export function ContentDetailModal({
             .then(data => {
                 if (cancelado) return;
                 setSeriesInfo(data);
+                // Sem a lista de séries na memória (vence em 5 min), é a ficha quem sabe o last_modified
+                marcarSerieVista(contentId, data?.info?.last_modified);
                 // Abrir sempre em T1E1 ignorava o progresso que já está salvo:
                 // quem parou no E14 da T2 reencontrava "Assistir T1 E1"
                 const progresso = progressService.getSeries(String(contentId));
@@ -766,7 +779,7 @@ export function ContentDetailModal({
             }
         }
     }, [isOpen, focusZone, contentType, seasons.length, episodes.length, episodeFocusIndex,
-        hasVersions, versions?.length, hasCollection, saga?.itens.length, hasTrailer, temMaisSinopse]);
+        hasVersions, versions?.length, hasCollection, saga?.itens.length, hasTrailer, temMaisSinopse, loading]);
 
     // Item completo pra salvar em Favoritos/Minha Lista (com pôster e título —
     // a página de listas depende desses campos pra renderizar o card)
@@ -873,7 +886,7 @@ export function ContentDetailModal({
         // O overlay do trailer tem hook PRÓPRIO. O listener do useTVNavigation
         // é global no window: dois hooks ligados = uma tecla, duas ações — a
         // armadilha mais recorrente deste repositório.
-        enabled: isOpen && !trailerAberto
+        enabled: isOpen && !trailerAberto && ouveTeclas
     });
 
     // Helper function for episode titles
@@ -1178,7 +1191,7 @@ export function ContentDetailModal({
                             className={`action-btn play-btn ${focusZone === 'play' ? 'focused' : ''}`}
                             onClick={tocar}
                         >
-                            <span className="icon">▶</span>
+                            <span className="icon" aria-hidden="true">▶</span>
                             {/* Rótulo em <span>: sem gap em flex (Chromium 69) o texto
                                 solto colava no ícone. Antes da lista de episódios o
                                 botão não promete T1 E1: o OK espera, ou retoma o salvo. */}
@@ -1199,7 +1212,7 @@ export function ContentDetailModal({
                                 setRefresh(r => r + 1);
                             }}
                         >
-                            <span className="icon">{salvo ? '✓' : '+'}</span>
+                            <span className="icon" aria-hidden="true">{salvo ? '✓' : '+'}</span>
                             <span>{salvo ? 'Salvo' : 'Assistir Depois'}</span>
                         </button>
 
@@ -1211,6 +1224,7 @@ export function ContentDetailModal({
                                 setRefresh(r => r + 1);
                             }}
                             title={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
+                            aria-label={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
                         >
                             {favorito ? '♥' : '♡'}
                         </button>
@@ -1257,6 +1271,7 @@ export function ContentDetailModal({
                 <TrailerOverlay
                     youtubeKey={trailerKey}
                     title={contentData.name}
+                    enabled={ouveTeclas}
                     onClose={() => setTrailerAberto(false)}
                 />
             )}

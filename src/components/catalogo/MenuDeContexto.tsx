@@ -5,6 +5,7 @@
 
 import { useState } from 'react';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
+import { useFocusZone } from '../../contexts/FocusContext';
 
 export interface AcaoDoMenu {
     label: string;
@@ -19,8 +20,11 @@ interface Props {
 
 export function MenuDeContexto({ titulo, acoes, onFechar }: Props) {
     const [indice, setIndice] = useState(0);
+    // Aviso de lembrete na tela = zona 'overlay': o menu de baixo fica mudo
+    const { focusZone } = useFocusZone();
 
     useTVNavigation({
+        enabled: focusZone !== 'overlay',
         onNavigate: (direction) => {
             if (direction === 'up') setIndice(prev => Math.max(0, prev - 1));
             else if (direction === 'down') setIndice(prev => Math.min(acoes.length - 1, prev + 1));

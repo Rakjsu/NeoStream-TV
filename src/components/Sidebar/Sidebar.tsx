@@ -230,6 +230,7 @@ export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, fo
                         onMouseEnter={() => setHoveredItem('profile')}
                         onMouseLeave={() => setHoveredItem(null)}
                         onFocus={() => setFocusedIndex(menuItems.length)}
+                        aria-label={t('sidebar_profile' as TranslationKey)}
                         data-focusable="true"
                     >
                         <div className="profile-ring" />
@@ -259,6 +260,7 @@ export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, fo
                         onMouseEnter={() => setHoveredItem('logout')}
                         onMouseLeave={() => setHoveredItem(null)}
                         onFocus={() => setFocusedIndex(menuItems.length + 1)}
+                        aria-label={sairArmado ? t('sidebar_logout_confirm') : t('sidebar_logout')}
                         data-focusable="true"
                     >
                         <svg className="logout-icon" viewBox="0 0 24 24" fill="none" width="22" height="22">

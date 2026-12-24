@@ -46,13 +46,13 @@ export function installFakeStorage(quotaBytes = Infinity): FakeStorage {
 }
 
 /** Define o perfil ativo (os serviços leem isto pra escopar as chaves). */
-export function setPerfilAtivo(id: string | null): void {
+export function setPerfilAtivo(id: string | null, kids = false): void {
     if (id === null) {
         localStorage.removeItem('neostream_tv_profiles');
         return;
     }
     localStorage.setItem('neostream_tv_profiles', JSON.stringify({
-        profiles: [{ id, name: id, avatar: '👤', createdAt: '', lastUsed: '' }],
+        profiles: [{ id, name: id, avatar: '👤', ...(kids ? { isKids: true } : {}), createdAt: '', lastUsed: '' }],
         activeProfileId: id,
     }));
 }
