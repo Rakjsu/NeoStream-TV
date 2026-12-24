@@ -29,7 +29,7 @@
 .wizard-steps > * {
     margin: 4px 10px;
     font-size: 15px;
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--text-muted);
 }
 
 .wizard-done,
@@ -52,7 +52,7 @@
 .wizard-help {
     margin: 14px auto 0;
     max-width: 640px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 19px;
     line-height: 1.5;
 }
@@ -88,7 +88,7 @@
 
 .wizard-option.tv-focused {
     background: var(--ns-accent);
-    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring-vao);
     transform: scale(1.05);
 }
 
@@ -101,6 +101,6 @@
 
 .wizard-footer {
     margin-top: 46px;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 16px;
 }

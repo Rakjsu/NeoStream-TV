@@ -62,7 +62,7 @@
 .agenda-empty {
     padding: 48px 24px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-muted);
     font-size: 17px;
 }
 
@@ -104,7 +104,7 @@
 
 .agenda-time {
     min-width: 122px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
@@ -138,7 +138,7 @@
     justify-content: center;
     padding: 12px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 13px;
 }
 
@@ -156,7 +156,7 @@
 
 /* Programa mais velho que o arquivo do canal (T056) */
 .agenda-badge-expired {
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 14px;
     font-weight: 700;
     white-space: nowrap;

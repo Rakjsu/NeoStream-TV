@@ -52,7 +52,7 @@
 }
 
 .gs-input::placeholder {
-    color: rgba(255, 255, 255, 0.35);
+    color: var(--text-muted);
 }
 
 .gs-close {
@@ -76,7 +76,7 @@
 .gs-empty {
     padding: 40px 20px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-muted);
     font-size: 17px;
 }
 
@@ -111,7 +111,7 @@
 
 .gs-result-type {
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-muted);
     border: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 6px;
     padding: 2px 8px;
@@ -123,7 +123,7 @@
     justify-content: center;
     padding: 12px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 13px;
 }
 
