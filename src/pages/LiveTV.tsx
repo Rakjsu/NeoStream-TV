@@ -1020,7 +1020,19 @@ export function LiveTV() {
 
     // Color keys: 🔴 só-EPG · 🟢 aleatório · 🟡 favorito · 🔵 ocultar
     const handleAction = (action: string) => {
-        if (action === 'red') {
+        if (action === 'guide') {
+            setShowGuide(true);
+        } else if (action === 'info') {
+            // A agenda é da ficha: no preview o canal já está escolhido; na
+            // grade a ficha abre com o foco no botão da Agenda. Na barra de
+            // cima não há canal em foco: nada a abrir
+            const channel = focusArea === 'preview' ? selectedChannel : focusArea === 'channels' ? filteredStreams[safeChannelIndex] : null;
+            if (!channel) return;
+            setSelectedChannel(channel);
+            setFocusArea('preview');
+            setPreviewFocus('agenda');
+            setShowAgenda(true);
+        } else if (action === 'red') {
             toggleOnlyEpg();
         } else if (action === 'green') {
             randomZap();
