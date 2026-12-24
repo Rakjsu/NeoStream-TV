@@ -197,6 +197,7 @@ export function PinPrompt({ title, hint, onSubmit, onCancel, confirmLabel, paren
                             key={keyId}
                             className={`pin-key ${keyId === 'ok' ? 'pin-key-ok' : ''} ${index === padIndex ? 'tv-focused' : ''} ${travado ? 'pin-key-locked' : ''}`}
                             onClick={() => press(keyId)}
+                            aria-label={keyId === 'del' ? 'Apagar' : keyId === 'ok' ? 'Confirmar' : undefined}
                         >
                             {keyId === 'del' ? '⌫' : keyId === 'ok' ? '✓' : keyId}
                         </button>

@@ -934,7 +934,7 @@ export function ContentDetailModal({
         >
             <div className={`modal-container ${isClosing ? 'closing' : ''}`}>
                 {/* Close Button */}
-                <button className={`modal-close-btn ${focusZone === 'close' ? 'focused' : ''}`} onClick={handleClose}>
+                <button className={`modal-close-btn ${focusZone === 'close' ? 'focused' : ''}`} onClick={handleClose} aria-label="Fechar">
                     X
                 </button>
 

@@ -98,6 +98,7 @@ export const KEYS_PREFERENCIAS = [
     'neostream_live_only_epg',
     'neostream_group_variants',
     'neostream_boot_last_channel',
+    'neostream_ask_profile_on_boot',
     'neostream_hide_watched',
     'neostream_burnin_dimmer',
 ] as const;

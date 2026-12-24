@@ -28,6 +28,8 @@ type Listener = (reminder: Reminder) => void;
 
 let listeners: Listener[] = [];
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+// Ids cujo timer foi parado por suspender(): o reset(true) seguinte os trata como armados
+const suspensos = new Set<string>();
 
 // Ids em memória: o guia pergunta `has()` por bloco desenhado, a cada render e
 // a cada tecla. O localStorage segue sendo a verdade; a chave do perfil vai
@@ -186,10 +188,22 @@ export const reminderService = {
      * perfil que acabou de entrar. Sem isto o aviso de um perfil disparava
      * dentro de outro — e os lembretes do novo perfil nunca eram agendados.
      */
+    /**
+     * Para os timers sem mexer na lista guardada (a escolha de perfil cobre a
+     * tela: ninguém veria o aviso, que sairia da lista sem ser visto). O
+     * reset() seguinte rearma e avisa os que venceram nesse meio-tempo.
+     */
+    suspender(): void {
+        for (const id of timers.keys()) suspensos.add(id);
+        for (const timer of timers.values()) clearTimeout(timer);
+        timers.clear();
+    },
+
     reset(avisarAtrasados = false): void {
         // Só quem tinha timer armado: o lembrete que já estava "no ar" ao ligar
         // a TV não tem timer e não pode reavisar a cada volta
-        const armados = avisarAtrasados ? new Set(timers.keys()) : undefined;
+        const armados = avisarAtrasados ? new Set([...timers.keys(), ...suspensos]) : undefined;
+        suspensos.clear();
         for (const timer of timers.values()) clearTimeout(timer);
         timers.clear();
         reminderService.init(armados);

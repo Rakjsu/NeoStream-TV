@@ -11,6 +11,7 @@ import { HerancaDeProvedor } from '../components/HerancaDeProvedor';
 import { sectionVisibility, type SecoesVisiveis } from '../services/sectionVisibility';
 import { epgOffset } from '../services/epgService';
 import { bootLastChannel } from '../services/liveExtras';
+import { escolhaDePerfil } from '../services/escolhaDePerfil';
 import { qualityCap, QUALITY_CAPS, type QualityCap } from '../services/playerPrefs';
 import { playbackPrefs, BUFFER_PROFILES, BUFFER_LABELS, type BufferProfile } from '../services/playbackPrefs';
 import { a11yService, TEXT_SCALES, type ContrastMode, type TextScale } from '../services/a11yService';
@@ -31,7 +32,7 @@ import './Settings.css';
 type FocusZone =
     | 'bg' | 'accent' | 'lang' | 'playlists'
     | 'showtv' | 'showvod'
-    | 'epgoffset' | 'bootlast'
+    | 'epgoffset' | 'bootlast' | 'askprofile'
     | 'qualitycap' | 'autonext' | 'resume' | 'buffer'
     | 'contrast' | 'textscale' | 'motion' | 'burnin'
     | 'account'
@@ -43,7 +44,7 @@ type FocusZone =
 const ZONES: FocusZone[] = [
     'bg', 'accent', 'lang', 'playlists',
     'showtv', 'showvod',
-    'epgoffset', 'bootlast',
+    'epgoffset', 'bootlast', 'askprofile',
     'qualitycap', 'autonext', 'resume', 'buffer',
     'contrast', 'textscale', 'motion', 'burnin',
     'account',
@@ -112,6 +113,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     // TV ao vivo: fuso do EPG (item 15) + boot no último canal (item 14)
     const [epgOffsetHours, setEpgOffsetHours] = useState(() => epgOffset.get());
     const [bootLast, setBootLast] = useState(() => bootLastChannel.get());
+    const [askProfile, setAskProfile] = useState(() => escolhaDePerfil.get());
     // Teto global de qualidade (item 47): rede fraca não aguenta 1080p
     const [cap, setCap] = useState<QualityCap>(() => qualityCap.get());
 
@@ -326,6 +328,10 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 const next = direction === 'right';
                 bootLastChannel.set(next);
                 setBootLast(next);
+            } else if (focusZone === 'askprofile') {
+                const next = direction === 'right';
+                escolhaDePerfil.set(next);
+                setAskProfile(next);
             } else if (focusZone === 'autonext') {
                 const next = direction === 'right';
                 playbackPrefs.set({ autoNextEpisode: next });
@@ -426,6 +432,12 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             else if (focusZone === 'bootlast') {
                 setBootLast(prev => {
                     bootLastChannel.set(!prev);
+                    return !prev;
+                });
+            }
+            else if (focusZone === 'askprofile') {
+                setAskProfile(prev => {
+                    escolhaDePerfil.set(!prev);
                     return !prev;
                 });
             }
@@ -577,6 +589,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             showvod: 'sec-playlists',
             epgoffset: 'sec-tv',
             bootlast: 'sec-tv',
+            askprofile: 'sec-tv',
             qualitycap: 'sec-player',
             autonext: 'sec-player',
             resume: 'sec-player',
@@ -904,6 +917,15 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                             {bootLast ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
+                    <div className={`settings-row ${focusZone === 'askprofile' ? 'settings-row-foco' : ''}`}>
+                        <span className="settings-label">Perguntar quem está assistindo ao ligar</span>
+                        <span className={`settings-value ${focusZone === 'askprofile' ? 'focused' : ''} ${askProfile ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
+                            {askProfile ? 'Ligado' : 'Desligado'}
+                        </span>
+                    </div>
+                    <p className="settings-muted">
+                        Só pergunta se houver um perfil além de Principal e Kids, ou algum perfil com PIN.
+                    </p>
                 </section>
 
                 {/* Reprodução */}
