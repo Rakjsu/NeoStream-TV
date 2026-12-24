@@ -260,7 +260,8 @@ function adotar(c: Ctx): void {
     // lugar certo; buscar a posição guardada na falha desfaria o pulo da pessoa.
     if (deAberta) e.posRetomar = null;
     const alvo = e.posRetomar;
-    novoVigia(c, alvo ?? undefined);
+    if (deAberta && e.vigia) e.vigia = { ...e.vigia, paradoMs: 0, ticks: 0 };
+    else novoVigia(c, alvo ?? undefined);
     if (alvo != null) {
         c.fx.push({ tipo: 'buscar', pos: alvo });
         e.posRetomar = null;
@@ -323,7 +324,11 @@ function falhar(c: Ctx, causa: Causa, origem: 'timer' | 'pipeline', hls = false)
 
     // Primeira falha de rede do hls.js com o vídeo aberto: o buffer ainda segura
     // a imagem e uma oscilação curta se resolve religando a carga, sem recarga.
-    if (causa === 'network' && hls && e.fase === 'aberta' && !e.religou) {
+    // (não com a imagem já parada há STALL_MS: aí a falha conta, senão o laço religar/trecho não tem fim)
+    const v = e.vigia;
+    const imagemParada = !!v && !s.paused && !s.fim && Math.abs(s.pos - v.pos) <= 0.1
+        && v.paradoMs + (s.t - v.t) >= STALL_MS;
+    if (causa === 'network' && hls && e.fase === 'aberta' && !e.religou && !imagemParada) {
         e.religou = true;
         armar(c, 'religar', RELIGAR_MS);
         c.fx.push({ tipo: 'religar' });
@@ -366,7 +371,8 @@ function falhar(c: Ctx, causa: Causa, origem: 'timer' | 'pipeline', hls = false)
     e.fase = 'esperando';
     // Falha antes do manifesto abrir (lista null) não apaga a que já se conhecia
     e.listaNaFalha = s.lista ?? e.listaNaFalha;
-    e.vigia = null;
+    // A espera nascida com o vídeo aberto guarda o vigia: a imagem já andada não se perde
+    if (!e.deAberta) e.vigia = null;
     e.abertaT = null;
     e.religou = false;
     e.pendente = false;
@@ -544,7 +550,10 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
 
         case 'timer': {
             if (fase === 'carregando') {
-                const restante = SILENCIO_MS - Math.max(0, s.t - e.byteT); // relógio corrigido para trás vale 0
+                // Relógio da TV corrigido para trás: traz os marcos para o relógio novo antes da conta
+                e.byteT = Math.min(e.byteT, s.t);
+                e.cargaT = Math.min(e.cargaT, s.t);
+                const restante = SILENCIO_MS - (s.t - e.byteT);
                 // Chegou byte no meio: o prazo recomeça. Mas byte pingando não vale para sempre
                 if (restante > 0 && s.t - e.cargaT < TETO_CARGA_MS) armar(c, 'silencio', restante);
                 else falhar(c, 'network', 'timer');
@@ -615,7 +624,7 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
             // Só arquivo e replay têm posição a retomar; com o vídeo ainda aberto a posição
             // viva é lida na saída da espera (capturar)
             if (e.vivo && e.fonte === 'principal') return nada;
-            if (fase === 'carregando' || (fase === 'esperando' && !e.deAberta)) {
+            if (fase === 'carregando' || fase === 'erro' || (fase === 'esperando' && !e.deAberta)) {
                 e.posRetomar = ev.pos > POSICAO_MINIMA ? ev.pos : null;
             } else return nada;
             break;
@@ -674,7 +683,8 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
 
 /** Primeira carga da fonte, sem falha nenhuma: aqui o OK repetido não vira pausa. */
 export const primeiraCarga = (e: Estado): boolean =>
-    e.fase === 'carregando' && e.fonte === 'principal' && e.viu.principal === 0 && e.tentativa === 0;
+    e.fase === 'carregando' && e.fonte === 'principal' && e.tentativa === 0
+    && (e.viu.principal === 0 || !e.recuperou);
 
 /** O que a tela mostra, sem que ela precise entender a máquina. */
 export interface Vista {

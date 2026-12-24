@@ -1169,3 +1169,80 @@ describe('ajustes da 5ª revisão (cada achado, uma sequência)', () => {
         expect(viewDe(estadoInicial({ vivo: true, autoPlay: true, src: 'a', t: 0 })).parada).toBe(false);
     });
 });
+
+describe('ajustes da 6ª revisão (cada achado, uma sequência)', () => {
+    it('canal saudável com falhas de rede a cada 14 s e trecho tardio nunca é derrubado', () => {
+        const sim = new Sim({ vivo: true });
+        sim.abrir();
+        for (let i = 0; i < 40; i++) {
+            sim.lista = i;
+            sim.falha('network', true);
+            sim.avancar(6000, true); // religar vence (5 s) e a espera 1/4 nasce com o vídeo aberto
+            sim.lista = i + 0.5; // a lista andou
+            sim.enviar({ tipo: 'byte', trecho: true }); // trecho tardio: adota, sem recarregar
+            sim.avancar(8000, true);
+            expect(sim.e.fase).toBe('aberta');
+        }
+        expect(sim.foi('recarregar')).toBe(false);
+        expect(sim.foi('desistir')).toBe(false);
+    });
+
+    it('imagem parada há 12 s com bytes chegando: o religar leve não se repete, a falha conta (sem laço sem limite)', () => {
+        const sim = new Sim({ vivo: false });
+        sim.abrir();
+        for (let i = 0; i < 14; i++) { sim.avancar(1000); sim.enviar({ tipo: 'byte', trecho: true }); } // imagem parada, trechos chegam
+        expect(sim.e.fase).toBe('aberta');
+        // falhas de rede com trecho no meio e a imagem sempre parada
+        for (let i = 0; i < 40 && sim.e.tentativa === 0; i++) {
+            sim.falha('network', true);
+            sim.enviar({ tipo: 'byte', trecho: true });
+            sim.avancar(500);
+            sim.enviar({ tipo: 'byte', trecho: true });
+        }
+        expect(sim.e.tentativa).toBeGreaterThan(0);
+    });
+
+    it('relógio corrigido para trás: o silêncio vence em até 2 prazos, não no tamanho da correção', () => {
+        const sim = new Sim({ vivo: false });
+        sim.t -= 3_600_000;
+        sim.enviar({ tipo: 'timer', id: sim.e.timer!.id }); // 1º vencimento depois da correção: rearma
+        sim.avancar(2 * SILENCIO_MS);
+        expect(sim.e.tentativa).toBe(1);
+    });
+
+    it('OK a mais depois de VOLTAR AO VIVO, do standby e de Tentar de novo não vira pausa', () => {
+        // Tentar de novo (canal que já tocava, tela de erro)
+        const a = new Sim({ vivo: true });
+        a.abrir();
+        for (let i = 0; i < 6 && a.e.fase !== 'erro'; i++) { a.falha('network'); a.avancar(20000); }
+        expect(a.e.fase).toBe('erro');
+        a.enviar({ tipo: 'pessoa_tenta' });
+        expect(a.e.fase).toBe('carregando');
+        expect(primeiraCarga(a.e)).toBe(true);
+        expect(viewDe(a.e).pelaIntencao).toBe(false);
+        // volta do standby
+        const b = new Sim({ vivo: true });
+        b.abrir();
+        b.enviar({ tipo: 'tela', acesa: false });
+        b.enviar({ tipo: 'tela', acesa: true });
+        expect(b.e.fase).toBe('carregando');
+        expect(primeiraCarga(b.e)).toBe(true);
+        // VOLTAR AO VIVO descartando o replay
+        const c = new Sim({ vivo: true });
+        c.abrir();
+        c.enviar({ tipo: 'pessoa_pausa', replayUrl: 'r' });
+        c.enviar({ tipo: 'pessoa_ao_vivo' });
+        expect(c.e.fonte).toBe('principal');
+        expect(primeiraCarga(c.e)).toBe(true);
+    });
+
+    it('pessoa_pulou com a tela de erro no ar: o OK reabre no ponto novo', () => {
+        const sim = new Sim({ vivo: false });
+        sim.pos = 1802;
+        sim.abrir();
+        for (let i = 0; i < 6 && sim.e.fase !== 'erro'; i++) { sim.falha('network'); sim.avancar(20000); sim.meta(); }
+        expect(sim.e.fase).toBe('erro');
+        sim.enviar({ tipo: 'pessoa_pulou', pos: 1832 });
+        expect(sim.e.posRetomar).toBe(1832);
+    });
+});

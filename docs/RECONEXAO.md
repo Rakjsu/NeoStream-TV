@@ -81,3 +81,15 @@ o executor tem fila (evento que chega durante a execução, como o `loadedmetada
 - **Primeira carga** (sem falha): o OK repetido não é pausa (`primeiraCarga`), como era na main.
 - `fonte` zera também os contadores do adaptador (trechos ilegíveis, marca de byte); o `emptied` do `<video>`
   ressincroniza o ícone play/pause.
+
+## Ajustes da 6ª revisão
+
+- **Vigia na espera `deAberta`**: `falhar` só zera o vigia se o vídeo não estava aberto; `adotar` o mantém
+  (zera só `paradoMs` e `ticks`). A imagem já andada não se perde, então falha de rede a cada ~14 s com trecho
+  tardio não derruba canal saudável.
+- **Religar leve com a imagem parada há `STALL_MS`** não acontece: a falha conta (sem laço sem limite).
+- **Relógio para trás**: no vencimento em `carregando`, `byteT` e `cargaT` descem para o relógio novo antes da
+  conta; o aviso sai no prazo, não no tamanho da correção.
+- **Primeira carga** vale também para recargas sem falha de canal que já tocou (`!recuperou`): VOLTAR AO VIVO,
+  volta do standby e "Tentar de novo". A tecla MediaPause pausa também em `carregando` com `quer = tocar`.
+- **`pessoa_pulou` na fase `erro`** atualiza `posRetomar`: o OK reabre no ponto novo.

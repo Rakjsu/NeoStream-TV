@@ -1018,6 +1018,16 @@ export function VideoPlayer({
         return !!videoRef.current && !videoRef.current.paused;
     }, [estadoRef]);
 
+    // Pausa da pessoa. Canal ao vivo com catch-up: troca pro timeshift do instante da
+    // pausa, então retomar continua de onde parou (item 8)
+    const pedirPausa = useCallback(() => {
+        const url = isLiveContent && estadoRef.current.fonte === 'principal' && onRequestPauseLive
+            ? onRequestPauseLive(Date.now())
+            : null;
+        enviar({ tipo: 'pessoa_pausa', replayUrl: url });
+        if (url) setIsBehindLive(true);
+    }, [isLiveContent, onRequestPauseLive, enviar, estadoRef]);
+
     const togglePlay = useCallback(() => {
         const video = videoRef.current;
         if (!video) return;
@@ -1029,14 +1039,8 @@ export function VideoPlayer({
             enviar({ tipo: 'pessoa_toca' });
             return;
         }
-        // Canal ao vivo com catch-up: troca pro timeshift do instante da
-        // pausa, então retomar continua de onde parou (item 8)
-        const url = isLiveContent && estadoRef.current.fonte === 'principal' && onRequestPauseLive
-            ? onRequestPauseLive(Date.now())
-            : null;
-        enviar({ tipo: 'pessoa_pausa', replayUrl: url });
-        if (url) setIsBehindLive(true);
-    }, [isLiveContent, onRequestPauseLive, enviar, estaTocando, estadoRef]);
+        pedirPausa();
+    }, [enviar, estaTocando, estadoRef, pedirPausa]);
 
     const seek = useCallback((time: number) => {
         const video = videoRef.current;
@@ -1105,7 +1109,10 @@ export function VideoPlayer({
                 if (!estaTocando()) togglePlay();
             } else if (key === 'MediaPause' || code === 19) {
                 event.preventDefault();
-                if (estaTocando()) togglePlay();
+                // A tecla dedicada pausa também a primeira carga (quer tocar), onde o OK vira play
+                const st = estadoRef.current;
+                if (st.fase === 'erro') return;
+                if (estaTocando() || (st.fase === 'carregando' && st.quer === 'tocar')) pedirPausa();
             } else if (key === 'MediaStop' || code === 413) {
                 event.preventDefault();
                 handleClose();
@@ -1148,7 +1155,7 @@ export function VideoPlayer({
         };
         window.addEventListener('keydown', handleMediaKeys);
         return () => window.removeEventListener('keydown', handleMediaKeys);
-    }, [togglePlay, estaTocando, handleClose, nudgeSeek, isLiveContent, canGoNext, canGoPrevious,
+    }, [togglePlay, estaTocando, pedirPausa, estadoRef, handleClose, nudgeSeek, isLiveContent, canGoNext, canGoPrevious,
         onNextEpisode, onPreviousEpisode, canZap, currentChannelId, onSwitchChannel,
         resetHideControlsTimer, teclasAtivas, cancelZap]);
 
