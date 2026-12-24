@@ -204,6 +204,7 @@ const PLAYER = `
   <div class="video-player-controls"><div class="controls-etiqueta">Pausar</div>
     <div class="player-mini-epg"><span class="mini-epg-time">20:00</span><div class="mini-epg-next">A seguir: Novela</div></div>
     <div class="progress-container"><div class="seek-hint">OK</div></div>
+    <span class="time-display">0:01 / 1:52:00</span><span class="live-badge live-badge-behind">Voltar ao vivo</span>
     <button class="control-btn quality-btn"><span class="quality-label">1080p</span></button></div>
   <div class="seek-osd"><span class="seek-osd-step">passo de 10s</span></div>
   <div class="radio-stage"><div class="radio-hint">CH+ / CH−</div></div>
@@ -297,6 +298,8 @@ const PISOS: Array<[string, string, number]> = [
     ['player', '.quality-bitrate', SELO],
     ['player', '.quality-menu-hint', SELO],
     ['player', '.controls-etiqueta', LEITURA],
+    ['player', '.time-display', LEITURA],
+    ['player', '.live-badge-behind', LEITURA],
     ['player', '.mini-epg-time', SELO],
     ['player', '.mini-epg-next', SELO],
     ['player', '.seek-hint', SELO],

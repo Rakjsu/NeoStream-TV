@@ -217,7 +217,7 @@ function LogoCanal({ src, alt, className, classeVazio, vazio }: {
 }) {
     const [quebrada, setQuebrada] = useState<string | null>(null);
     if (!src || quebrada === src) return <div className={classeVazio}>{vazio}</div>;
-    return <img decoding="async" className={className} src={src} alt={alt} onError={() => setQuebrada(src)} />;
+    return <img key={src} decoding="async" className={className} src={src} alt={alt} onError={() => setQuebrada(src)} />;
 }
 
 function formatClock(ms: number): string {
@@ -412,8 +412,12 @@ export function VideoPlayer({
     // derivados do conteúdo precisam resetar aqui, no render (padrão React
     // de ajuste durante render; effect com setState síncrono é proibido).
     const [lastSrc, setLastSrc] = useState(src);
+    // Logo e nome na tela de carregando só até a primeira imagem desta fonte:
+    // engasgo no meio do programa mostra só o anel, sem cobrir a cena
+    const [jaTocou, setJaTocou] = useState(false);
     if (src !== lastSrc) {
         setLastSrc(src);
+        setJaTocou(false);
         if (canZap && title) setZapBanner({ num: channelList?.find(c => c.stream_id === currentChannelId)?.num, name: title });
         setLoading(true);
         setDigitBuffer('');
@@ -526,6 +530,7 @@ export function VideoPlayer({
             // `playing`/`loadedmetadata` do vídeo antigo seriam tomados pela carga nova
             recarregar: () => {
                 setLoading(true);
+                setJaTocou(false);
                 const video = videoRef.current;
                 video?.pause();
                 cleanup();
@@ -690,6 +695,12 @@ export function VideoPlayer({
         return () => clearTimeout(timeout);
     }, [avisoNumero]);
 
+    const varianteDigitadaRef = useRef<number | null>(null);
+    // Mexer na lista (ou fechá-la) descarta a variante digitada que esperava o OK
+    useEffect(() => {
+        varianteDigitadaRef.current = null;
+    }, [zapIndex, playerFocus]);
+
     // Digit-jump: número digitado vira canal após pequena pausa. Na lista
     // agrupada o canal pode ser uma variante escondida (FHD/HD/SD): a troca
     // por id funciona do mesmo jeito, só a linha da lista não existe.
@@ -702,9 +713,16 @@ export function VideoPlayer({
             setDigitBuffer('');
             const index = indiceDoNumero(channelList, num);
             const naLista = playerFocusRef.current === 'zap-list';
-            const variante = index < 0 && !naLista ? indiceDoNumero(variantesDaLista, num) : -1;
+            const variante = index < 0 ? indiceDoNumero(variantesDaLista, num) : -1;
             if (index < 0 && variante < 0) {
-                setAvisoNumero(`Canal ${num} não encontrado`);
+                setAvisoNumero(`Canal ${num} não está nesta lista`);
+                return;
+            }
+            if (naLista && index < 0) {
+                // Variante escondida pelo agrupamento: não há linha para acender,
+                // então o OK seguinte troca para ela (T004: quem troca é o OK)
+                varianteDigitadaRef.current = variantesDaLista![variante].stream_id;
+                setAvisoNumero(`Canal ${num}: OK troca`);
                 return;
             }
             // Com a lista 📺 aberta o número só leva o FOCO ao canal (T004):
@@ -755,7 +773,12 @@ export function VideoPlayer({
         const timeout = setTimeout(() => {
             if (!playing || menu) return;
             if (playerFocusRef.current === 'seekbar') {
-                if (seekTargetRef.current != null) return;
+                if (seekTargetRef.current != null) {
+                    // Pulo ainda pendente: esconder agora o deixaria às cegas, mas sair
+                    // sem rearmar prendia a barra na frente do filme para sempre
+                    setActivityTick(tick => tick + 1);
+                    return;
+                }
                 setPlayerFocus('controls');
             }
             setShowControls(false);
@@ -1005,7 +1028,10 @@ export function VideoPlayer({
             }
         };
         const handleWaiting = () => setLoading(true);
-        const handlePlaying = () => setLoading(false);
+        const handlePlaying = () => {
+            setLoading(false);
+            setJaTocou(true);
+        };
         const handleCanPlay = () => setLoading(false);
 
         video.addEventListener('play', handlePlay);
@@ -1174,10 +1200,16 @@ export function VideoPlayer({
                 handleClose();
             } else if (key === 'MediaRewind' || code === 412) {
                 event.preventDefault();
-                if (!isLiveContent) nudgeSeek(-1);
+                if (!isLiveContent) {
+                    nudgeSeek(-1);
+                    if (playerFocusRef.current === 'seekbar') resetHideControlsTimer();
+                }
             } else if (key === 'MediaFastForward' || code === 417) {
                 event.preventDefault();
-                if (!isLiveContent) nudgeSeek(1);
+                if (!isLiveContent) {
+                    nudgeSeek(1);
+                    if (playerFocusRef.current === 'seekbar') resetHideControlsTimer();
+                }
             } else if (key === 'MediaTrackNext' || code === 10233) {
                 event.preventDefault();
                 if (canGoNext) onNextEpisode?.();
@@ -1357,6 +1389,12 @@ export function VideoPlayer({
         }
     }
 
+    // A lista rola com o foco: linha fora da janela é escolha às cegas
+    useEffect(() => {
+        if (!menu) return;
+        containerRef.current?.querySelector('.quality-menu-item.focused')?.scrollIntoView?.({ block: 'nearest' });
+    }, [menu, menuIndex]);
+
     const MENU_TITLES: Record<MenuId, string> = {
         root: 'Opções',
         quality: 'Qualidade',
@@ -1367,7 +1405,8 @@ export function VideoPlayer({
 
     // Execute focused control action
     const executeControlAction = useCallback(() => {
-        switch (focusedControl) {
+        // Foco órfão (o botão sumiu, ex.: golive) age como o play
+        switch (getControlButtons().includes(focusedControl) ? focusedControl : 'play') {
             case 'prev':
                 onPreviousEpisode?.();
                 break;
@@ -1393,7 +1432,7 @@ export function VideoPlayer({
                 cycleAspect();
                 break;
         }
-    }, [focusedControl, onPreviousEpisode, togglePlay, onNextEpisode, openMenu, openZapList, cycleSleep, cycleAspect, seekToLive]);
+    }, [focusedControl, getControlButtons, onPreviousEpisode, togglePlay, onNextEpisode, openMenu, openZapList, cycleSleep, cycleAspect, seekToLive]);
 
     // TV Navigation handler
     const handleNavigate = useCallback((direction: 'up' | 'down' | 'left' | 'right') => {
@@ -1488,11 +1527,20 @@ export function VideoPlayer({
             // linha acesa: quem digita 33 e aperta OK quer o 33. Número que
             // não existe só some — trocar pra linha acesa seria um canal que
             // ninguém pediu.
-            const alvo = digitBuffer ? indiceDoNumero(channelList, Number(digitBuffer)) : zapIndex;
-            if (digitBuffer && alvo < 0) setAvisoNumero(`Canal ${Number(digitBuffer)} não encontrado`);
+            const num = Number(digitBuffer);
+            const alvo = digitBuffer ? indiceDoNumero(channelList, num) : zapIndex;
+            // Variante escondida pelo agrupamento: digitada agora ou já avisada
+            const idVariante = digitBuffer
+                ? (alvo < 0 ? variantesDaLista?.[indiceDoNumero(variantesDaLista, num)]?.stream_id ?? null : null)
+                : varianteDigitadaRef.current;
+            if (digitBuffer && alvo < 0 && idVariante == null) setAvisoNumero(`Canal ${num} não está nesta lista`);
             setDigitBuffer('');
             const channel = channelList?.[alvo];
-            if (channel) {
+            if (idVariante != null) {
+                varianteDigitadaRef.current = null;
+                onSwitchChannel?.(idVariante);
+                closeZapList();
+            } else if (channel) {
                 onSwitchChannel?.(channel.stream_id);
                 closeZapList();
             }
@@ -1508,7 +1556,7 @@ export function VideoPlayer({
             executeControlAction();
         }
     }, [playerFocus, menuIndex, menuEntries, executeControlAction, resetHideControlsTimer,
-        channelList, zapIndex, onSwitchChannel, closeZapList, commitSeek, togglePlay, digitBuffer,
+        channelList, variantesDaLista, zapIndex, onSwitchChannel, closeZapList, commitSeek, togglePlay, digitBuffer,
         stillWatching, confirmStillWatching, showControls, error, tentarDeNovo]);
 
     const handleBack = useCallback(() => {
@@ -1595,14 +1643,24 @@ export function VideoPlayer({
     // showControls): ficavam por cima da lista e cada seta os reacendia
     const barraVisivel = showControls && playerFocus !== 'zap-list';
     // Um só foco aceso: com a tela de erro o OK é "Tentar de novo"
-    const botaoFocado = (botao: ControlButton) => focusedControl === botao && playerFocus === 'controls' && !error;
+    const focoEfetivo: ControlButton = getControlButtons().includes(focusedControl) ? focusedControl : 'play';
+    const botaoFocado = (botao: ControlButton) => focoEfetivo === botao && playerFocus === 'controls' && !error;
+    // Arquivo da TV ao vivo: ⏮/⏭ levam a outro programa do canal, não a episódio
+    const ehArquivoDoCanal = !!logo || !!contentKey?.startsWith('live-');
     const etiquetaDoBotao = (botao: ControlButton): string => {
         switch (botao) {
-            case 'prev': return 'Episódio anterior';
+            case 'prev': return ehArquivoDoCanal ? 'Programa anterior' : 'Episódio anterior';
             case 'play': return mostraPausa ? 'Pausar' : 'Reproduzir';
             case 'golive': return 'Voltar ao vivo';
-            case 'next': return 'Próximo episódio';
-            case 'options': return 'Opções: qualidade, áudio e legendas';
+            case 'next': return ehArquivoDoCanal ? 'Próximo programa' : 'Próximo episódio';
+            case 'options': {
+                const itens = [
+                    qualityLevels.length > 0 && 'qualidade',
+                    audioTracks.length > 1 && 'áudio',
+                    subtitleTracks.length > 0 && 'legendas',
+                ].filter(Boolean);
+                return itens.length ? `Opções: ${itens.join(', ')}` : 'Opções';
+            }
             case 'channels': return 'Lista de canais';
             case 'sleep': return `Timer de desligamento: ${sleepRemainingMin != null ? `${sleepRemainingMin} min` : 'desligado'}`;
             case 'aspect': return `Proporção da imagem: ${ASPECT_LABELS[aspectMode]}`;
@@ -1648,7 +1706,7 @@ export function VideoPlayer({
                         <LogoCanal src={poster} alt={title || 'Rádio'} className="radio-logo" classeVazio="radio-logo radio-logo-fallback" vazio="📻" />
                         <div className="radio-name">{title}</div>
                         <RadioClock />
-                        <div className="radio-hint">CH+ / CH− trocam de estação</div>
+                        <div className="radio-hint">{loading && !error ? 'Carregando...' : 'CH+ / CH− trocam de estação'}</div>
                     </div>
                 )}
             </div>
@@ -1763,9 +1821,9 @@ export function VideoPlayer({
             )}
 
             {/* Loading Spinner */}
-            {loading && !error && (
+            {loading && !error && !isRadio && (
                 <div className="video-player-loading">
-                    {logoDoCanal && (
+                    {logoDoCanal && !jaTocou && !reconnecting && (
                         <>
                             <LogoCanal src={logoDoCanal} alt="" className="loading-logo" classeVazio="loading-logo loading-logo-fallback" vazio="📺" />
                             {title && <div className="loading-nome">{title}</div>}
@@ -1835,7 +1893,7 @@ export function VideoPlayer({
             <div className={`video-player-controls ${barraVisivel ? 'visible' : 'hidden'}`}>
                 {/* Nome e estado do botão focado: os botões são só desenho (item 38) */}
                 {barraVisivel && playerFocus === 'controls' && !error && (
-                    <div className="controls-etiqueta" aria-live="polite">{etiquetaDoBotao(focusedControl)}</div>
+                    <div className={`controls-etiqueta ${['options', 'channels', 'sleep', 'aspect'].includes(focoEfetivo) ? 'controls-etiqueta-dir' : ''}`}>{etiquetaDoBotao(focoEfetivo)}</div>
                 )}
                 {/* Mini-EPG (live) */}
                 {isLiveContent && liveEpg?.now && (

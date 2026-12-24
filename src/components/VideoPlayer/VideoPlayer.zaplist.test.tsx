@@ -233,7 +233,7 @@ describe('VideoPlayer — lista 📺: dígitos levam o foco ao canal', () => {
         expect(listaAberta()).toBe(true);
         // O OK consumiu o número: ele some da tela na hora, não 1,4 s depois,
         // e no lugar dele fica o aviso de que o canal não existe
-        expect(document.querySelector('.digit-osd')?.textContent).toBe('Canal 555 não encontrado');
+        expect(document.querySelector('.digit-osd')?.textContent).toBe('Canal 555 não está nesta lista');
         expect(focado()).toBe('13');
     });
 

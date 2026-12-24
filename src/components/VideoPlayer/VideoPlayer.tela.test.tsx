@@ -128,6 +128,26 @@ describe('23 — barra de progresso não prende os controles na tela', () => {
     });
 });
 
+describe('23 — ⏩ segurado na barra não prende os controles', () => {
+    it('com o pulo pendente quando o prazo vence, os controles ainda somem depois', () => {
+        abrirFilme();
+        cima();
+        passar(3000);
+        for (let i = 0; i < 40; i++) { tecla('MediaFastForward', 417); passar(100); }
+        passar(3600000);
+        expect(barraVisivel(), 'os controles ficaram na frente do filme').toBe(false);
+    });
+
+    it('um ⏩ perto do fim do prazo também some depois', () => {
+        abrirFilme();
+        cima();
+        passar(5700);
+        tecla('MediaFastForward', 417);
+        passar(3600000);
+        expect(barraVisivel()).toBe(false);
+    });
+});
+
 describe('27 — lista de canais do player', () => {
     it('mostra 12 linhas e tira título e barra de cima da lista', () => {
         abrirAoVivo();
@@ -155,6 +175,17 @@ describe('28 — ao abrir o canal', () => {
         expect(tela.querySelector('img.loading-logo')?.getAttribute('src')).toBe('http://img.invalid/logo.png');
         expect(tela.textContent).toContain('Globo SP');
         expect(tela.textContent).toContain('Carregando...');
+    });
+
+    it('engasgo no meio do canal mostra só o anel, sem o logo por cima da imagem', () => {
+        abrirAoVivo({ poster: 'http://img.invalid/logo.png' });
+        act(() => { video().dispatchEvent(new Event('playing')); });
+        passar(60000);
+        act(() => { video().dispatchEvent(new Event('waiting')); });
+        const tela = document.querySelector('.video-player-loading')!;
+        expect(tela).not.toBeNull();
+        expect(tela.querySelector('img.loading-logo')).toBeNull();
+        expect(tela.textContent).not.toContain('Globo SP');
     });
 
     it('logo quebrado vira 📺 em vez do ícone de imagem quebrada', () => {
@@ -187,11 +218,11 @@ describe('28 — ao abrir o canal', () => {
 });
 
 describe('29 / T122 — número que não existe', () => {
-    it('avisa "Canal 402 não encontrado" por um instante e some', () => {
+    it('avisa "Canal 402 não está nesta lista" por um instante e some', () => {
         const trocas = abrirAoVivo();
         digitar('402');
         passar(1400);
-        expect(document.querySelector('.digit-osd')?.textContent).toBe('Canal 402 não encontrado');
+        expect(document.querySelector('.digit-osd')?.textContent).toBe('Canal 402 não está nesta lista');
         expect(trocas).toEqual([]);
         passar(1600);
         expect(document.querySelector('.digit-osd')).toBeNull();
@@ -204,6 +235,28 @@ describe('29 / T122 — número que não existe', () => {
         passar(1400);
         expect(trocas).toEqual([7777]);
         expect(document.querySelector('.digit-osd')).toBeNull();
+    });
+
+    it('com a lista aberta, a variante agrupada não é dada como inexistente e o OK troca', () => {
+        const variante: PlayerChannel = { stream_id: 7777, num: 402, name: 'Canal 402 HD' };
+        const trocas = abrirAoVivo({ variantesDaLista: [variante] });
+        act(() => { fireEvent.click(document.querySelector('button[title="Lista de canais"]')!); });
+        digitar('402');
+        passar(1400);
+        expect(document.querySelector('.digit-osd')?.textContent).not.toContain('não');
+        expect(trocas).toEqual([]);
+        ok();
+        expect(trocas).toEqual([7777]);
+        expect(document.querySelector('.zap-overlay')).toBeNull();
+    });
+
+    it('com a lista aberta, digitar a variante e dar OK logo troca para ela', () => {
+        const variante: PlayerChannel = { stream_id: 7777, num: 402, name: 'Canal 402 HD' };
+        const trocas = abrirAoVivo({ variantesDaLista: [variante] });
+        act(() => { fireEvent.click(document.querySelector('button[title="Lista de canais"]')!); });
+        digitar('402');
+        ok();
+        expect(trocas).toEqual([7777]);
     });
 
     it('número da própria lista continua trocando', () => {
@@ -220,7 +273,7 @@ describe('38 — cada botão diz o nome e o estado quando focado', () => {
         act(() => { video().dispatchEvent(new Event('play')); });
         expect(etiqueta()).toBe('Pausar');
         direita();
-        expect(etiqueta()).toBe('Opções: qualidade, áudio e legendas');
+        expect(etiqueta(), 'sem qualidade, áudio nem legendas a etiqueta não promete').toBe('Opções');
         direita();
         expect(etiqueta()).toBe('Lista de canais');
         direita();
@@ -239,6 +292,20 @@ describe('38 — cada botão diz o nome e o estado quando focado', () => {
         ok();
         expect(document.querySelector('.quality-menu')).not.toBeNull();
         expect(etiqueta()).toBeNull();
+    });
+});
+
+describe('38 — etiqueta só nomeia botão que está na tela', () => {
+    it('no filme o ⚙ sem faixas diz só "Opções" e a etiqueta de episódio é de episódio', () => {
+        abrirFilme();
+        direita();
+        expect(etiqueta()).toBe('Opções');
+    });
+
+    it('arquivo do programa chama ⏮/⏭ de programa', () => {
+        abrirAoVivo({ logo: 'http://img.invalid/l.png', src: 'http://provedor.invalid/timeshift/1.ts', isLive: false, contentType: 'movie', canGoPrevious: true, canGoNext: true, onNextEpisode: () => {}, onPreviousEpisode: () => {} } as never);
+        esquerda();
+        expect(etiqueta()).toBe('Programa anterior');
     });
 });
 

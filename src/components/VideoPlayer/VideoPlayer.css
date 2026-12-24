@@ -318,6 +318,11 @@
     text-overflow: ellipsis;
 }
 
+.controls-etiqueta-dir {
+    left: auto;
+    right: 24px;
+}
+
 /* Progress Bar Container */
 .progress-container {
     position: relative;
@@ -458,7 +463,7 @@
 /* Time Display */
 .time-display {
     color: white;
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 500;
     user-select: none;
 }
@@ -471,7 +476,7 @@
     padding: 4px 12px;
     background: linear-gradient(135deg, #ef4444, #dc2626);
     border-radius: 4px;
-    font-size: 12px;
+    font-size: 16px;
     font-weight: 700;
     color: white;
     text-transform: uppercase;
@@ -555,7 +560,7 @@
 }
 
 .quality-menu-items {
-    max-height: 300px;
+    max-height: 420px;
     overflow-y: auto;
 }
 
@@ -618,11 +623,12 @@
     padding: 8px 28px;
     border-radius: 12px;
     letter-spacing: 6px;
-    z-index: 30;
+    z-index: 60;
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 
 .digit-osd.digit-osd-aviso {
+    background: rgba(0, 0, 0, 0.9);
     font-size: 30px;
     letter-spacing: 0;
     padding: 14px 28px;
@@ -776,6 +782,7 @@
 }
 
 .live-badge-behind {
+    font-size: 18px;
     cursor: pointer;
     background: rgba(var(--ns-accent-rgb), 0.35);
     border: 1px solid var(--ns-accent);
