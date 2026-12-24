@@ -45,17 +45,51 @@ function regiao(): HTMLElement {
     return el;
 }
 
+// Camadas que cobrem a tela e têm o foco só para si (ficha, perfis, PIN,
+// player, busca, painéis). A de cima é a última no DOM.
+const CAMADAS = [
+    '.modal-backdrop', '.pm-overlay', '.pin-overlay', '.video-player-container', '.agenda-overlay',
+    '.epgrid-overlay', '.gs-overlay', '.live-panel-overlay', '.guide-overlay', '.wizard-overlay',
+    '.sysov-overlay', '.wrapped-overlay',
+].join(',');
+// As telas marcam o foco de dois jeitos: `.tv-focused` e `.focused`.
+const FOCADO = '.tv-focused, .focused';
+
+function ultimoFocado(raiz: ParentNode): HTMLElement | null {
+    const todos = raiz.querySelectorAll<HTMLElement>(FOCADO);
+    return todos[todos.length - 1] ?? null;
+}
+
 /**
- * Pode haver mais de um `.tv-focused` na tela (a sidebar e a página, uma
- * página e o modal por cima). O que vem por cima é montado depois no DOM:
- * o último é o da zona ativa.
+ * Várias telas guardam um foco velho no DOM (a página, quando o foco foi para
+ * o menu; o cartão, quando a ficha abre por cima): o último do documento não
+ * é o da zona ativa. Ordem: camada de cima, menu lateral com o foco, página.
+ * Camada aberta sem foco calada: ler o que está por baixo seria enganar.
  */
+function focadoDaZonaAtiva(): HTMLElement | null {
+    const camadas = document.querySelectorAll<HTMLElement>(CAMADAS);
+    if (camadas.length) return ultimoFocado(camadas[camadas.length - 1]);
+    const menu = document.querySelector('.sidebar-focused');
+    if (menu) return ultimoFocado(menu);
+    return ultimoFocado(document.querySelector('main') ?? document);
+}
+
+/** Texto visível do elemento, com espaço entre nós vizinhos ("NOVO" + "8.4"). */
+function textoVisivel(el: Element): string {
+    const partes: string[] = [];
+    const andador = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let no = andador.nextNode(); no; no = andador.nextNode()) partes.push(no.nodeValue ?? '');
+    return partes.join(' ');
+}
+
 function textoDoFocado(): string {
-    const focados = document.querySelectorAll<HTMLElement>('.tv-focused');
-    const alvo = focados[focados.length - 1];
+    const alvo = focadoDaZonaAtiva();
     if (!alvo) return '';
-    const texto = alvo.getAttribute('aria-label') || alvo.textContent || '';
-    return texto.replace(/\s+/g, ' ').trim().slice(0, LIMITE_DE_TEXTO);
+    // Em Configurações o foco é só o valor ("Ligado"): a fala precisa do rótulo
+    const linha = alvo.closest('.settings-row');
+    const texto = alvo.getAttribute('aria-label') ?? '';
+    const lido = linha ? textoVisivel(linha) : (texto || textoVisivel(alvo));
+    return lido.replace(/\s+/g, ' ').trim().slice(0, LIMITE_DE_TEXTO);
 }
 
 /** Chamada a cada tecla de navegação: lê o elemento focado, se o Guia de Voz estiver ligado. */
@@ -67,6 +101,7 @@ export function lerFocado(): void {
     timer = setTimeout(() => {
         timer = null;
         const texto = textoDoFocado();
-        if (texto) area.textContent = texto;
+        // Sem foco achado, limpa: o texto velho falaria de uma tela que já saiu
+        area.textContent = texto;
     }, ESPERA_MS);
 }
