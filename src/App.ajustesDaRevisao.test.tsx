@@ -220,7 +220,7 @@ describe('lembrete que vence perto da escolha de perfil', () => {
         // o timer vencido roda ao acordar, ANTES do visibilitychange
         relogio.mockReturnValue(agora + 8 * 3_600_000 + 60_000);
         burnIn.uninstall();
-        await vi.advanceTimersByTimeAsync(8 * 3_600_000);
+        await act(async () => { await vi.advanceTimersByTimeAsync(8 * 3_600_000); });
         expect(aviso()).toContain('já começou');
         estado = 'visible';
         act(() => { document.dispatchEvent(new Event('visibilitychange')); });
