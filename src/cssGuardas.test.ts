@@ -116,6 +116,23 @@ describe('@keyframes de mesmo nome e conteúdo diferente (81)', () => {
     }, 30_000);
 });
 
+describe('anel do foco que vale por último (73)', () => {
+    /** Última declaração de box-shadow entre as regras que casam com o seletor exato. */
+    const sombraFinal = (arquivo: string, seletor: string): string | undefined => {
+        const regs = regras(readFileSync(join(SRC, arquivo), 'utf8'))
+            .filter(r => r.seletor.split(',').map(x => x.replace(/\s+/g, ' ').trim()).includes(seletor));
+        return regs.flatMap(r => r.decl.split(';')).filter(d => /^\s*box-shadow\s*:/.test(d)).pop()?.trim();
+    };
+
+    it('Cancelar focado no formulário de perfil tem o anel (o hover com brilho não vence)', () => {
+        expect(sombraFinal('components/ProfileManager/ProfileManager.css', '.pm-btn-cancel.focused')).toContain('var(--ns-focus-ring)');
+    });
+
+    it('episódio focado desenha o anel para dentro (a lista rola e corta o de fora)', () => {
+        expect(sombraFinal('components/ContentDetailModal.css', '.episode-item.focused')).toMatch(/^box-shadow:\s*inset 0 0 0 4px/);
+    });
+});
+
 describe('foco na cor de destaque (73)', () => {
     /** Foco que de propósito não usa a cor de destaque: perigo, reordenar, aviso. */
     const EXCECOES_DO_FOCO = new Set([

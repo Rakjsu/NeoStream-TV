@@ -724,7 +724,7 @@ export function Movies() {
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Buscar filmes..."
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 0}
             />
 
             {/* Category Menu (Hamburger Button) */}
@@ -734,7 +734,7 @@ export function Movies() {
                 selectedCategory={selectedCategory}
                 onSelectCategory={setSelectedCategory}
                 type="vod"
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 1}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
 

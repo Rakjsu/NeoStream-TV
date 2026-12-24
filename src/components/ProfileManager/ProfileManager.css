@@ -490,6 +490,12 @@
     transform: scale(1.05);
 }
 
+/* Depois do bloco com :hover de propósito: o foco do Cancelar precisa do anel
+   (OK nessa posição cancela o formulário) e não pode parecer que está no Salvar. */
+.pm-btn-cancel.focused {
+    box-shadow: var(--ns-focus-ring);
+}
+
 .pm-btn-save {
     background: linear-gradient(135deg, var(--ns-accent), #ec4899);
     color: white;

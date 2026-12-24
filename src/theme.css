@@ -119,7 +119,8 @@ html[data-contrast="alto"] .sports-row.tv-focused,
 html[data-contrast="alto"] .reminders-row.tv-focused,
 html[data-contrast="alto"] .agenda-item.tv-focused,
 html[data-contrast="alto"] .epgrid-prog.tv-focused,
-html[data-contrast="alto"] .gs-result.tv-focused {
+html[data-contrast="alto"] .gs-result.tv-focused,
+html[data-contrast="alto"] .episode-item.focused {
     outline-offset: -5px !important;
 }
 

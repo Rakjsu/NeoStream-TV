@@ -845,7 +845,8 @@
     background: linear-gradient(135deg, rgba(var(--ns-accent-rgb), 0.35), rgba(236, 72, 153, 0.25));
     border-color: var(--ns-accent);
     transform: scale(1.02);
-    box-shadow: var(--ns-focus-ring);
+    /* Para dentro: a lista rola e o overflow cortava o lado de baixo do anel. */
+    box-shadow: inset 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9);
 }
 
 /* Versões do mesmo título (item 21) + classificação (item 35) */

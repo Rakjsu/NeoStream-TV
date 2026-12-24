@@ -679,7 +679,7 @@ export function Series() {
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Buscar séries..."
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 0}
             />
 
             {/* Category Menu (Hamburger Button) */}
@@ -689,7 +689,7 @@ export function Series() {
                 selectedCategory={selectedCategory}
                 onSelectCategory={setSelectedCategory}
                 type="series"
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 1}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
 

@@ -3,9 +3,9 @@
 // Item 73: com o foco no menu lateral, o card da grade continuava aceso junto
 // do item do menu. Os dois com o mesmo anel de 4px na mesma cor: de longe não
 // dava para saber qual valia. Cada tela é montada DE VERDADE nas duas zonas.
-import type React from 'react';
+import React, { useState } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, cleanup, waitFor } from '@testing-library/react';
+import { render, cleanup, waitFor, act, fireEvent } from '@testing-library/react';
 import { api } from '../services/api';
 import { storage } from '../services/storage';
 import { installFakeStorage } from '../testing/fakeStorage';
@@ -29,6 +29,12 @@ const TELAS: Array<{ nome: string; ui: () => React.ReactElement; pronta: string;
     { nome: 'Minha Lista', ui: () => <MyList />, pronta: '.card', prepara: () => storage.addWatchLater({ id: '1', type: 'movie', title: 'Item' }) },
     { nome: 'Favoritos', ui: () => <Favorites />, pronta: '.card', prepara: () => storage.addFavorite({ id: '1', type: 'movie', title: 'Item' }) },
 ];
+
+// Zona com estado de verdade: a seta para a esquerda no topo da tela troca a zona.
+function ZonaComEstado({ inicial, children }: { inicial: FocusZone; children: React.ReactNode }) {
+    const [focusZone, setFocusZone] = useState<FocusZone>(inicial);
+    return <FocusContext.Provider value={{ focusZone, setFocusZone }}>{children}</FocusContext.Provider>;
+}
 
 async function montar(zona: FocusZone, t: (typeof TELAS)[number]): Promise<void> {
     render(
@@ -67,5 +73,19 @@ describe.each(TELAS)('$nome: um só realce na tela', (t) => {
         t.prepara?.();
         await montar('sidebar', t);
         expect(document.querySelectorAll('.tv-focused')).toHaveLength(0);
+    });
+});
+
+describe.each(TELAS)('$nome: indo ao menu pela barra do topo', (t) => {
+    it('seta para cima e para a esquerda: só o menu fica aceso', async () => {
+        t.prepara?.();
+        render(<ZonaComEstado inicial="content">{t.ui()}</ZonaComEstado>);
+        await waitFor(() => expect(document.querySelector(t.pronta)).not.toBeNull());
+        const tecla = (key: string, keyCode: number) => act(() => { fireEvent.keyDown(document, { key, keyCode }); });
+        tecla('ArrowUp', 38);
+        tecla('ArrowUp', 38);
+        tecla('ArrowLeft', 37);
+        tecla('ArrowLeft', 37);
+        await waitFor(() => expect(document.querySelectorAll('.tv-focused')).toHaveLength(0));
     });
 });

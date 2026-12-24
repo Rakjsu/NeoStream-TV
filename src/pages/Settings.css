@@ -365,3 +365,16 @@
     font-size: 15px;
     line-height: 1.45;
 }
+
+/* Com o foco no menu lateral a opção da página fica só marcada (selected), sem
+   anel: senão o item do menu e a opção acesos têm o mesmo anel e a pessoa não
+   sabe qual vale. No fim do arquivo e com mais especificidade que as regras acima. */
+.settings-page.sem-foco .focused {
+    box-shadow: none;
+    transform: none;
+    outline: none;
+}
+
+html[data-contrast="alto"] .settings-page.sem-foco .focused {
+    outline: none !important;
+}

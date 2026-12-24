@@ -67,7 +67,7 @@ export function MyList({ onNavigate }: MyListProps) {
     useEffect(() => {
         if (focusArea !== 'tabs') return;
         const aba = abasRef.current?.querySelectorAll('.tab')[focusedTabIndex] as HTMLElement | undefined;
-        aba?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        aba?.scrollIntoView({ block: 'nearest', inline: 'center' });
     }, [focusArea, focusedTabIndex]);
 
     useEffect(() => {
