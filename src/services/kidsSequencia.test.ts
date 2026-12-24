@@ -71,6 +71,7 @@ function rodar(semente: number, passos: number) {
     const canais = new Set<number>();
     const categoriasOcultas = new Set<string>();
     let ativa: string | null = null; // chave do modelo da lista ativa
+    const naTabela = new Set<string>(); // listas que já têm linha na tabela de categorias do Kids
 
     const modelo = (chave: string): EscolhasDoModelo => {
         let m = listas.get(chave);
@@ -190,18 +191,24 @@ function rodar(semente: number, passos: number) {
                 const estado = acao === 'bloquear' ? 'bloquear' : acao === 'liberar' ? 'liberar' : 'padrao';
                 const outras = playlistService.list();
                 expect(parentalService.setKidsEscolha('kid', listaAtivaId(), chave, estado, outras.map(listaIdDe)), passo).toBe(true);
-                // Liberar aqui o que esta lista bloqueava não solta nas outras: elas guardam o bloqueio
+                const chavesDe = (p: { url: string; username: string }) => `${new URL(p.url).hostname}|${p.username}`;
+                const naoAtivas = new Set([...outras.map(chavesDe), ...naTabela].filter(k => k !== ativa));
+                const tinhaLib = m.lib.has(chave);
+                // Liberar aqui o que esta lista bloqueava não solta nas outras (as do cadastro e as já anotadas na tabela): elas guardam o bloqueio
                 let soltou = false;
                 if (estado !== 'bloquear' && m.blo.has(chave)) {
-                    soltou = outras.some(p => `${new URL(p.url).hostname}|${p.username}` !== ativa);
-                    for (const p of outras) {
-                        const k = `${new URL(p.url).hostname}|${p.username}`;
-                        if (k === ativa) continue;
+                    soltou = naoAtivas.size > 0;
+                    for (const k of naoAtivas) {
                         const o = modelo(k);
                         if (!o.lib.has(chave) && !o.blo.has(chave)) o.blo.add(chave);
-                        idsReais.set(k, listaIdDe(p));
+                        naTabela.add(k);
                     }
+                } else if (estado === 'bloquear' || (estado === 'padrao' && tinhaLib)) {
+                    // Esconder a categoria apaga a liberação das outras listas: bloquear vale em todas
+                    for (const k of naTabela) if (k !== ativa) modelo(k).lib.delete(chave);
                 }
+                naTabela.add(ativa);
+                for (const p of outras) idsReais.set(chavesDe(p), listaIdDe(p));
                 m.lib.delete(chave);
                 m.blo.delete(chave);
                 if (estado === 'bloquear') m.blo.add(chave);

@@ -134,7 +134,7 @@ describe('KidsCategoriasEditor (revisão)', () => {
         expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada por você']);
         expect(nesta().liberadas).toEqual([]);
         // a outra lista continua como estava
-        expect(parentalService.getKidsEscolhas('k1', 'lista-0').bloqueadas).toEqual(['infantil', 'esportes']);
+        expect([...parentalService.getKidsEscolhas('k1', 'lista-0').bloqueadas].sort()).toEqual(['esportes', 'infantil']);
     });
 
     it('liberar na lista onde bloqueou não solta nas outras: bloquear vale em todas, liberar só nesta', async () => {
@@ -147,10 +147,14 @@ describe('KidsCategoriasEditor (revisão)', () => {
         const idA = listaAtivaId();
         const idB = listaIdDe(entradas[1]);
         mock([cat('1', 'DESENHOS')]);
-        const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        const primeira = render(<KidsCategoriasEditor onClose={() => undefined} />);
         await assentar();
         tecla('Enter'); // bloqueia na A (liberada de fábrica)
         expect(parentalService.getKidsEscolhas('k1', idB).bloqueadas).toEqual(['desenhos']);
+        // fecha e abre de novo: o que vale agora é o ponto de partida, e liberar só mexe na A
+        primeira.unmount();
+        const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        await assentar();
         tecla('Enter'); // libera na A
         expect(linhas(container)[0].querySelector('.kids-cats-estado')?.textContent).toContain('Liberada');
         expect(parentalService.getKidsEscolhas('k1', idA).bloqueadas).toEqual([]);

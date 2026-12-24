@@ -191,6 +191,15 @@ export const parentalService = {
         return Array.from(new Set(outras.flatMap(([, e]) => e.bloqueadas)));
     },
 
+    /** Cópia das escolhas do perfil, lista a lista (para o editor saber como estava ao abrir). */
+    getKidsTabela(perfilId: string): Record<string, EscolhasKids> {
+        const copia: Record<string, EscolhasKids> = {};
+        for (const [lista, e] of Object.entries(lerTabelaKids()[perfilId] ?? {})) {
+            copia[lista] = { liberadas: [...e.liberadas], bloqueadas: [...e.bloqueadas] };
+        }
+        return copia;
+    },
+
     /**
      * O que vale para este perfil Kids nesta lista. Liberar vale só na lista onde o adulto
      * liberou; bloquear vale em todas as listas do perfil (lista nova, endereço novo, outra
@@ -198,19 +207,61 @@ export const parentalService = {
      * propósito.
      */
     getKidsEscolhas(perfilId: string, listaId: string): EscolhasKids {
-        const propria = lerTabelaKids()[perfilId]?.[listaId] ?? { liberadas: [], bloqueadas: [] };
+        return this.escolhasDe(lerTabelaKids()[perfilId] ?? {}, listaId);
+    },
+
+    /** A mesma regra de getKidsEscolhas, sobre uma cópia da tabela do perfil (getKidsTabela). */
+    escolhasDe(tabelaDoPerfil: Record<string, EscolhasKids>, listaId: string): EscolhasKids {
+        const propria = tabelaDoPerfil[listaId] ?? { liberadas: [], bloqueadas: [] };
         const bloqueadas = new Set(propria.bloqueadas);
-        for (const c of this.bloqueiosDeOutrasListas(perfilId, listaId)) {
-            if (!propria.liberadas.includes(c)) bloqueadas.add(c);
+        for (const [lista, e] of Object.entries(tabelaDoPerfil)) {
+            if (lista === listaId) continue;
+            for (const c of e.bloqueadas) if (!propria.liberadas.includes(c)) bloqueadas.add(c);
         }
         return { liberadas: propria.liberadas, bloqueadas: Array.from(bloqueadas) };
     },
 
     /**
+     * Anota a lista ativa na tabela do perfil, mesmo sem nenhuma escolha: assim, quando o adulto
+     * liberar algo noutra lista, esta (que pode não estar mais no cadastro de playlists, como
+     * quem alterna de provedor por sair e entrar) também guarda o bloqueio.
+     */
+    registrarListaKids(perfilId: string, listaId: string): boolean {
+        const tabela = lerTabelaKids();
+        if (tabela[perfilId]?.[listaId]) return true;
+        tabela[perfilId] = { ...tabela[perfilId], [listaId]: { liberadas: [], bloqueadas: [] } };
+        return writeRaw(KIDS_CATS_KEY, JSON.stringify(tabela)).ok;
+    },
+
+    /**
+     * Devolve a categoria, em TODAS as listas do perfil, ao que `antes` (getKidsTabela) guardava:
+     * o adulto apertou OK por engano e desfez, e o que o primeiro OK mexeu nas outras listas volta.
+     */
+    restaurarKidsChave(perfilId: string, chave: string, antes: Record<string, EscolhasKids>): boolean {
+        if (!chave) return false;
+        const tabela = lerTabelaKids();
+        const atuais = tabela[perfilId] ?? {};
+        const listas = new Set([...Object.keys(atuais), ...Object.keys(antes)]);
+        const novo: Record<string, EscolhasKids> = { ...atuais };
+        for (const lista of listas) {
+            const a = atuais[lista] ?? { liberadas: [], bloqueadas: [] };
+            const liberadas = a.liberadas.filter(c => c !== chave);
+            const bloqueadas = a.bloqueadas.filter(c => c !== chave);
+            if (antes[lista]?.liberadas.includes(chave)) liberadas.push(chave);
+            if (antes[lista]?.bloqueadas.includes(chave)) bloqueadas.push(chave);
+            novo[lista] = { liberadas, bloqueadas };
+        }
+        tabela[perfilId] = novo;
+        return writeRaw(KIDS_CATS_KEY, JSON.stringify(tabela)).ok;
+    },
+
+    /**
      * Guarda a escolha de UMA categoria ('padrao' apaga a escolha e volta à
      * regra de fábrica). FALSE quando não coube: a tela mantém o estado.
-     * `outrasListas`: ao tirar o bloqueio que esta lista guardava, as outras listas que só o
-     * herdavam passam a guardar o seu (num único gravar): liberar vale só nesta lista.
+     * Esconder a categoria (bloquear, ou tirar a liberação que ela tinha) apaga a liberação das
+     * outras listas do perfil: bloquear vale em todas. Tirar o bloqueio que esta lista guardava
+     * faz as outras listas (as de `outrasListas` e as já anotadas na tabela) guardarem o seu num
+     * único gravar: liberar vale só nesta lista.
      */
     setKidsEscolha(perfilId: string, listaId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao', outrasListas: string[] = []): boolean {
         if (!chave) return false;
@@ -221,15 +272,23 @@ export const parentalService = {
         if (estado === 'liberar') liberadas.push(chave);
         if (estado === 'bloquear') bloqueadas.push(chave);
         const soltou = estado !== 'bloquear' && atual.bloqueadas.includes(chave);
+        const escondeu = estado === 'bloquear' || (estado === 'padrao' && atual.liberadas.includes(chave));
+        const todasAsOutras = Array.from(new Set([...outrasListas, ...Object.keys(tabela[perfilId] ?? {})])).filter(o => o !== listaId);
         // Quando o bloqueio passa a ficar escrito nas outras, esta lista precisa da liberação escrita
-        if (soltou && estado === 'padrao' && outrasListas.some(o => o !== listaId)) liberadas.push(chave);
+        if (soltou && estado === 'padrao' && todasAsOutras.length > 0) liberadas.push(chave);
         tabela[perfilId] = { ...tabela[perfilId], [listaId]: { liberadas, bloqueadas } };
         if (soltou) {
-            for (const outra of outrasListas) {
-                if (outra === listaId) continue;
+            for (const outra of todasAsOutras) {
                 const o = tabela[perfilId]?.[outra] ?? { liberadas: [], bloqueadas: [] };
                 if (o.liberadas.includes(chave) || o.bloqueadas.includes(chave)) continue;
                 tabela[perfilId] = { ...tabela[perfilId], [outra]: { liberadas: o.liberadas, bloqueadas: [...o.bloqueadas, chave] } };
+            }
+        } else if (escondeu) {
+            for (const outra of Object.keys(tabela[perfilId] ?? {})) {
+                if (outra === listaId) continue;
+                const o = tabela[perfilId][outra];
+                if (!o.liberadas.includes(chave)) continue;
+                tabela[perfilId] = { ...tabela[perfilId], [outra]: { liberadas: o.liberadas.filter(c => c !== chave), bloqueadas: o.bloqueadas } };
             }
         }
         return writeRaw(KIDS_CATS_KEY, JSON.stringify(tabela)).ok;
