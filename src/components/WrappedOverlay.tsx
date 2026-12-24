@@ -4,6 +4,7 @@
 import { useState, useMemo } from 'react';
 import { usageStats, type UsageKind } from '../services/usageStats';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import './WrappedOverlay.css';
 
 interface WrappedOverlayProps {
@@ -24,6 +25,7 @@ function formatHours(seconds: number): string {
 }
 
 export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
+    const { focusZone } = useFocusZone();
     const [slide, setSlide] = useState(0);
     const summary = useMemo(() => usageStats.summary(), []);
 
@@ -69,6 +71,8 @@ export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
             else onClose();
         },
         onBack: onClose,
+        // O aviso de lembrete assume a zona 'overlay': não fecha a Retrospectiva por baixo
+        enabled: focusZone === 'content',
     });
 
     const current = slides[Math.min(slide, slides.length - 1)];

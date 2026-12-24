@@ -11,6 +11,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { RemoteGuide } from './RemoteGuide';
+import { WrappedOverlay } from './WrappedOverlay';
 import { DiagnosticsOverlay, QrBackupOverlay } from './SystemOverlays';
 import { FocusContext, type FocusZone } from '../contexts/FocusContext';
 import * as diagnostics from '../services/diagnostics';
@@ -54,6 +55,7 @@ const CASOS: Array<{ nome: string; montar: (acao: () => void) => void }> = [
         },
     },
     { nome: 'Backup por QR', montar: acao => { emZona('overlay', <QrBackupOverlay onClose={acao} />); } },
+    { nome: 'Retrospectiva', montar: acao => { emZona('overlay', <WrappedOverlay onClose={acao} />); } },
 ];
 
 describe('com o aviso de lembrete na tela, a tela de sistema de baixo não ouve o controle', () => {
@@ -74,6 +76,7 @@ describe('com o aviso de lembrete na tela, a tela de sistema de baixo não ouve 
         ['Guia do controle', <RemoteGuide key="g" onClose={() => undefined} />],
         ['Diagnóstico', <DiagnosticsOverlay key="d" onClose={() => undefined} />],
         ['Backup por QR', <QrBackupOverlay key="q" onClose={() => undefined} />],
+        ['Retrospectiva', <WrappedOverlay key="w" onClose={() => undefined} />],
     ])('%s: em \'content\' o Voltar fecha', (_nome, tela) => {
         const fechar = vi.fn();
         const comFechar = { ...tela, props: { ...tela.props, onClose: fechar } } as ReactElement;
