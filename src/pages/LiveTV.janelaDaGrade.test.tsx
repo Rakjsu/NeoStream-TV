@@ -31,9 +31,10 @@ vi.mock('../components/VideoPlayer', () => ({
 }));
 
 import { LiveTV } from './LiveTV';
+import { COLUNAS_DA_GRADE } from './liveTvGrade';
 
-const TOTAL = 600;           // 100 fileiras de 6: o dobro do teto do teste
-const COLUNAS = 6;           // .channels-grid: repeat(6, 1fr)
+const TOTAL = 600;           // o dobro do teto do teste
+const COLUNAS = COLUNAS_DA_GRADE; // as mesmas do CSS e do D-pad
 const PASSO = 86;            // card de canal (~74 px) + gap de 12 px
 const TOPO_DA_GRADE = 12;    // padding-top do .livetv-content
 const ALTURA_DA_TELA = 1000; // o que sobra de 1080p abaixo do cabeçalho
@@ -185,6 +186,12 @@ function conferir(focoEsperado: number, passo: string, aVistaAcima = FILEIRAS_A_
 }
 
 describe('TV ao vivo — a grade de canais tem teto de cards montados (T080)', () => {
+    it('a grade recebe o número de colunas da constante do D-pad (o CSS lê esta variável)', async () => {
+        await montar();
+        const grade = document.querySelector('.channels-grid') as HTMLElement;
+        expect(grade.style.getPropertyValue('--ns-colunas-grade')).toBe(String(COLUNAS_DA_GRADE));
+    });
+
     it('de saída, a primeira tela inteira de canais está montada', async () => {
         await montar();
         const indices = new Set(cards().map(indiceDoCard));

@@ -28,14 +28,14 @@ export function normalizarUrlDoServidor(input: string): string {
 function normalizeServerUrl(input: string): string {
     const withoutSpaces = input.trim().replace(/\s+/g, '');
     if (!withoutSpaces) {
-        throw new Error('Invalid URL');
+        throw new ErroDeLogin('url', 'Invalid URL');
     }
 
     let parsed: URL;
     try {
         parsed = new URL(ensureProtocol(withoutSpaces));
     } catch {
-        throw new Error('Invalid URL');
+        throw new ErroDeLogin('url', 'Invalid URL');
     }
 
     parsed.username = '';
@@ -206,6 +206,27 @@ function trechoDaConta(valor: string): string {
 /** Mensagem do erro de `authenticate` cancelado por quem chamou. */
 export const AUTENTICACAO_CANCELADA = 'Conexão cancelada.';
 
+/**
+ * Por que o `authenticate` falhou, para quem mostra a tela decidir o texto no
+ * idioma da pessoa sem ler a mensagem (que é só diagnóstico, em português).
+ * `recusado` = o provedor respondeu HTTP de erro que não é 401 (403 pode ser
+ * firewall ou limite de conexões): quem usa isto não pode apagar a credencial.
+ */
+export type CodigoDeErroDeLogin = 'credencial' | 'recusado' | 'rede' | 'tempo' | 'url' | 'resposta' | 'cancelado';
+
+export class ErroDeLogin extends Error {
+    readonly codigo: CodigoDeErroDeLogin;
+    readonly status?: number;
+    constructor(codigo: CodigoDeErroDeLogin, message: string, status?: number) {
+        super(message);
+        // Pacote legado (ES5) quebra o instanceof de subclasse de Error sem isto
+        Object.setPrototypeOf(this, ErroDeLogin.prototype);
+        this.codigo = codigo;
+        this.status = status;
+        this.name = 'ErroDeLogin';
+    }
+}
+
 class XtreamAPI {
     private baseUrl: string = '';
     private username: string = '';
@@ -351,32 +372,32 @@ class XtreamAPI {
         });
 
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            throw new ErroDeLogin(response.status === 401 ? 'credencial' : response.status === 0 ? 'rede' : 'recusado', `HTTP ${response.status}: ${response.statusText}`, response.status);
         }
 
         const text = await response.text();
 
         if (!text || text.trim() === '') {
-            throw new Error('Servidor retornou resposta vazia. Verifique a URL do servidor.');
+            throw new ErroDeLogin('resposta', 'Servidor retornou resposta vazia. Verifique a URL do servidor.');
         }
 
         if (text.trim().startsWith('<')) {
-            throw new Error('Servidor retornou página de erro. Verifique a URL.');
+            throw new ErroDeLogin('resposta', 'Servidor retornou página de erro. Verifique a URL.');
         }
 
         let data: AuthResponse;
         try {
             data = JSON.parse(text);
         } catch {
-            throw new Error('Resposta inválida do servidor (não é JSON)');
+            throw new ErroDeLogin('resposta', 'Resposta inválida do servidor (não é JSON)');
         }
 
-        if (data.user_info && data.user_info.auth === 0) {
-            throw new Error('Usuário ou senha incorretos');
+        if (data?.user_info && data.user_info.auth === 0) {
+            throw new ErroDeLogin('credencial', 'Usuário ou senha incorretos');
         }
 
-        if (!data.user_info) {
-            throw new Error('Resposta inválida do servidor');
+        if (!data?.user_info) {
+            throw new ErroDeLogin('resposta', 'Resposta inválida do servidor');
         }
 
         return data;
@@ -441,7 +462,7 @@ class XtreamAPI {
                     lastError = error;
                     if (cancelar?.aborted) break;
                     const message = error instanceof Error ? error.message : '';
-                    const name = error instanceof Error ? error.name : '';
+                    const name = (error as { name?: string } | null)?.name ?? '';
                     const shouldTryNext =
                         name !== 'AbortError' &&
                         (message.includes('Failed to fetch') ||
@@ -458,18 +479,20 @@ class XtreamAPI {
                 }
             }
 
-            if (cancelar?.aborted) throw new Error(AUTENTICACAO_CANCELADA);
+            if (cancelar?.aborted) throw new ErroDeLogin('cancelado', AUTENTICACAO_CANCELADA);
             throw lastError;
         } catch (error: unknown) {
+            if (error instanceof ErroDeLogin) throw error;
             const message = error instanceof Error ? error.message : '';
-            const name = error instanceof Error ? error.name : '';
+            const name = (error as { name?: string } | null)?.name ?? '';
 
             if (name === 'AbortError') {
-                throw new Error('Tempo esgotado. O servidor demorou muito para responder.');
+                throw new ErroDeLogin('tempo', 'Tempo esgotado. O servidor demorou muito para responder.');
             }
 
-            if (message.includes('Failed to fetch') || message.includes('NetworkError')) {
-                throw new Error('Erro de conexão. Verifique sua internet e a URL do servidor.');
+            // Falha de rede do navegador: cada motor escreve de um jeito
+            if (message.includes('Failed to fetch') || message.includes('NetworkError') || message.includes('Load failed') || message.includes('ERR_CONNECTION')) {
+                throw new ErroDeLogin('rede', 'Erro de conexão. Verifique sua internet e a URL do servidor.');
             }
 
             throw error;

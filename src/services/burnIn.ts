@@ -7,7 +7,7 @@
 //
 // Só vale FORA da reprodução: escurecer o filme que a pessoa está assistendo
 // seria o oposto do que ela quer. O VideoPlayer marca `data-playing` no
-// <html> enquanto existe, e o CSS usa isso.
+// <html> enquanto TOCA (pausado há alguns minutos, a marca sai), e o CSS usa isso.
 
 const KEY = 'neostream_burnin_dimmer';
 const DIM_CLASS = 'app-dimmed';

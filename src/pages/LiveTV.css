@@ -285,10 +285,11 @@
 /* Channels Grid - Horizontal Cards */
 .channels-grid {
     display: grid;
-    /* minmax(0, ...): com 1fr cru a coluna cresce até caber o nome inteiro (o
-       nome é nowrap) e empurra a 6ª coluna para fora da tela. As 6 colunas
-       também estão em COLUNAS_DA_GRADE (liveTvGrade.ts), que o D-pad usa. */
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    /* minmax(0, ...): com 1fr cru a coluna cresce até caber o nome inteiro e
+       empurra a última coluna para fora da tela. O número de colunas vem de
+       COLUNAS_DA_GRADE (liveTvGrade.ts), que o LiveTV.tsx põe em
+       --ns-colunas-grade e o D-pad também usa: um lugar só. */
+    grid-template-columns: repeat(var(--ns-colunas-grade), minmax(0, 1fr));
     gap: 12px;
 }
 
@@ -372,7 +373,8 @@
 }
 
 .channel-name {
-    font-size: 14px;
+    font-size: 18px;
+    line-height: 1.25;
     font-weight: 600;
     color: white;
     /* Até 2 linhas: com letra grande o que distingue um canal do outro
@@ -414,7 +416,7 @@
 }
 
 .no-results span {
-    font-size: 14px;
+    font-size: 16px;
     color: var(--text-muted);
 }
 
@@ -794,30 +796,13 @@
 /* Selo de catch-up no card (item 11) */
 .channel-catchup {
     color: var(--ns-accent);
-    font-size: 13px;
+    font-size: 16px;
 }
 
 /* Foco de D-pad na toolbar (R4: painéis eram só-mouse) */
 .livetv-toolbar .toolbar-btn.tv-focused {
     box-shadow: var(--ns-focus-ring);
     transform: scale(1.06);
-}
-
-/* Título da categoria aberta, na altura do botão do menu (topo 16-64 px), entre
-   ele e a busca (que ocupa os ~420 px da direita quando aberta). */
-.livetv-categoria-titulo {
-    position: absolute;
-    top: 16px;
-    left: 80px;
-    right: 420px;
-    z-index: 20;
-    line-height: 48px;
-    font-size: 24px;
-    font-weight: 700;
-    color: #fff;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 /* Nome do botão focado da barra, na faixa vazia à esquerda dela (altura 88 px) */

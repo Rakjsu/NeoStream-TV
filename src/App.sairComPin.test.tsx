@@ -12,7 +12,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, act, screen, fireEvent } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
-import { api } from './services/api';
+import { api, ErroDeLogin } from './services/api';
 import { reminderService } from './services/reminderService';
 import { parentalService } from './services/parentalService';
 import type { AuthResponse } from './types';
@@ -229,7 +229,7 @@ describe('Sair da conta com PIN parental', () => {
 describe('"Usar outro login" da tela sem conexão com PIN parental', () => {
     async function telaSemConexao(): Promise<void> {
         contaSalva();
-        vi.spyOn(api, 'authenticate').mockRejectedValue(new Error('HTTP 403: Forbidden'));
+        vi.spyOn(api, 'authenticate').mockRejectedValue(new ErroDeLogin('recusado', 'HTTP 403: Forbidden', 403));
         render(<App />);
         await screen.findByText('O provedor não está respondendo direito');
         await esvaziarEfeitos();
