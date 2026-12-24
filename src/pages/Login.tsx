@@ -3,11 +3,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { KeyboardEvent } from 'react';
 import { FaTv, FaServer, FaUser, FaLock, FaSignInAlt, FaStar, FaArrowLeft, FaGlobe } from 'react-icons/fa';
-import { api, AUTENTICACAO_CANCELADA } from '../services/api';
+import { api, ErroDeLogin } from '../services/api';
 import { storage } from '../services/storage';
 import { playlistService } from '../services/playlistService';
 import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useTranslation } from '../hooks/useTranslation';
+import { metadadosDoIdioma, type Language, type TranslationKey } from '../i18n';
 import { LanguageSelection } from './LanguageSelection';
 import './Login.css';
 import { accountService } from '../services/accountService';
@@ -36,7 +37,9 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
     const [password, setPassword] = useState('');
     const [includeTV, setIncludeTV] = useState(true);
     const [includeVOD, setIncludeVOD] = useState(true);
-    const [error, setError] = useState('');
+    // Chave de tradução (não a frase): trocar o idioma pelo 🌐 com o erro na tela
+    // tem de reescrevê-lo no idioma novo.
+    const [error, setError] = useState<{ chave: TranslationKey; status?: number } | null>(null);
     const [loading, setLoading] = useState(false);
     const [focusedField, setFocusedField] = useState(0);
     const [editingField, setEditingField] = useState<number | null>(null);
@@ -109,14 +112,14 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
         // disparava dois logins ao mesmo tempo
         if (loginAbortRef.current) return;
         if (!url || !username || !password) {
-            setError(t('login_error_empty'));
+            setError({ chave: 'login_error_empty' });
             return;
         }
 
         const tentativa = new AbortController();
         loginAbortRef.current = tentativa;
         setLoading(true);
-        setError('');
+        setError(null);
 
         try {
             const auth = await api.authenticate(url, username, password, tentativa.signal);
@@ -140,24 +143,20 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
         } catch (err: unknown) {
             // Cancelado por quem desistiu: não é falha de login
             if (tentativa.signal.aborted) return;
-            const message = err instanceof Error ? err.message : '';
-            if (message === AUTENTICACAO_CANCELADA) return;
-            if (message.includes('Invalid URL') || message.includes('invalid url')) {
-                setError(t('login_error_invalid_url'));
-            } else if (message.includes('fetch') || message.includes('ENOTFOUND') || message.includes('ECONNREFUSED')) {
-                setError(t('login_error_connection'));
-            } else if (message.includes('401') || message.includes('Unauthorized') || message.includes('authentication')) {
-                setError(t('login_error_auth'));
-            } else if (message.includes('timeout')) {
-                setError(t('login_error_timeout'));
-            } else {
-                setError(message || t('login_error_generic'));
-            }
+            const codigo = err instanceof ErroDeLogin ? err.codigo : null;
+            if (codigo === 'cancelado') return;
+            if (codigo === 'url') setError({ chave: 'login_error_invalid_url' });
+            else if (codigo === 'credencial') setError({ chave: 'login_error_auth' });
+            else if (codigo === 'recusado') setError({ chave: 'login_error_refused', status: (err as ErroDeLogin).status });
+            else if (codigo === 'rede') setError({ chave: 'login_error_connection' });
+            else if (codigo === 'tempo') setError({ chave: 'login_error_timeout' });
+            else if (codigo === 'resposta') setError({ chave: 'login_error_response' });
+            else setError({ chave: 'login_error_generic' });
         } finally {
             if (loginAbortRef.current === tentativa) loginAbortRef.current = null;
             if (!tentativa.signal.aborted) setLoading(false);
         }
-    }, [includeTV, includeVOD, onLoginSuccess, password, t, url, username]);
+    }, [includeTV, includeVOD, onLoginSuccess, password, url, username]);
 
     // Blur all inputs - used when closing keyboard
     const blurAllInputs = useCallback(() => {
@@ -276,8 +275,7 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
     }, [editingField]);
 
     // Get current language label
-    const LANG_LABELS: Record<string, string> = { pt: 'PT-BR', en: 'EN', es: 'ES' };
-    const currentLang = LANG_LABELS[storage.getSettings().language] || 'PT-BR';
+    const currentLang = metadadosDoIdioma[storage.getSettings().language as Language]?.sigla ?? metadadosDoIdioma.pt.sigla;
 
     return (
         <>
@@ -314,7 +312,7 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
                     {error && (
                         <div className="login-error">
                             <span>❌</span>
-                            <span>{error}</span>
+                            <span>{t(error.chave)}{error.status ? ` (HTTP ${error.status})` : ''}</span>
                         </div>
                     )}
 

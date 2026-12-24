@@ -1,7 +1,9 @@
 // Main App Component - NeoStream TV
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { api, foiRebaixadoParaHttp } from './services/api';
+import { api, foiRebaixadoParaHttp, ErroDeLogin } from './services/api';
+import { useTranslation } from './hooks/useTranslation';
+import type { TranslationKey } from './i18n';
 import { storage } from './services/storage';
 import { Welcome } from './pages/Welcome';
 import { Login } from './pages/Login';
@@ -110,43 +112,27 @@ function restaurarCredencialDaLista(): Credentials | null {
   return storage.getCredentials() ?? { url: alvo.url, username: alvo.username, password: alvo.password };
 }
 
-/** Por que a conferência da conta falhou, na língua de quem olha a TV. */
+/** Por que a conferência da conta falhou: chaves de i18n, traduzidas na tela. */
 interface FalhaDoBoot {
   /** Letra grande: é o que se lê a 3 metros, então tem de acertar o motivo. */
-  titulo: string;
-  texto: string;
+  titulo: TranslationKey;
+  texto: TranslationKey;
+  /** HTTP do provedor, mostrado depois do texto. */
+  status?: number;
 }
 
-const TITULO_SEM_CONEXAO = 'Sem conexão com o servidor';
-const TITULO_PROVEDOR_COM_PROBLEMA = 'O provedor não está respondendo direito';
+const FALHA_DE_REDE: FalhaDoBoot = { titulo: 'boot_title_noconn', texto: 'boot_text_net' };
 
-const FALHA_DE_REDE: FalhaDoBoot = {
-  titulo: TITULO_SEM_CONEXAO,
-  texto: 'Suas credenciais foram mantidas. Verifique a rede da TV e pressione OK para tentar de novo — ou use outro login se o problema for do provedor.',
-};
-
-function descreverFalhaDoBoot(message: string): FalhaDoBoot {
-  if (message.includes('incorretos')) {
-    return {
-      titulo: 'Usuário ou senha recusados',
-      texto: 'O provedor recusou o usuário ou a senha. Suas credenciais continuam guardadas: confira com o provedor ou entre com outro login.',
-    };
+/** Decide pelo CÓDIGO do erro, nunca pelo texto da mensagem (que é só diagnóstico). */
+function descreverFalhaDoBoot(erro: unknown): FalhaDoBoot {
+  if (!(erro instanceof ErroDeLogin)) return FALHA_DE_REDE;
+  switch (erro.codigo) {
+    case 'credencial': return { titulo: 'boot_title_auth', texto: 'boot_text_auth' };
+    case 'recusado': return { titulo: 'boot_title_provider', texto: 'boot_text_http', status: erro.status };
+    case 'resposta': return { titulo: 'boot_title_provider', texto: 'boot_text_response' };
+    case 'tempo': return { titulo: 'boot_title_noconn', texto: 'boot_text_timeout' };
+    default: return FALHA_DE_REDE;
   }
-  const http = message.match(/HTTP (\d{3})/);
-  if (http) {
-    return { titulo: TITULO_PROVEDOR_COM_PROBLEMA, texto: `O provedor respondeu HTTP ${http[1]}: o problema é dele, não da rede da TV. Suas credenciais foram mantidas.` };
-  }
-  if (message.includes('página de erro')) {
-    return { titulo: TITULO_PROVEDOR_COM_PROBLEMA, texto: 'O provedor respondeu uma página de erro em vez dos dados. Suas credenciais foram mantidas.' };
-  }
-  // 200 com corpo vazio, sem JSON ou sem user_info: o servidor respondeu, a rede está boa
-  if (message.includes('resposta vazia') || message.includes('Resposta inválida')) {
-    return { titulo: TITULO_PROVEDOR_COM_PROBLEMA, texto: 'O provedor respondeu, mas sem os dados da conta. Suas credenciais foram mantidas.' };
-  }
-  if (message.includes('Tempo esgotado')) {
-    return { titulo: TITULO_SEM_CONEXAO, texto: 'Tempo esgotado: o provedor demorou demais para responder. Suas credenciais foram mantidas.' };
-  }
-  return FALHA_DE_REDE;
 }
 
 const SEM_ESPACO_NA_TV = 'Não foi possível trocar de playlist: a memória da TV está cheia. Apague algum aplicativo da TV e tente de novo, ou entre por Usar outro login.';
@@ -161,6 +147,7 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
   // 0 = tentar de novo, 1 = usar outro login (o erro pode ser do provedor,
   // não da rede — sem esta saída a tela virava beco sem saída), 2+ = as outras
   // playlists já salvas na TV (sem isto era redigitar tudo no D-pad)
+  const { t } = useTranslation();
   const [focusedIndex, setFocusedIndex] = useState(0);
   const [aviso, setAviso] = useState('');
   // A playlist a trocar, ou 'login' (usar outro login): os dois pedem o mesmo PIN
@@ -225,8 +212,8 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
     <>
     <div className="app-loading">
       <div className="app-loading-logo">📡</div>
-      <p className="app-loading-text">{falha.titulo}</p>
-      <p className="app-offline-hint">{falha.texto}</p>
+      <p className="app-loading-text">{t(falha.titulo)}</p>
+      <p className="app-offline-hint">{t(falha.texto)}{falha.status ? ` (HTTP ${falha.status})` : ''} {t('boot_kept')}</p>
       <div className="app-offline-actions">
         <button
           className={`app-offline-retry ${focusedIndex === 0 ? 'tv-focused' : ''}`}
@@ -719,8 +706,7 @@ function App() {
       // engano, ficado fora do ar ou respondido 403, e apagar obrigava a
       // redigitar tudo no D-pad (e escondia as outras playlists salvas).
       // A tela diz o motivo real e oferece o login e as outras playlists.
-      const message = err instanceof Error ? err.message : '';
-      setFalhaDoBoot(descreverFalhaDoBoot(message));
+      setFalhaDoBoot(descreverFalhaDoBoot(err));
       setAuthState('offline');
     }
   }, [entrarNoApp]);
