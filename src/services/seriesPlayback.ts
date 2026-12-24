@@ -3,6 +3,7 @@
 // Series, MyList, Favorites e Home (continuar assistindo).
 
 import { api } from './api';
+import type { SeriesInfo } from '../types';
 
 export interface QueueEpisode {
     id: string;
@@ -25,9 +26,11 @@ export async function buildEpisodeQueue(
     seriesName: string,
     poster?: string,
     season?: number,
-    episode?: number
+    episode?: number,
+    /** Resposta que a ficha já baixou: monta a fila na hora, sem rede (T44). */
+    infoPronto?: SeriesInfo | null
 ): Promise<EpisodeQueue | null> {
-    const info = await api.getSeriesInfo(Number(seriesId));
+    const info = infoPronto ?? await api.getSeriesInfo(Number(seriesId));
     const episodes: QueueEpisode[] = [];
     const seasonKeys = Object.keys(info?.episodes || {}).sort((a, b) => Number(a) - Number(b));
     for (const key of seasonKeys) {
@@ -58,7 +61,7 @@ export async function buildEpisodeQueue(
 // (Home, Minha Lista, Favoritos, busca) sem uma palavra. Quem chama recebe a
 // fila OU a frase que tem de ir pra tela; não há terceiro caminho mudo.
 const AVISO_SERIE_SEM_EPISODIOS = 'Esta série está sem episódios no provedor agora. Tente mais tarde.';
-const AVISO_SERIE_FALHOU = 'Não deu para carregar os episódios. Confira a conexão e tente de novo.';
+export const AVISO_SERIE_FALHOU = 'Não deu para carregar os episódios. Confira a conexão e tente de novo.';
 /** Quanto tempo o aviso fica na tela — a três metros, uma frase inteira. */
 export const DURACAO_DO_AVISO_DE_SERIE_MS = 5000;
 
@@ -71,10 +74,11 @@ export async function montarFilaOuAviso(
     seriesName: string,
     poster?: string,
     season?: number,
-    episode?: number
+    episode?: number,
+    infoPronto?: SeriesInfo | null
 ): Promise<FilaOuAviso> {
     try {
-        const fila = await buildEpisodeQueue(seriesId, seriesName, poster, season, episode);
+        const fila = await buildEpisodeQueue(seriesId, seriesName, poster, season, episode, infoPronto);
         return fila ? { fila, aviso: null } : { fila: null, aviso: AVISO_SERIE_SEM_EPISODIOS };
     } catch (err) {
         console.error('Erro ao montar a fila de episódios:', err);
@@ -102,4 +106,16 @@ export function hasNext(queue: EpisodeQueue): boolean {
 
 export function hasPrevious(queue: EpisodeQueue): boolean {
     return queue.index > 0;
+}
+
+/** O que a ficha entrega ao onPlay além de temporada e episódio (T44). */
+export interface ContextoDoPlay {
+    /** get_series_info que a ficha já tem; evita baixar tudo de novo no OK. */
+    info: SeriesInfo | null;
+    /**
+     * false quando a ficha fechou ou trocou de título, ou veio outro OK, desde
+     * o pedido. Quem faz `await` deve conferir antes de abrir o player: sem
+     * isso a resposta atrasada abria o player depois de a pessoa desistir.
+     */
+    vale: () => boolean;
 }

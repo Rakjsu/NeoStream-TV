@@ -6,7 +6,7 @@
 // e desinstalar o recurso não órfã nenhum dado. Perfis novos nascem vazios,
 // que é exatamente o que se espera de um perfil novo.
 
-import { KEYS_PROGRESSO, KEYS_LISTAS, SUFIXO_PERFIL } from './storageKeys';
+import { KEYS_PROGRESSO, KEYS_LISTAS, SUFIXO_PERFIL, HOME_SNAPSHOT_BASE } from './storageKeys';
 
 const PROFILES_KEY = 'neostream_tv_profiles';
 const SUFFIX = SUFIXO_PERFIL;
@@ -64,6 +64,19 @@ export function purgeProfileData(profileId: string): void {
         } catch {
             // segue tentando as outras
         }
+    }
+    // Retratos da Home do perfil (um por playlist): `base__p_<perfil>_<playlist>`;
+    // o do 'default' é `base_<playlist>`, sem o marcador de perfil
+    try {
+        const prefixo = `${scopedKeyFor(HOME_SNAPSHOT_BASE, profileId)}_`;
+        const alvo: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const nome = localStorage.key(i);
+            if (nome && nome.startsWith(prefixo) && (profileId !== 'default' || !nome.includes(SUFFIX))) alvo.push(nome);
+        }
+        alvo.forEach(n => localStorage.removeItem(n));
+    } catch {
+        // é limpeza: o retrato vence sozinho em 24 h
     }
 }
 

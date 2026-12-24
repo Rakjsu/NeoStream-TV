@@ -14,7 +14,7 @@ import { VideoPlayer } from './VideoPlayer';
 import { MoviePlayer } from './MoviePlayer';
 import { SeriesQueuePlayer } from './SeriesQueuePlayer';
 import { ContentDetailModal } from './ContentDetailModal';
-import { montarFilaOuAviso, type EpisodeQueue } from '../services/seriesPlayback';
+import { montarFilaOuAviso, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './GlobalSearch.css';
 
 interface GlobalSearchProps {
@@ -98,8 +98,9 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
     };
 
     // Sem fila, devolve o aviso — a ficha continua aberta e o mostra (T135)
-    const playSeriesEpisode = async (series: Series, season?: number, episode?: number) => {
-        const { fila, aviso } = await montarFilaOuAviso(series.series_id, series.name, series.cover, season, episode);
+    const playSeriesEpisode = async (series: Series, season?: number, episode?: number, ctx?: ContextoDoPlay) => {
+        const { fila, aviso } = await montarFilaOuAviso(series.series_id, series.name, series.cover, season, episode, ctx?.info);
+        if (ctx && !ctx.vale()) return null;
         if (!fila) return aviso;
         setSeriesQueue(fila);
         setModalSeries(null);
@@ -257,7 +258,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
                         genre: modalSeries.genre,
                         release_date: modalSeries.release_date,
                     }}
-                    onPlay={(season, episode) => playSeriesEpisode(modalSeries, season, episode)}
+                    onPlay={(season, episode, ctx) => playSeriesEpisode(modalSeries, season, episode, ctx)}
                 />
             )}
 
