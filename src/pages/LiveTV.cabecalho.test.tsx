@@ -32,6 +32,7 @@ vi.mock('../components/VideoPlayer', () => ({
 }));
 
 import { LiveTV } from './LiveTV';
+import { COLUNAS_DA_GRADE } from './liveTvGrade';
 
 function canal(id: number, categoria = '1'): LiveStream {
     return {
@@ -267,20 +268,20 @@ describe('item 39 — qual categoria está aberta', () => {
 });
 
 describe('item 37 — CH+/CH− pulam uma página na grade', () => {
-    it('CH− desce 18 canais (3 fileiras), CH+ sobe, e nos extremos para', async () => {
+    it('CH− desce 3 fileiras de canais, CH+ sobe, e nos extremos para', async () => {
+        const pagina = COLUNAS_DA_GRADE * 3;
         const muitos = Array.from({ length: 40 }, (_, i) => canal(i + 1));
         await montar(muitos);
 
         await tecla('ChannelDown');
-        expect(anel()).toBe('Canal n19');
+        expect(anel()).toBe(`Canal n${pagina + 1}`);
         await tecla('ChannelDown');
-        expect(anel()).toBe('Canal n37');
+        expect(anel()).toBe(`Canal n${2 * pagina + 1}`);
         await tecla('ChannelDown');
         expect(anel()).toBe('Canal n40');
         await tecla('ChannelUp');
-        expect(anel()).toBe('Canal n22');
-        await tecla('ChannelUp');
-        await tecla('ChannelUp');
+        expect(anel()).toBe(`Canal n${40 - pagina}`);
+        for (let i = 0; i < 3; i++) await tecla('ChannelUp');
         expect(anel()).toBe('Canal n1');
     });
 

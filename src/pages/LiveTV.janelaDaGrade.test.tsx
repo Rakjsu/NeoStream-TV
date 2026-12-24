@@ -31,9 +31,10 @@ vi.mock('../components/VideoPlayer', () => ({
 }));
 
 import { LiveTV } from './LiveTV';
+import { COLUNAS_DA_GRADE } from './liveTvGrade';
 
-const TOTAL = 600;           // 100 fileiras de 6: o dobro do teto do teste
-const COLUNAS = 6;           // .channels-grid: repeat(6, 1fr)
+const TOTAL = 600;           // o dobro do teto do teste
+const COLUNAS = COLUNAS_DA_GRADE; // as mesmas do CSS e do D-pad
 const PASSO = 86;            // card de canal (~74 px) + gap de 12 px
 const TOPO_DA_GRADE = 12;    // padding-top do .livetv-content
 const ALTURA_DA_TELA = 1000; // o que sobra de 1080p abaixo do cabeçalho

@@ -4,7 +4,7 @@
 // 🎲 aleatório e retomada do último canal.
 // Color keys: 🔴 só-EPG · 🟢 aleatório · 🟡 favorito · 🔵 ocultar
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from 'react';
 import { api } from '../services/api';
 import { storage } from '../services/storage';
 import { epgService, type ChannelEpg, type EpgProgram } from '../services/epgService';
@@ -1515,7 +1515,8 @@ export function LiveTV() {
                         </KidsSemCategoriaAviso>
                     </div>
                 ) : (
-                    <div className="channels-grid" ref={janela.gradeRef}>
+                    <div className="channels-grid" ref={janela.gradeRef}
+                         style={{ '--ns-colunas-grade': COLUNAS_DA_GRADE } as CSSProperties}>
                         {filteredStreams.slice(janela.inicio, janela.fim).map((stream, posicao) => {
                             // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
                             const index = janela.inicio + posicao;
