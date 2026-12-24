@@ -90,7 +90,8 @@
 /* Series Grid - Poster Cards */
 .series-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    /* O número de colunas é COLUNAS_DOS_POSTERES (gradeDoCatalogo.ts), posto na grade pela página */
+    grid-template-columns: repeat(var(--ns-colunas-grade), minmax(0, 1fr));
     gap: 16px;
 }
 

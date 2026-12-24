@@ -1,6 +1,6 @@
 // Movies Page - Matching NeoStream Desktop Style
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from 'react';
 import { api } from '../services/api';
 import type { VODStream, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -28,6 +28,7 @@ import './Movies.css';
 import { ErrorScreen } from '../components/ErrorScreen';
 import { CardDePoster } from '../components/catalogo/CardDePoster';
 import { BarraDoCatalogo } from '../components/catalogo/BarraDoCatalogo';
+import { COLUNAS_DOS_POSTERES, setaNaGrade, paginaDaGrade, useRolarAoFoco } from '../components/catalogo/gradeDoCatalogo';
 import { MenuDeContexto } from '../components/catalogo/MenuDeContexto';
 
 export function Movies() {
@@ -337,7 +338,7 @@ export function Movies() {
     const janela = useJanelaDaGrade({
         total: filteredStreams.length,
         foco: safeMovieIndex,
-        colunas: 6, // .movies-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
+        colunas: COLUNAS_DOS_POSTERES, // o CSS (--ns-colunas-grade) e o D-pad usam o mesmo
         rolagemRef: scrollContainerRef,
     });
 
@@ -368,40 +369,19 @@ export function Movies() {
                 setFocusedMovieIndex(0);
             }
         } else if (focusArea === 'movies') {
-            const cols = 6;
-            const totalMovies = filteredStreams.length;
-            const currentCol = focusedMovieIndex % cols;
-
-            if (direction === 'up') {
-                if (focusedMovieIndex < cols) {
-                    setFocusArea('categories');
-                } else {
-                    setFocusedMovieIndex(prev => Math.max(0, prev - cols));
-                }
-            } else if (direction === 'down') {
-                // A janela da grade segue o foco sozinha (useJanelaDaGrade)
-                setFocusedMovieIndex(prev => Math.min(totalMovies - 1, prev + cols));
-            } else if (direction === 'left') {
-                if (currentCol === 0) {
-                    // At first column - go to sidebar
-                    setFocusZone('sidebar');
-                } else {
-                    setFocusedMovieIndex(prev => Math.max(0, prev - 1));
-                }
-            } else if (direction === 'right') {
-                // Último card da fileira + barra A-Z visível → entra na barra. Fileira
-                // incompleta (letra com 1 a 5 títulos, ou a última da lista) não tem
-                // 6ª coluna: o último item da lista também vale, senão a barra ficava
-                // na tela sem caminho até ela.
-                const fimDaFileira = currentCol === cols - 1 || safeMovieIndex === totalMovies - 1;
-                if (fimDaFileira && alphabetIndex && alphabetIndex.size > 1) {
-                    setFocusArea('alphabet');
-                    // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
-                    const ativa = letterFilter ? [...alphabetIndex.keys()].indexOf(letterFilter) : -1;
-                    setAlphabetIndexFocus(Math.max(0, ativa));
-                    return;
-                }
-                setFocusedMovieIndex(prev => Math.min(totalMovies - 1, prev + 1));
+            const passo = setaNaGrade(direction, focusedMovieIndex, safeMovieIndex, filteredStreams.length,
+                !!alphabetIndex && alphabetIndex.size > 1);
+            if (passo.tipo === 'foco') {
+                setFocusedMovieIndex(passo.mover);
+            } else if (passo.tipo === 'cabecalho') {
+                setFocusArea('categories');
+            } else if (passo.tipo === 'sidebar') {
+                setFocusZone('sidebar');
+            } else if (alphabetIndex) {
+                setFocusArea('alphabet');
+                // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
+                const ativa = letterFilter ? [...alphabetIndex.keys()].indexOf(letterFilter) : -1;
+                setAlphabetIndexFocus(Math.max(0, ativa));
             }
         } else if (focusArea === 'alphabet') {
             const letters = alphabetIndex ? [...alphabetIndex.keys()] : [];
@@ -412,35 +392,8 @@ export function Movies() {
     };
 
     // Scroll selected item into view when navigating with TV remote
-    useEffect(() => {
-        if (focusArea === 'movies' && focusZone === 'content') {
-            const container = scrollContainerRef.current;
-            const focusedItem = container?.querySelector('.movie-card.tv-focused') as HTMLElement;
-            
-            if (container && focusedItem) {
-                // 1ª fileira: volta a rolagem ao zero, onde sobram os 30px de
-                // respiro do topo. Pelo cálculo abaixo o card parava uns px
-                // abaixo disso e o anel de foco perdia 1px no alto.
-                if (safeMovieIndex < 6) {
-                    container.scrollTop = 0;
-                    return;
-                }
-                const containerRect = container.getBoundingClientRect();
-                const itemRect = focusedItem.getBoundingClientRect();
-                // getBoundingClientRect já vem com o zoom do texto; scrollTop não
-                const escala = containerRect.height / container.offsetHeight || 1;
-                
-                // If item is below the view
-                if (itemRect.bottom > containerRect.bottom) {
-                    container.scrollTop += (itemRect.bottom - containerRect.bottom) / escala + 28;
-                }
-                // If item is above the view
-                else if (itemRect.top < containerRect.top) {
-                    container.scrollTop -= (containerRect.top - itemRect.top) / escala + 28;
-                }
-            }
-        }
-    }, [focusedMovieIndex, safeMovieIndex, focusArea, focusZone]);
+    useRolarAoFoco(scrollContainerRef, '.movie-card.tv-focused', focusArea === 'movies' && focusZone === 'content',
+        safeMovieIndex, focusedMovieIndex);
 
     const cycleSort = () => {
         setSortMode(prev => {
@@ -630,13 +583,8 @@ export function Movies() {
     // useTVNavigation, como em Séries: o ouvinte é o do hook (some junto com ele)
     // e a tecla é reconhecida pelo keyCode quando a TV manda `key` 'Unidentified'.
     const paginar = (direction: 'up' | 'down') => {
-        if (focusArea !== 'movies') return;
-        const pageSize = 6 * 3;
-        const total = filteredStreams.length;
-        if (total === 0) return;
-        setFocusedMovieIndex(direction === 'up'
-            ? Math.max(0, safeMovieIndex - pageSize)
-            : Math.min(total - 1, safeMovieIndex + pageSize));
+        if (focusArea !== 'movies' || filteredStreams.length === 0) return;
+        setFocusedMovieIndex(paginaDaGrade(direction, safeMovieIndex, filteredStreams.length));
     };
 
     useTVNavigation({
@@ -849,7 +797,7 @@ export function Movies() {
                         </KidsSemCategoriaAviso>
                     </div>
                 ) : (
-                    <div className="movies-grid" ref={janela.gradeRef}>
+                    <div className="movies-grid" ref={janela.gradeRef} style={{ '--ns-colunas-grade': COLUNAS_DOS_POSTERES } as CSSProperties}>
                         {filteredStreams.slice(janela.inicio, janela.fim).map((movie, posicao) => {
                             // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
                             const index = janela.inicio + posicao;
