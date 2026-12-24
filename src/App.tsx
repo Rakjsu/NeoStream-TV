@@ -985,6 +985,7 @@ function App() {
         {showProfileManager && (
           <ProfileManager
             onClose={closeProfileManager}
+            enabled={!activeReminder}
             onProfileSwitched={aoTrocarDePerfil}
           />
         )}

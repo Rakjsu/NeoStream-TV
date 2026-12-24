@@ -126,8 +126,18 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // Séries cuja ficha foi aberta nesta visita (a carga em andamento lê aqui)
     const episodiosVistosRef = useRef<Set<string>>(new Set());
 
-    // Continuar assistindo (fileira some no perfil Kids: o progresso é
-    // global do aparelho e pode conter títulos adultos)
+    // Continuar assistindo. O progresso é do perfil, mas pode ter títulos de antes
+    // da migração de escopo: no Kids a fileira só traz o que existe no catálogo
+    // já filtrado pelo adulto (ids chegam com as listas; sem eles, nada).
+    const catalogoKidsRef = useRef<{ filmes: Set<string>; series: Set<string> } | null>(null);
+    const doPerfil = (lista: ContinueItem[]): ContinueItem[] => {
+        if (!kidsActive) return lista;
+        const catalogo = catalogoKidsRef.current;
+        if (!catalogo) return [];
+        return lista.filter(item => item.kind === 'movie'
+            ? catalogo.filmes.has(String(item.progress.id))
+            : catalogo.series.has(String(item.progress.seriesId)));
+    };
     const [continueItems, setContinueItems] = useState<ContinueItem[]>(() =>
         kidsFilter.isKidsActive() ? [] : progressService.getContinueWatching()
     );
@@ -275,6 +285,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 const movies = (moviesOuNull || []) as VODStream[];
                 if (moviesOuNull) filmesDaListaRef.current = { lista: movies, ids: new Set(movies.map(m => Number(m.stream_id))) };
                 const series = (seriesOuNull || []) as Series[];
+                if (kidsActive && moviesOuNull && seriesOuNull) {
+                    catalogoKidsRef.current = {
+                        filmes: new Set(movies.map(m => String(m.stream_id))),
+                        series: new Set(series.map(s => String(s.series_id))),
+                    };
+                    setContinueItems(doPerfil(progressService.getContinueWatching()));
+                }
                 if (falhas.length > 0) {
                     console.error('Failed to fetch data:', falhas.map(f => f.erro));
                     const motivo = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Não foi possível falar com o provedor.');
@@ -616,7 +633,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const refreshContinue = () => {
         const seguir = tocadoDaFileiraRef.current;
         tocadoDaFileiraRef.current = null;
-        reancorarContinue(kidsActive ? [] : progressService.getContinueWatching(), seguir);
+        reancorarContinue(doPerfil(progressService.getContinueWatching()), seguir);
     };
 
     // 🔴 na fileira "Continuar Assistindo" tira o card focado (T029). Antes
@@ -634,7 +651,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         );
         // A fileira some → o foco vai pra seção seguinte; senão fica na mesma
         // posição, agora no card seguinte
-        reancorarContinue(progressService.getContinueWatching());
+        reancorarContinue(doPerfil(progressService.getContinueWatching()));
     };
 
     // Roleta 🎲: filme não visto, ponderado pelas categorias que o usuário curte
