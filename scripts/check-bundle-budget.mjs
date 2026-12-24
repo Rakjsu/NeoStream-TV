@@ -40,7 +40,7 @@ const caminhoBaseline = join(root, 'scripts', 'bundle-baseline.json');
 // Os tetos são esses valores com ~5% de folga — apertado de propósito.
 const ORCAMENTO = {
     /** Soma de todo JS. */
-    jsTotal: 1155,
+    jsTotal: 1175,
     /**
      * O maior arquivo isolado — é ele que trava a thread principal no parse.
      *
@@ -65,11 +65,16 @@ const ORCAMENTO = {
      * e subir o teto a cada PR esconde quem cresceu. Quem cresce agora ve a
      * diferenca contra o baseline impressa abaixo.
      *
-     * 1075 → 1085 (e jsTotal 1145 → 1155): fim da integracao das ondas da
-     * auditoria; index.js mediu 1076 KB, 1 KB acima do teto, e as sobras
-     * (VOLTAR da grade vazia, versao pedida na busca global) somam ~1 KB.
+     * 1075 → 1105 (e jsTotal 1145 → 1175) em 23/12/2026, na reta final da mesma
+     * leva. A main mede 1068 KB (total 1136) e as frentes que faltam somam mais
+     * do que a folga: dados separados por provedor (~9 KB), 'Quem está
+     * assistindo?' e Guia de Voz (~6 KB), ocultos no Kids e busca (~6 KB) e a
+     * reconexão do player refeita com a tela dela (estimativa de ~12 KB). Um
+     * aumento só, com o motivo aqui, em vez de um por PR. Se precisar de espaço
+     * de novo, o maior bloco é o hls.js: ele traz DRM, CMCD e interstitials, que
+     * o app não usa — cortar isso vale mais do que subir este número outra vez.
      */
-    maiorJs: 1085,
+    maiorJs: 1105,
     /** Todo o CSS. */
     cssTotal: 160,
 };
