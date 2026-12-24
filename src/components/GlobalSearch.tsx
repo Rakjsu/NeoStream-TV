@@ -2,8 +2,8 @@
 // mesmo tempo (catálogo cacheado). Canal toca direto; filme/série abrem a
 // ficha. Acessível pela sidebar (🔍) — a página atrás fica com foco 'overlay'.
 
-import { useState, useEffect, useRef, useMemo } from 'react';
-import { loadSearchCatalog, searchIn, searchTypo, type SearchCatalogData } from '../services/searchCatalog';
+import { useState, useEffect, useRef, useMemo, Fragment } from 'react';
+import { loadSearchCatalog, searchGroup, searchTypo, type SearchCatalogData } from '../services/searchCatalog';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useWatchSession } from '../hooks/useWatchSession';
 import { api } from '../services/api';
@@ -61,18 +61,22 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         inputRef.current?.focus();
     }, []);
 
-    const results = useMemo<ResultItem[]>(() => {
-        if (!catalog || query.trim().length < 2) return [];
-        const canais = searchIn(catalog.channels, query, GROUP_LIMIT);
-        const filmes = searchIn(catalog.movies, query, GROUP_LIMIT);
-        const series = searchIn(catalog.series, query, GROUP_LIMIT);
+    const { results, mais } = useMemo<{ results: ResultItem[]; mais: Record<ResultItem['kind'], number> }>(() => {
+        const nenhum = { channel: 0, movie: 0, series: 0 };
+        if (!catalog || query.trim().length < 2) return { results: [], mais: nenhum };
+        const canais = searchGroup(catalog.channels, query, GROUP_LIMIT);
+        const filmes = searchGroup(catalog.movies, query, GROUP_LIMIT);
+        const series = searchGroup(catalog.series, query, GROUP_LIMIT);
         // Erro de digitação só se as três listas voltaram vazias.
-        const vazio = canais.length + filmes.length + series.length === 0;
-        return [
-            ...(vazio ? searchTypo(catalog.channels, query, GROUP_LIMIT) : canais).map(channel => ({ kind: 'channel' as const, channel })),
-            ...(vazio ? searchTypo(catalog.movies, query, GROUP_LIMIT) : filmes).map(movie => ({ kind: 'movie' as const, movie })),
-            ...(vazio ? searchTypo(catalog.series, query, GROUP_LIMIT) : series).map(series => ({ kind: 'series' as const, series })),
-        ];
+        const vazio = canais.items.length + filmes.items.length + series.items.length === 0;
+        return {
+            results: [
+                ...(vazio ? searchTypo(catalog.channels, query, GROUP_LIMIT) : canais.items).map(channel => ({ kind: 'channel' as const, channel })),
+                ...(vazio ? searchTypo(catalog.movies, query, GROUP_LIMIT) : filmes.items).map(movie => ({ kind: 'movie' as const, movie })),
+                ...(vazio ? searchTypo(catalog.series, query, GROUP_LIMIT) : series.items).map(series => ({ kind: 'series' as const, series })),
+            ],
+            mais: { channel: canais.mais, movie: filmes.mais, series: series.mais },
+        };
     }, [catalog, query]);
 
     // Índice focado sempre no range quando os resultados mudam
@@ -197,16 +201,23 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
                     )}
                     {results.map((item, index) => {
                         const label = resultLabel(item);
+                        const ultimoDoGrupo = results[index + 1]?.kind !== item.kind;
                         return (
-                            <div
-                                key={`${item.kind}-${index}`}
-                                className={`gs-result ${safeIndex === index ? 'tv-focused' : ''}`}
-                                onClick={() => activateResult(item)}
-                            >
-                                <span className="gs-result-icon">{label.icon}</span>
-                                <span className="gs-result-name">{label.name}</span>
-                                <span className="gs-result-type">{label.type}</span>
-                            </div>
+                            <Fragment key={`${item.kind}-${index}`}>
+                                <div
+                                    className={`gs-result ${safeIndex === index ? 'tv-focused' : ''}`}
+                                    onClick={() => activateResult(item)}
+                                >
+                                    <span className="gs-result-icon">{label.icon}</span>
+                                    <span className="gs-result-name">{label.name}</span>
+                                    <span className="gs-result-type">{label.type}</span>
+                                </div>
+                                {ultimoDoGrupo && mais[item.kind] > 0 && (
+                                    <div className="gs-more">
+                                        + {mais[item.kind]} {mais[item.kind] === 1 ? 'resultado' : 'resultados'} em {label.type === 'Canal' ? 'canais' : label.type === 'Filme' ? 'filmes' : 'séries'} · escreva mais do nome
+                                    </div>
+                                )}
+                            </Fragment>
                         );
                     })}
                 </div>
