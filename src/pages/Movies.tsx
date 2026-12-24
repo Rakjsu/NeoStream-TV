@@ -1,6 +1,6 @@
 // Movies Page - Matching NeoStream Desktop Style
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { api } from '../services/api';
 import type { VODStream, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -16,7 +16,7 @@ import {
     catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf,
     DECADES, MIN_RATINGS, type CatalogFilters,
 } from '../services/catalogExtras';
-import { groupVodVersions, tagsOf, hasTag, versionLabel, ALL_VOD_TAGS, type VodTag } from '../services/vodVariants';
+import { groupVodVersions, hasTag, versionLabel, ALL_VOD_TAGS, type VodTag } from '../services/vodVariants';
 // versionLabel é usado nos botões de versão da ficha (abaixo)
 import { storage } from '../services/storage';
 import { kidsFilter } from '../services/kidsFilter';
@@ -26,7 +26,7 @@ import { progressService } from '../services/progressService';
 import { readCatalog, writeCatalog, dropCatalog, trimVod, trimCategory, type CachedVodStream } from '../services/catalogCache';
 import './Movies.css';
 import { ErrorScreen } from '../components/ErrorScreen';
-import { PosterPreguicoso } from '../components/PosterPreguicoso';
+import { CardDePoster } from '../components/catalogo/CardDePoster';
 
 export function Movies() {
     const { focusZone, setFocusZone } = useFocusZone();
@@ -685,9 +685,14 @@ export function Movies() {
         onBack: () => setContextItem(null),
     });
 
-    const handleImageError = (streamId: number) => {
+    // Estáveis, para o card React.memo não re-renderizar à toa (T022)
+    const handleImageError = useCallback((streamId: number) => {
         setBrokenImages(prev => new Set(prev).add(streamId));
-    };
+    }, []);
+    const abrirFilme = useCallback((movie: VODStream) => {
+        setSelectedMovie(movie);
+        setShowModal(true);
+    }, []);
 
     // Loading State
     if (loading) {
@@ -912,46 +917,24 @@ export function Movies() {
                             // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
                             const index = janela.inicio + posicao;
                             return (
-                            <div
-                                key={movie.stream_id}
-                                className={`movie-card ${noConteudo && focusArea === 'movies' && safeMovieIndex === index ? 'tv-focused' : ''} ${selectedMovie?.stream_id === movie.stream_id ? 'selected' : ''}`}
-                                onClick={() => {
-                                    setSelectedMovie(movie);
-                                    setShowModal(true);
-                                }}
-                                style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
-                            >
-                                {/* A capa só existe com o card perto da tela: `loading="lazy"`
-                                    não existe no Chromium 69 e a grade só cresce (T088). */}
-                                <PosterPreguicoso
-                                    className="movie-poster"
-                                    src={brokenImages.has(movie.stream_id) ? null : (movie.stream_icon || movie.cover)}
-                                    alt={movie.name}
+                                <CardDePoster
+                                    key={movie.stream_id}
+                                    tipo="movie"
+                                    item={movie}
+                                    id={movie.stream_id}
+                                    indice={index}
+                                    nome={movie?.name || ''}
+                                    capa={movie.stream_icon || movie.cover}
+                                    capaQuebrada={brokenImages.has(movie.stream_id)}
+                                    nota={movie.rating}
+                                    novo={isRecentlyAdded(movie, nowMs) ? 'novo' : null}
+                                    versoes={versionsOf.get(String(movie.stream_id))?.length ?? 0}
+                                    focado={noConteudo && focusArea === 'movies' && safeMovieIndex === index}
+                                    selecionado={selectedMovie?.stream_id === movie.stream_id}
                                     raiz={scrollContainerRef}
-                                    onError={() => handleImageError(movie.stream_id)}
-                                >
-                                    {brokenImages.has(movie.stream_id) && (
-                                        <div className="poster-placeholder">🎬</div>
-                                    )}
-                                    {isRecentlyAdded(movie, nowMs) && (
-                                        <div className="new-badge">NOVO</div>
-                                    )}
-                                    {(versionsOf.get(String(movie.stream_id))?.length ?? 0) > 1 && (
-                                        <div className="version-badge">
-                                            {versionsOf.get(String(movie.stream_id))!.length} versões
-                                        </div>
-                                    )}
-                                    {tagsOf(movie.name || '').filter(t => t !== 'H265').length > 0 && (
-                                        <div className="tag-badge">
-                                            {tagsOf(movie.name || '').filter(t => t !== 'H265').slice(0, 2).join(' ')}
-                                        </div>
-                                    )}
-                                    {movie.rating && parseFloat(movie.rating) > 0 && (
-                                        <div className="movie-rating">⭐ {movie.rating}</div>
-                                    )}
-                                </PosterPreguicoso>
-                                <div className="movie-title">{movie?.name || 'Filme Sem Nome'}</div>
-                            </div>
+                                    onAbrir={abrirFilme}
+                                    onErroCapa={handleImageError}
+                                />
                             );
                         })}
                     </div>

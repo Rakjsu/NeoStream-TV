@@ -1,6 +1,6 @@
 // Series Page - Matching NeoStream Desktop Style
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { api } from '../services/api';
 import type { Series as SeriesType, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -25,7 +25,7 @@ import { storage } from '../services/storage';
 import { readCatalog, writeCatalog, dropCatalog, trimSeries, trimCategory, type CachedSeries } from '../services/catalogCache';
 import './Series.css';
 import { ErrorScreen } from '../components/ErrorScreen';
-import { PosterPreguicoso } from '../components/PosterPreguicoso';
+import { CardDePoster } from '../components/catalogo/CardDePoster';
 
 /** Letra da barra A-Z: a inicial do nome sem acento, ou '#' (dígito, símbolo). */
 function letraDe(item: SeriesType): string {
@@ -160,6 +160,19 @@ export function Series() {
         // newEpisodesTick força recomputo após markSeen
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [newEpisodesTick]);
+
+    // Quem tem episódio novo, calculado UMA vez por lista: o selo era perguntado
+    // por card a cada seta do D-pad, e cada pergunta relia o localStorage (T022)
+    const comNovosEpisodios = useMemo(() => {
+        const novos = new Set<number>();
+        for (const s of series) {
+            const id = String(s.series_id);
+            if (followedSeriesIds.has(id) && newEpisodes.has(id, s.last_modified || '0')) novos.add(s.series_id);
+        }
+        return novos;
+        // newEpisodesTick: markSeen muda o baseline sem mudar a lista nem as seguidas
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [series, followedSeriesIds, newEpisodesTick]);
 
     // Semeia o baseline de last_modified das séries seguidas (1x por carga)
     useEffect(() => {
@@ -538,13 +551,14 @@ export function Series() {
         },
     ] : [];
 
-    const openSeriesModal = (item: SeriesType) => {
+    // Estável, para o card React.memo não re-renderizar à toa (T022)
+    const openSeriesModal = useCallback((item: SeriesType) => {
         setSelectedSeries(item);
         setShowModal(true);
         // Abrir a ficha "vê" os episódios novos — atualiza o baseline
         newEpisodes.markSeen(String(item.series_id), item.last_modified || '0');
         setNewEpisodesTick(t => t + 1);
-    };
+    }, []);
 
     const handleEnter = (fromInput?: boolean) => {
         // OK vindo de dentro do campo de busca já fechou o teclado; reabrir
@@ -640,9 +654,9 @@ export function Series() {
         onBack: () => setContextItem(null),
     });
 
-    const handleImageError = (seriesId: number) => {
+    const handleImageError = useCallback((seriesId: number) => {
         setBrokenImages(prev => new Set(prev).add(seriesId));
-    };
+    }, []);
 
     // Loading State
     if (loading) {
@@ -833,36 +847,25 @@ export function Series() {
                             // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
                             const index = janela.inicio + posicao;
                             return (
-                            <div
-                                key={item.series_id}
-                                className={`series-card ${noConteudo && focusArea === 'series' && safeSeriesIndex === index ? 'tv-focused' : ''} ${selectedSeries?.series_id === item.series_id ? 'selected' : ''}`}
-                                onClick={() => openSeriesModal(item)}
-                                style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
-                            >
-                                {/* A capa só existe com o card perto da tela: `loading="lazy"`
-                                    não existe no Chromium 69 e a grade só cresce (T088). */}
-                                <PosterPreguicoso
-                                    className="series-poster"
-                                    src={brokenImages.has(item.series_id) ? null : item.cover}
-                                    alt={item.name}
+                                <CardDePoster
+                                    key={item.series_id}
+                                    tipo="series"
+                                    item={item}
+                                    id={item.series_id}
+                                    indice={index}
+                                    nome={item?.name || ''}
+                                    capa={item.cover}
+                                    capaQuebrada={brokenImages.has(item.series_id)}
+                                    nota={item.rating}
+                                    novo={comNovosEpisodios.has(item.series_id) ? 'eps'
+                                        : isRecentlyAdded(item, nowMs) ? 'novo' : null}
+                                    versoes={0}
+                                    focado={noConteudo && focusArea === 'series' && safeSeriesIndex === index}
+                                    selecionado={selectedSeries?.series_id === item.series_id}
                                     raiz={scrollContainerRef}
-                                    onError={() => handleImageError(item.series_id)}
-                                >
-                                    {brokenImages.has(item.series_id) && (
-                                        <div className="poster-placeholder">🍿</div>
-                                    )}
-                                    {followedSeriesIds.has(String(item.series_id)) &&
-                                        newEpisodes.has(String(item.series_id), item.last_modified || '0') ? (
-                                        <div className="new-badge new-badge-episodes">NOVOS EPS</div>
-                                    ) : isRecentlyAdded(item, nowMs) && (
-                                        <div className="new-badge">NOVO</div>
-                                    )}
-                                    {item.rating && parseFloat(item.rating) > 0 && (
-                                        <div className="series-rating">⭐ {item.rating}</div>
-                                    )}
-                                </PosterPreguicoso>
-                                <div className="series-title">{item?.name || 'Série Sem Nome'}</div>
-                            </div>
+                                    onAbrir={openSeriesModal}
+                                    onErroCapa={handleImageError}
+                                />
                             );
                         })}
                     </div>
