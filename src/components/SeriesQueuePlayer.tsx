@@ -3,7 +3,7 @@
 // Favorites e Home.
 
 import { useRef, useState } from 'react';
-import { VideoPlayer } from './VideoPlayer';
+import { VideoPlayer, type SleepTimer } from './VideoPlayer';
 import { progressService } from '../services/progressService';
 import { useWatchSession } from '../hooks/useWatchSession';
 import {
@@ -27,6 +27,9 @@ export function SeriesQueuePlayer({ queue: initialQueue, onClose, isOverlayOwner
     // Vive aqui porque o VideoPlayer é remontado a cada episódio (key={ep.id});
     // dentro dele o contador voltaria a zero e o item 51 nunca dispararia
     const autoAdvanceCountRef = useRef(0);
+    // Pelo mesmo motivo: o timer de dormir armado num episódio tem de valer
+    // no seguinte. Morre com a fila (fechar o player) ou ao vencer
+    const [sleepTimer, setSleepTimer] = useState<SleepTimer | null>(null);
     const ep = currentEpisode(queue);
     useWatchSession('series', queue.seriesName);
     const resumeTime = progressService.getSeriesResumeTime(queue.seriesId, ep.season, ep.episode);
@@ -36,6 +39,8 @@ export function SeriesQueuePlayer({ queue: initialQueue, onClose, isOverlayOwner
             isOverlayOwner={isOverlayOwner}
             key={ep.id}
             autoAdvanceCountRef={autoAdvanceCountRef}
+            sleepTimer={sleepTimer}
+            onSleepTimerChange={setSleepTimer}
             src={playbackUrl(queue)}
             title={playbackTitle(queue)}
             poster={queue.poster}

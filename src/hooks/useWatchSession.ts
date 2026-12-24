@@ -13,6 +13,9 @@ import { usageStats, type UsageKind } from '../services/usageStats';
 
 /** De quanto em quanto tempo o acumulado vira estatística. */
 const FLUSH_MS = 60_000;
+/** Teto de um trecho: o intervalo é de 60 s, então mais que isso é salto do
+ *  relógio ou suspensão que não avisou — nunca tempo assistido. */
+const TRECHO_MAX_S = 90;
 
 export function useWatchSession(kind: UsageKind, name: string): void {
     useEffect(() => {
@@ -24,17 +27,31 @@ export function useWatchSession(kind: UsageKind, name: string): void {
         let jaGravou = false;
         const flush = () => {
             const agora = Date.now();
-            const decorrido = (agora - marco) / 1000;
+            const bruto = (agora - marco) / 1000;
             marco = agora; // sem isto, cada marco recontaria tudo desde o início
+            // Relógio que andou para trás: nada a gravar (e a conta recomeça daqui)
+            if (bruto < 0) return;
+            const decorrido = Math.min(bruto, TRECHO_MAX_S);
             usageStats.record(kind, name, decorrido, jaGravou);
             if (decorrido >= 1) jaGravou = true;
         };
         // A TV manda o app pro segundo plano antes de suspender: é a última
         // chance de gravar sem perder o minuto corrente.
+        // Na volta, o tempo com a tela apagada (a noite com a TV desligada) não
+        // é tempo assistido: a conta recomeça agora
         const aoEsconder = () => {
             if (document.visibilityState === 'hidden') flush();
+            else marco = Date.now();
         };
-        const timer = window.setInterval(flush, FLUSH_MS);
+        // Escondido não conta: se a TV não suspende o JS, o intervalo seguiria
+        // gravando 60 s por minuto de tela apagada
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === 'hidden') {
+                marco = Date.now();
+                return;
+            }
+            flush();
+        }, FLUSH_MS);
         document.addEventListener('visibilitychange', aoEsconder);
         return () => {
             clearInterval(timer);

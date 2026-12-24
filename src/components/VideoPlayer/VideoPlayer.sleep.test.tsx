@@ -160,7 +160,8 @@ describe('VideoPlayer — timer de desligamento', () => {
         const pedidosAntes = setScreenSaver.mock.calls.length;
         passar(3 * 60 * MIN);
         expect(onClose).toHaveBeenCalledTimes(1);
-        expect(setScreenSaver.mock.calls.length).toBe(pedidosAntes);
+        // (soltar de novo é inofensivo: o que não pode é voltar a SEGURAR a TV acesa)
+        expect(setScreenSaver.mock.calls.slice(pedidosAntes).every(c => c[0] === SCREEN_SAVER_ON)).toBe(true);
         expect(desarmar).toHaveBeenCalledWith(tique);
 
         tocarNaLua();
