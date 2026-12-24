@@ -40,7 +40,7 @@ const caminhoBaseline = join(root, 'scripts', 'bundle-baseline.json');
 // Os tetos são esses valores com ~5% de folga — apertado de propósito.
 const ORCAMENTO = {
     /** Soma de todo JS. */
-    jsTotal: 1145,
+    jsTotal: 1155,
     /**
      * O maior arquivo isolado — é ele que trava a thread principal no parse.
      *
@@ -64,8 +64,12 @@ const ORCAMENTO = {
      * leva de cerca de 90 correcoes, que somam por volta de 25 KB ao index.js,
      * e subir o teto a cada PR esconde quem cresceu. Quem cresce agora ve a
      * diferenca contra o baseline impressa abaixo.
+     *
+     * 1075 → 1085 (e jsTotal 1145 → 1155): fim da integracao das ondas da
+     * auditoria; index.js mediu 1076 KB, 1 KB acima do teto, e as sobras
+     * (VOLTAR da grade vazia, versao pedida na busca global) somam ~1 KB.
      */
-    maiorJs: 1075,
+    maiorJs: 1085,
     /** Todo o CSS. */
     cssTotal: 160,
 };

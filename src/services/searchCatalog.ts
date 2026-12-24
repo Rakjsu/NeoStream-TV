@@ -187,8 +187,8 @@ export function searchGroup<T extends { name: string }>(items: T[], query: strin
  * das versões do grupo casou, ou a consulta nomeia a etiqueta dela): é a que
  * a tela abre, em vez de retomar a versão em que a pessoa parou.
  */
-export function searchMovies(catalog: SearchCatalogData, query: string, limit: number): { items: VODStream[]; mais: number; pedidas: Set<string> } {
-    if (catalog.versionsOf.size === 0) return { ...searchGroup(catalog.movies, query, limit), pedidas: new Set() };
+export function searchMovies(catalog: SearchCatalogData, query: string, limit: number): { items: VODStream[]; mais: number; pedidas: Set<string>; atendem: Map<string, Set<string>> } {
+    if (catalog.versionsOf.size === 0) return { ...searchGroup(catalog.movies, query, limit), pedidas: new Set(), atendem: new Map() };
     const scored = pontuar(catalog.allMovies, query);
     // Ordem dos grupos = ordem do melhor resultado; a versão mostrada é a de
     // maior nota entre as que casaram. Palavra solta casa pedaço de outra
@@ -202,10 +202,21 @@ export function searchMovies(catalog: SearchCatalogData, query: string, limit: n
         if (lista) lista.push(entry);
         else { porGrupo.set(grupo, [entry]); ordem.push(grupo); }
     }
-    const etiquetas = tagsOf(query);
+    const etiquetasDaConsulta = tagsOf(query);
     const pedidas = new Set<string>();
+    // Por versão pedida: todas as versões que atendem ao pedido (quem parou
+    // numa delas continua nela, em vez de ganhar a primeira da lista)
+    const atendem = new Map<string, Set<string>>();
     const grupos = ordem.map(grupo => {
         const lista = porGrupo.get(grupo)!;
+        const versoes = catalog.versionsOf.get(grupo);
+        // Etiqueta que TODAS as versões têm ('duna 4k' com 4K DUB e 4K LEG,
+        // 'sub zero') não distingue nenhuma: a consulta vale como sem etiqueta
+        const etiquetas = versoes && versoes.every(v => etiquetasDaConsulta.every(t => hasTag(v.name || '', t)))
+            ? [] : etiquetasDaConsulta;
+        // Sem etiqueta e com todas as versões casando, a nota não distingue
+        // versão ('[4K] Duna' x 'Duna DUB'): vale a ordem do grupo
+        if (versoes && etiquetas.length === 0 && lista.length === versoes.length) return versoes[0];
         const topo = lista[0].score;
         let candidatas = lista.filter(e => e.score === topo).map(e => e.item);
         // Empate (nome com etiqueta entre colchetes): a que tem a etiqueta pedida
@@ -213,7 +224,6 @@ export function searchMovies(catalog: SearchCatalogData, query: string, limit: n
             const comEtiqueta = candidatas.filter(v => etiquetas.every(t => hasTag(v.name || '', t)));
             if (comEtiqueta.length > 0) candidatas = comEtiqueta;
         }
-        const versoes = catalog.versionsOf.get(grupo);
         let escolhida = candidatas[0];
         if (versoes && candidatas.length > 1) {
             const posicao = (v: VODStream) => versoes.findIndex(x => String(x.stream_id) === String(v.stream_id));
@@ -221,11 +231,16 @@ export function searchMovies(catalog: SearchCatalogData, query: string, limit: n
         }
         if (versoes && (lista.length < versoes.length
             || (etiquetas.length > 0 && etiquetas.every(t => hasTag(escolhida.name || '', t))))) {
-            pedidas.add(String(escolhida.stream_id));
+            const id = String(escolhida.stream_id);
+            pedidas.add(id);
+            const comTodas = etiquetas.length > 0
+                ? lista.map(e => e.item).filter(v => etiquetas.every(t => hasTag(v.name || '', t)))
+                : [];
+            atendem.set(id, new Set((comTodas.length > 0 ? comTodas : candidatas).map(v => String(v.stream_id))));
         }
         return escolhida;
     });
-    return { items: grupos.slice(0, limit), mais: Math.max(0, grupos.length - limit), pedidas };
+    return { items: grupos.slice(0, limit), mais: Math.max(0, grupos.length - limit), pedidas, atendem };
 }
 
 /** Palpite para erro de digitação ('vingadres'). Fica FORA do searchIn de

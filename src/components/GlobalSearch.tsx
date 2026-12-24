@@ -62,9 +62,9 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         inputRef.current?.focus();
     }, []);
 
-    const { results, mais, pedidas } = useMemo<{ results: ResultItem[]; mais: Record<ResultItem['kind'], number>; pedidas: Set<string> }>(() => {
+    const { results, mais, pedidas, atendem } = useMemo<{ results: ResultItem[]; mais: Record<ResultItem['kind'], number>; pedidas: Set<string>; atendem: Map<string, Set<string>> }>(() => {
         const nenhum = { channel: 0, movie: 0, series: 0 };
-        if (!catalog || query.trim().length < 2) return { results: [], mais: nenhum, pedidas: new Set<string>() };
+        if (!catalog || query.trim().length < 2) return { results: [], mais: nenhum, pedidas: new Set<string>(), atendem: new Map<string, Set<string>>() };
         const canais = searchGroup(catalog.channels, query, GROUP_LIMIT);
         const filmes = searchMovies(catalog, query, GROUP_LIMIT);
         const series = searchGroup(catalog.series, query, GROUP_LIMIT);
@@ -78,6 +78,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
             ],
             mais: { channel: canais.mais, movie: filmes.mais, series: series.mais },
             pedidas: vazio ? new Set<string>() : filmes.pedidas,
+            atendem: vazio ? new Map<string, Set<string>>() : filmes.atendem,
         };
     }, [catalog, query]);
 
@@ -120,6 +121,16 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         // Versão pedida pela consulta, inclusive a principal do grupo: sem isto
         // 'duna dub' abria a versão em que a pessoa parou, não a da linha.
         if (grupo && pedidas.has(id)) {
+            // Quem parou numa versão que atende ao pedido continua nela, no
+            // minuto em que parou (o player retoma na versão salva do grupo);
+            // só a que NÃO atende cede à pedida ('duna dub' com ponto na LEG)
+            const servem = atendem.get(id) ?? new Set([id]);
+            const salvaDoGrupo = progressService.getMovieResumeTime(grupo) != null
+                ? progressService.getMovie(grupo)?.streamId : null;
+            if (salvaDoGrupo != null && servem.has(String(salvaDoGrupo))) {
+                const salva = catalog?.versionsOf.get(grupo)?.find(v => String(v.stream_id) === String(salvaDoGrupo)) ?? filme;
+                return { ...salva, idDoProgresso: grupo, playStreamId: salva.stream_id };
+            }
             if (grupo !== id && progressService.getMovieResumeTime(id) != null) return filme;
             return { ...filme, idDoProgresso: grupo, playStreamId: filme.stream_id };
         }

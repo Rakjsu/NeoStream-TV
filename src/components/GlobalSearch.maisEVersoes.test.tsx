@@ -158,4 +158,46 @@ describe('busca global: sobra e versões', () => {
         tocarPrimeiro();
         expect(player.props).toMatchObject({ title: 'Duna DUB', streamId: 1 });
     });
+
+    describe('etiqueta que serve a mais de uma versão', () => {
+        const lista = (nomes: Array<[string, string]>) => nomes.map(([name, ext], i) => ({
+            name, stream_id: i + 1, category_id: '1', container_extension: ext,
+        })) as unknown as VODStream[];
+
+        it('"duna 4k" com 4K DUB e 4K LEG e ponto na LEG retoma a LEG', async () => {
+            vi.spyOn(api, 'getVODStreams').mockResolvedValue(lista([['Duna 4K DUB', 'mp4'], ['Duna 4K LEG', 'mkv']]));
+            progressService.saveMovie({ id: '1', name: 'Duna 4K LEG', container: 'mkv', time: 600, duration: 6000, streamId: 2 });
+            await buscar('duna 4k');
+            tocarPrimeiro();
+            // Sem versão imposta: o player retoma NA versão salva do grupo (a LEG)
+            expect(player.props).toMatchObject({ movieId: '1' });
+            expect(player.props!.streamId).toBeUndefined();
+            expect(progressService.getMovieResumeTime(String(player.props!.movieId))).toBe(600);
+        });
+
+        it('"duna dub" com duas dubladas e ponto na segunda retoma a segunda', async () => {
+            vi.spyOn(api, 'getVODStreams').mockResolvedValue(lista([['Duna [DUB] 4K', 'mp4'], ['Duna [DUB] HD', 'mp4'], ['Duna LEG', 'mp4']]));
+            progressService.saveMovie({ id: '1', name: 'Duna [DUB] HD', container: 'mp4', time: 600, duration: 6000, streamId: 2 });
+            await buscar('duna dub');
+            tocarPrimeiro();
+            expect(player.props).toMatchObject({ title: 'Duna [DUB] HD', streamId: 2 });
+        });
+
+        it('"sub zero" (a etiqueta está no nome) com ponto na LEG retoma a LEG', async () => {
+            vi.spyOn(api, 'getVODStreams').mockResolvedValue(lista([['Sub Zero DUB', 'mp4'], ['Sub Zero LEG', 'mkv']]));
+            progressService.saveMovie({ id: '1', name: 'Sub Zero LEG', container: 'mkv', time: 600, duration: 6000, streamId: 2 });
+            await buscar('sub zero');
+            tocarPrimeiro();
+            expect(player.props).toMatchObject({ movieId: '1' });
+            expect(player.props!.streamId).toBeUndefined();
+        });
+
+        it('sem etiqueta, a nota não troca a melhor versão: "[4K] Duna" x "Duna DUB"', async () => {
+            vi.spyOn(api, 'getVODStreams').mockResolvedValue(lista([['[4K] Duna', 'mkv'], ['Duna DUB', 'mp4']]));
+            await buscar('duna');
+            expect(linhas()).toEqual(['🎬[4K] DunaFilme']);
+            tocarPrimeiro();
+            expect(player.props).toMatchObject({ title: '[4K] Duna' });
+        });
+    });
 });

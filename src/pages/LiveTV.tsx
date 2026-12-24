@@ -153,6 +153,8 @@ export function LiveTV() {
     // perde botões (🙈, ⭐ Agora, ⚽ Jogos) e um índice cru passava a apontar
     // para outro botão. `indice` é só a posição de antes, para cair no vizinho
     // quando o item some (T017).
+    // O efeito da grade vazia foi quem tirou o foco da grade (ver mais abaixo)
+    const gradeTirouOFoco = useRef(false);
     const [focoDoCabecalho, setFocoDoCabecalho] = useState<{ nome: ItemDoCabecalho; indice: number }>({ nome: 'search', indice: 0 });
     const [focusedChannelIndex, setFocusedChannelIndex] = useState(0);
     /** Canal a focar quando a lista renderizada existir (ver o efeito abaixo). */
@@ -519,9 +521,20 @@ export function LiveTV() {
         const categoriaSumiu = selectedCategory !== 'all' && selectedCategory !== 'FAVORITES'
             && categories.length > 0 && !categoryNameById.has(selectedCategory);
         if (categoriaSumiu) return;
+        gradeTirouOFoco.current = true;
         setFocoDoCabecalho({ nome: 'menu', indice: 1 });
         setFocusArea('categories');
     }, [loading, filteredStreams.length, focusArea, selectedCategory, categories, categoryNameById]);
+
+    // Foi o efeito acima que tirou o foco da grade, e a pessoa não mexeu desde
+    // então (qualquer direção zera): quando a grade volta a ter canais (🔴 de
+    // novo, busca limpa), o anel volta ao card em vez de ficar no menu.
+    useEffect(() => {
+        if (!gradeTirouOFoco.current || filteredStreams.length === 0) return;
+        gradeTirouOFoco.current = false;
+        if (focusArea === 'categories' && headerItems[headerIndex] === 'menu') setFocusArea('channels');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [filteredStreams.length]);
 
     // Variantes de qualidade do canal selecionado (botões da ficha)
     // (a variante tocada vira o selectedChannel, mas o mapa só conhece o
@@ -971,6 +984,7 @@ export function LiveTV() {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        gradeTirouOFoco.current = false;
         if (focusArea === 'categories') {
             if (direction === 'left') {
                 if (headerIndex === 0) {
@@ -1108,7 +1122,11 @@ export function LiveTV() {
     // Só na grade: VOLTAR de dentro do campo fecha o teclado e chega aqui com
     // o foco no botão da lupa (pelo D-pad, ou pelo onInputFocus quando o campo
     // foi aberto pelo ponteiro) — o texto recém-digitado tem de ficar.
-    const voltarLimpaBusca = focusArea === 'channels' && !selectedChannel && searchQuery !== '';
+    // Grade vazia (busca sem resultado): o foco já saiu da grade para o menu, e
+    // o VOLTAR ainda limpa; só na lupa (teclado aberto) ele não limpa.
+    const voltarLimpaBusca = !selectedChannel && searchQuery !== ''
+        && (focusArea === 'channels'
+            || (filteredStreams.length === 0 && focusArea === 'categories' && headerItems[headerIndex] !== 'search'));
 
     const handleBack = () => {
         if (focusArea === 'preview' || selectedChannel) {
