@@ -148,7 +148,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
         vi.spyOn(parentalService, 'requires').mockReturnValue(true);
         const trocar = vi.spyOn(playlistService, 'setActive');
         render(<App />);
-        await screen.findByText(/Tempo esgotado: o provedor demorou/);
+        await screen.findByText(/Tempo esgotado: o provedor não respondeu/);
         await esvaziarEfeitos();
 
         tecla('ArrowDown'); tecla('ArrowDown'); tecla('Enter');
@@ -178,7 +178,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
         providerAFalha(new ErroDeLogin('resposta', erro));
         render(<App />);
         await screen.findByText('O provedor não está respondendo direito');
-        expect(screen.getByText(/respondeu, mas sem os dados da conta/)).toBeTruthy();
+        expect(screen.getByText(/não enviou os dados da conta/)).toBeTruthy();
         expect(screen.queryByText(/Verifique a rede da TV/)).toBeNull();
     });
 
