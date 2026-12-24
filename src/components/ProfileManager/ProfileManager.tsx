@@ -57,7 +57,7 @@ const ROTULO_ACAO: Record<AcaoPerfil, string> = {
 };
 
 export function ProfileManager({ onClose, onProfileSwitched, escolher }: ProfileManagerProps) {
-    const escolhendo = !!escolhendo;
+    const escolhendo = !!escolher;
     const [profiles, setProfiles] = useState<Profile[]>([]);
     const [activeProfile, setActiveProfile] = useState<Profile | null>(null);
     const [mode, setMode] = useState<ModalMode>('list');
