@@ -13,7 +13,7 @@
        atrás da legenda. Mesmo padrão da TV ao vivo. Os filhos absolute não se
        mexem: o top deles conta da borda do padding box. */
     padding-top: 140px;
-    padding-bottom: 56px;
+    padding-bottom: 64px;
 }
 
 /* Background */
@@ -90,7 +90,8 @@
 /* Series Grid - Poster Cards */
 .series-grid {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    /* O número de colunas é COLUNAS_DOS_POSTERES (gradeDoCatalogo.ts), posto na grade pela página */
+    grid-template-columns: repeat(var(--ns-colunas-grade), minmax(0, 1fr));
     gap: 16px;
 }
 
@@ -182,21 +183,29 @@
     background: rgba(0, 0, 0, 0.75);
     padding: 4px 8px;
     border-radius: 8px;
-    font-size: 12px;
+    font-size: 16px;
     font-weight: 600;
     color: #fbbf24;
     backdrop-filter: blur(8px);
 }
 
 .series-title {
-    padding: 10px 4px;
-    font-size: 13px;
+    /* Duas linhas em altura fixa, como o título do pôster da Home: o nome
+       aparece quase inteiro e useJanelaDaGrade supõe fileiras iguais */
+    padding: 10px 14px 0;
+    font-size: 18px;
+    line-height: 1.25;
+    height: 55px;
+    margin-bottom: 10px;
     font-weight: 500;
     color: white;
     text-align: center;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
     overflow: hidden;
-    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
 }
 
 /* No Results */
@@ -219,7 +228,7 @@
 }
 
 .no-results span {
-    font-size: 14px;
+    font-size: 16px;
     color: var(--text-muted);
 }
 
@@ -236,7 +245,7 @@
     padding: 16px;
     background: linear-gradient(to top, rgba(15, 15, 26, 0.95), transparent);
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: 16px;
     z-index: 20;
 }
 
@@ -336,7 +345,7 @@
     background: #232338;
     border: 1px solid rgba(255, 255, 255, 0.15);
     color: #fff;
-    font-size: 15px;
+    font-size: 16px;
     padding: 8px 14px;
     border-radius: 10px;
     cursor: pointer;
@@ -370,7 +379,7 @@
     left: 8px;
     background: linear-gradient(135deg, var(--ns-accent), #ec4899);
     color: #fff;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
     letter-spacing: 0.5px;
     padding: 4px 10px;
@@ -490,5 +499,5 @@
     padding: 12px 22px 4px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: 16px;
 }

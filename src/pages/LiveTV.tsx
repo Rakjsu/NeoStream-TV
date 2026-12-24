@@ -4,7 +4,7 @@
 // 🎲 aleatório e retomada do último canal.
 // Color keys: 🔴 só-EPG · 🟢 aleatório · 🟡 favorito · 🔵 ocultar
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from 'react';
 import { api } from '../services/api';
 import { storage } from '../services/storage';
 import { epgService, type ChannelEpg, type EpgProgram } from '../services/epgService';
@@ -31,10 +31,11 @@ import { favoriteOrder, isRadioChannel, isSportsCategory, umCanalPorChave, type 
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
 import { VideoPlayer, type SleepTimer } from '../components/VideoPlayer';
 import { COLUNAS_DA_GRADE } from './liveTvGrade';
+import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
+import { CardDeCanal } from '../components/catalogo/CardDeCanal';
 import './LiveTV.css';
 import { readCatalog, writeCatalog, dropCatalog, trimLive, trimCategory, type CachedLiveStream } from '../services/catalogCache';
 import { ErrorScreen } from '../components/ErrorScreen';
-import { PosterPreguicoso } from '../components/PosterPreguicoso';
 
 /**
  * Fileiras da janela da grade de canais (T080). O card de canal é baixo
@@ -1200,7 +1201,8 @@ export function LiveTV() {
         if (brokenFlushRef.current !== null) window.clearTimeout(brokenFlushRef.current);
     }, []);
 
-    const handleImageError = (streamId: number) => {
+    // Estável, para o card React.memo não re-renderizar à toa (T022)
+    const handleImageError = useCallback((streamId: number) => {
         pendingBrokenRef.current.add(streamId);
         if (brokenFlushRef.current !== null) return;
         brokenFlushRef.current = window.setTimeout(() => {
@@ -1213,7 +1215,7 @@ export function LiveTV() {
                 return next;
             });
         }, 100);
-    };
+    }, []);
 
     const getLivePlaybackUrl = (stream: LiveStream) => {
         return stream.direct_source || api.getLiveStreamUrl(stream.stream_id);
@@ -1306,12 +1308,7 @@ export function LiveTV() {
             />
 
             {/* Qual categoria está aberta: sem isto a grade filtrada não diz o que é */}
-            {nomeDaCategoria && (
-                <div className="livetv-categoria-titulo">
-                    {nomeDaCategoria}
-                    {' · '}{filteredStreams.length} {filteredStreams.length === 1 ? 'canal' : 'canais'}
-                </div>
-            )}
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular="canal" plural="canais" />
 
             {/* Nome do botão da barra que está com o foco (item 38) */}
             {itemDaBarraFocado && etiquetaDaBarra[itemDaBarraFocado] && (
@@ -1520,39 +1517,24 @@ export function LiveTV() {
                         </KidsSemCategoriaAviso>
                     </div>
                 ) : (
-                    <div className="channels-grid" ref={janela.gradeRef}>
+                    <div className="channels-grid" ref={janela.gradeRef}
+                         style={{ '--ns-colunas-grade': COLUNAS_DA_GRADE } as CSSProperties}>
                         {filteredStreams.slice(janela.inicio, janela.fim).map((stream, posicao) => {
                             // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
                             const index = janela.inicio + posicao;
                             return (
-                            <div
-                                key={stream.stream_id}
-                                className={`channel-card ${noConteudo && focusArea === 'channels' && safeChannelIndex === index ? 'tv-focused' : ''} ${selectedChannel?.stream_id === stream.stream_id ? 'selected' : ''}`}
-                                onClick={() => setSelectedChannel(stream)}
-                                style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
-                            >
-                                {/* O logo só existe com o card perto da tela: a grade só
-                                    cresce e o bitmap tem o tamanho do arquivo, não dos 48px (T088). */}
-                                <PosterPreguicoso
-                                    className="channel-logo"
-                                    src={brokenImages.has(stream.stream_id) ? null : stream?.stream_icon}
-                                    alt={stream?.name || 'Canal'}
+                                <CardDeCanal
+                                    key={stream.stream_id}
+                                    stream={stream}
+                                    indice={index}
+                                    focado={noConteudo && focusArea === 'channels' && safeChannelIndex === index}
+                                    selecionado={selectedChannel?.stream_id === stream.stream_id}
+                                    favorito={favoriteChannelIds.has(stream.stream_id)}
+                                    logoQuebrado={brokenImages.has(stream.stream_id)}
                                     raiz={scrollContainerRef}
-                                    onError={() => handleImageError(stream.stream_id)}
-                                >
-                                    {(!stream.stream_icon || brokenImages.has(stream.stream_id)) && (
-                                        <span className="channel-placeholder">📺</span>
-                                    )}
-                                </PosterPreguicoso>
-                                <div className="channel-info">
-                                    <div className="channel-name">
-                                        {favoriteChannelIds.has(stream.stream_id) && <span className="channel-fav">⭐ </span>}
-                                        {stream?.name || 'Canal Sem Nome'}
-                                        {Number(stream.tv_archive) > 0 && <span className="channel-catchup"> ⏮</span>}
-                                    </div>
-                                </div>
-                                <div className="channel-live-indicator" />
-                            </div>
+                                    onAbrir={setSelectedChannel}
+                                    onErroLogo={handleImageError}
+                                />
                             );
                         })}
                     </div>

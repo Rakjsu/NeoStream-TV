@@ -286,6 +286,12 @@ export function searchNameOf(item: { name?: string | number | null }): string {
     return normalized;
 }
 
+/** Letra da barra A-Z: a inicial do nome sem acento, ou '#' (dígito, símbolo). */
+export function letraDe(item: { name?: string | number | null }): string {
+    const first = searchNameOf(item).charAt(0).toUpperCase();
+    return /[A-Z]/.test(first) ? first : '#';
+}
+
 /**
  * Casamento tolerante (item 26): substring direta OU todos os tokens da
  * query presentes OU distância de edição 1 numa palavra (typo simples).

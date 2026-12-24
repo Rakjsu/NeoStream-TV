@@ -90,12 +90,13 @@ function folgaDoCardFocado(): number {
     const focado = document.querySelector('.series-card.tv-focused');
     if (!focado) throw new Error('nenhum card focado — o teste não acha o scale do foco');
 
-    const colunas = /repeat\((\d+)/.exec(getComputedStyle(grade).getPropertyValue('grid-template-columns'));
-    if (!colunas) throw new Error('grid-template-columns da .series-grid mudou de forma — revisar o teste');
+    // O CSS lê --ns-colunas-grade (catalogo.grade.test.tsx confere que é a mesma constante)
+    const colunas = Number(grade.getAttribute('style')?.match(/--ns-colunas-grade:\s*(\d+)/)?.[1]);
+    if (!colunas) throw new Error('a .series-grid perdeu a variável --ns-colunas-grade — revisar o teste');
     const escala = /scale\(([\d.]+)\)/.exec(getComputedStyle(focado).getPropertyValue('transform'));
     if (!escala) throw new Error('transform do card focado não é scale(...) — revisar o teste');
 
-    const n = Number(colunas[1]);
+    const n = colunas;
     const gap = px(grade, 'gap');
     const reservaDireita = px(conteudo, 'padding-right');
     const larguraUtil = LARGURA_DA_TELA - LARGURA_DO_MENU
