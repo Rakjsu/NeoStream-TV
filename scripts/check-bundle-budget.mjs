@@ -40,7 +40,7 @@ const caminhoBaseline = join(root, 'scripts', 'bundle-baseline.json');
 // Os tetos são esses valores com ~5% de folga — apertado de propósito.
 const ORCAMENTO = {
     /** Soma de todo JS. */
-    jsTotal: 1175,
+    jsTotal: 1120,
     /**
      * O maior arquivo isolado — é ele que trava a thread principal no parse.
      *
@@ -73,8 +73,12 @@ const ORCAMENTO = {
      * aumento só, com o motivo aqui, em vez de um por PR. Se precisar de espaço
      * de novo, o maior bloco é o hls.js: ele traz DRM, CMCD e interstitials, que
      * o app não usa — cortar isso vale mais do que subir este número outra vez.
+     *
+     * 1105 → 1050 (e jsTotal 1175 → 1120) logo depois: o corte foi feito
+     * (scripts/hls-enxuto.mjs) e o index.js caiu de 1084 para 998 KB. A folga que
+     * sobra é para o que ainda falta da mesma leva: provedores, player e catálogo.
      */
-    maiorJs: 1105,
+    maiorJs: 1050,
     /** Todo o CSS. */
     cssTotal: 160,
 };
