@@ -792,6 +792,7 @@ function App() {
         {showProfileManager && (
           <ProfileManager
             onClose={closeProfileManager}
+            enabled={!activeReminder}
             onProfileSwitched={() => {
               // Timers e toast de lembrete são estado EM MEMÓRIA amarrado à
               // chave do perfil anterior: sem re-armar, o aviso de um perfil
