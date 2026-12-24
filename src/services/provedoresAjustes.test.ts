@@ -8,7 +8,6 @@ import { playlistService } from './playlistService';
 import { storage } from './storage';
 import { parentalService, type EscolhasKids } from './parentalService';
 import { hiddenChannels } from './liveExtras';
-import { listaAtivaId } from './kidsFilter';
 import { garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, ativoEraDoLegado, scopedKey } from './profileScope';
 
 const A = { url: 'http://painel-a.tv:8080', username: 'u', password: 'p' };
@@ -31,52 +30,21 @@ function tvAntiga(playlists: Array<{ id: string } & Cred>, ativa: string) {
     localStorage.setItem('neostream_credentials', JSON.stringify({ url: c.url, username: c.username, password: 'p' }));
 }
 
-/** A chave da lista de uma conta (hash de URL + usuário), conhecida antes de ela entrar */
-function idDaLista(c: Cred): string {
-    installFakeStorage();
-    entrar(c);
-    const id = listaAtivaId();
-    installFakeStorage();
-    return id;
-}
-
-function tabela(escolhas: Record<string, EscolhasKids>) {
-    localStorage.setItem('neostream_kids_categorias', JSON.stringify({ k1: escolhas }));
-}
-
-const escolhasAtivas = (): EscolhasKids => parentalService.getKidsEscolhas('k1', listaAtivaId());
+const escolhasAtivas = (): EscolhasKids => parentalService.getKidsEscolhas('k1');
 
 beforeEach(() => {
     installFakeStorage();
     setPerfilAtivo(null);
 });
 
-describe('o Kids por lista: bloqueio vale em todas, liberação só na própria', () => {
-    it('login no B: o bloqueio do A vale no B, a liberação não, e a escolha do A fica como estava', () => {
-        const idA = idDaLista(A);
-        tabela({ [idA]: { liberadas: ['filmes'], bloqueadas: ['kids barulhento'] } });
+describe('a escolha das categorias do Kids não depende do provedor', () => {
+    it('login no B: vale o mesmo que valia no A', () => {
         entrar(A);
         garantirDonoDosDados();
-        expect(listaAtivaId()).toBe(idA);
+        parentalService.setKidsEscolha('k1', 'filmes', 'liberar');
+        parentalService.setKidsEscolha('k1', 'kids barulhento', 'bloquear');
         entrar(B);
-        expect(listaAtivaId()).not.toBe(idA);
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
-        expect(JSON.parse(localStorage.getItem('neostream_kids_categorias') as string).k1[idA])
-            .toEqual({ liberadas: ['filmes'], bloqueadas: ['kids barulhento'] });
-    });
-
-    it('duas contas no mesmo servidor: cada uma liberou o seu, o bloqueio de qualquer uma vale nas duas', () => {
-        const u2 = { ...A, username: 'u2' };
-        tabela({
-            [idDaLista(A)]: { liberadas: ['filmes'], bloqueadas: [] },
-            [idDaLista(u2)]: { liberadas: [], bloqueadas: ['kids barulhento'] },
-        });
-        tvAntiga([{ id: 'a', ...A }, { id: 'a2', ...u2 }], 'a');
-        garantirDonoDosDados();
         expect(escolhasAtivas()).toEqual({ liberadas: ['filmes'], bloqueadas: ['kids barulhento'] });
-        // a liberação que só uma conta tinha não aparece na outra
-        playlistService.setActive('a2');
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
     });
 });
 
@@ -85,8 +53,8 @@ describe('Trazer tudo não ressuscita liberação retirada', () => {
         entrar(A);
         garantirDonoDosDados();
         storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
-        expect(parentalService.setKidsEscolha('k1', listaAtivaId(), 'filmes', 'liberar')).toBe(true);
-        expect(parentalService.setKidsEscolha('k1', listaAtivaId(), 'filmes', 'padrao')).toBe(true);
+        expect(parentalService.setKidsEscolha('k1', 'filmes', 'liberar')).toBe(true);
+        expect(parentalService.setKidsEscolha('k1', 'filmes', 'padrao')).toBe(true);
         expect(escolhasAtivas().liberadas).toEqual([]);
 
         entrar({ ...A, url: 'http://a2.tv' });
@@ -120,15 +88,16 @@ describe('legado só para quem já existia na separação', () => {
 });
 
 describe('Kids do legado: a resposta da pergunta não mexe no que a criança vê', () => {
-    it('o bloqueio do A vale no B, a liberação não, antes do Sim e depois dele', () => {
-        tabela({ [idDaLista(A)]: { liberadas: ['filmes'], bloqueadas: ['kids barulhento'] } });
+    it('o que o adulto escolheu vale no A e no B, antes do Sim e depois dele', () => {
+        parentalService.setKidsEscolha('k1', 'filmes', 'liberar');
+        parentalService.setKidsEscolha('k1', 'kids barulhento', 'bloquear');
         tvAntiga([{ id: 'a', ...A }, { id: 'b', ...B }], 'a');
         localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '120', type: 'channel', title: 'Globo' }]));
         garantirDonoDosDados();
         playlistService.setActive('b');
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
+        expect(escolhasAtivas()).toEqual({ liberadas: ['filmes'], bloqueadas: ['kids barulhento'] });
         expect(aceitarHeranca()).toBe(true);
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
+        expect(escolhasAtivas()).toEqual({ liberadas: ['filmes'], bloqueadas: ['kids barulhento'] });
     });
 });
 

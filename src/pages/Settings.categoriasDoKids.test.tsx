@@ -73,7 +73,7 @@ describe('Configurações > Controle parental > categorias do Kids', () => {
         tecla('Enter');
         await assentar();
         expect(screen.getByText(/Categoria adulta/)).toBeTruthy();
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toEqual([]);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toEqual([]);
 
         // Desce até ESPORTES (CANAIS | INFANTIS, ESPORTES): libera
         tecla('ArrowDown');
@@ -81,20 +81,20 @@ describe('Configurações > Controle parental > categorias do Kids', () => {
         await assentar();
         tecla('Enter');
         await assentar();
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toEqual([chaveDaCategoria('ESPORTES')]);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toEqual([chaveDaCategoria('ESPORTES')]);
         expect(screen.getByText(/2 de 4 categorias liberadas/)).toBeTruthy();
 
         // E o filtro enxerga a escolha, só nesta lista
         vi.spyOn(kidsFilter, 'isKidsActive').mockReturnValue(true);
         vi.spyOn(kidsFilter, 'getEscolhas').mockReturnValue({
-            liberadas: new Set(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas), bloqueadas: new Set(),
+            liberadas: new Set(parentalService.getKidsEscolhas('k1').liberadas), bloqueadas: new Set(),
         });
         expect(kidsFilter.apply([{ category_id: '2' }], [cat('2', 'ESPORTES')]).items).toHaveLength(1);
 
         // OK de novo volta à regra de fábrica e apaga a escolha
         tecla('Enter');
         await assentar();
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1')).toEqual({ liberadas: [], bloqueadas: [] });
+        expect(parentalService.getKidsEscolhas('k1')).toEqual({ liberadas: [], bloqueadas: [] });
 
         // Voltar fecha o editor e devolve as Configurações
         tecla('Escape');

@@ -11,7 +11,6 @@ import { storage } from './storage';
 import { parentalService } from './parentalService';
 import { qualityByContent } from './playerPrefs';
 import { aspectPrefs } from './liveExtras';
-import { listaAtivaId } from './kidsFilter';
 import { garantirDonoDosDados, origensDaHeranca, aceitarHerancaComResumo, aceitarHeranca, adiarHeranca, scopedKey } from './profileScope';
 
 const A = { url: 'http://painel-a.tv:8080', username: 'u', password: 'p' };
@@ -68,35 +67,9 @@ describe('dado de antes da separação, com duas playlists', () => {
     });
 });
 
-describe('o que o adulto bloqueou no Kids vale em toda lista do perfil', () => {
-    const bloquear = () => parentalService.setKidsEscolha('k1', listaAtivaId(), 'barulhento', 'bloquear');
-    const escolhas = () => parentalService.getKidsEscolhas('k1', listaAtivaId());
-
-    it('endereço novo do provedor: o bloqueio segue valendo, a liberação o adulto dá de novo, e "Trazer tudo" não muda isso', () => {
-        entrar(A);
-        garantirDonoDosDados();
-        storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'abertos', 'liberar');
-        expect(bloquear()).toBe(true);
-
-        entrar({ ...A, url: 'http://a2.tv' });
-        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: ['barulhento'] });
-        expect(aceitarHeranca()).toBe(true);
-        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: ['barulhento'] });
-    });
-
-    it('a liberação explícita numa lista vale nela; a outra lista segue bloqueando', () => {
-        entrar(A);
-        garantirDonoDosDados();
-        storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
-        bloquear();
-        const idA = listaAtivaId();
-        entrar({ ...A, url: 'http://a2.tv' });
-        expect(parentalService.setKidsEscolha('k1', listaAtivaId(), 'barulhento', 'liberar')).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
-        expect(escolhas()).toEqual({ liberadas: ['barulhento'], bloqueadas: [] });
-        expect(parentalService.getKidsEscolhas('k1', idA).bloqueadas).toEqual(['barulhento']);
-    });
+describe('o que o adulto bloqueou no Kids vale em toda playlist do perfil', () => {
+    const bloquear = () => parentalService.setKidsEscolha('k1', 'barulhento', 'bloquear');
+    const escolhas = () => parentalService.getKidsEscolhas('k1');
 
     it('usuário renovado no mesmo servidor (e http -> https): o bloqueio continua, sem pergunta', () => {
         entrar(A);
@@ -110,13 +83,12 @@ describe('o que o adulto bloqueou no Kids vale em toda lista do perfil', () => {
         expect(escolhas().bloqueadas).toEqual(['barulhento']);
     });
 
-    it('outro provedor de verdade também herda o bloqueio do primeiro, mas não a liberação', () => {
+    it('outro provedor de verdade também respeita o bloqueio', () => {
         entrar(A);
         garantirDonoDosDados();
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'abertos', 'liberar');
         bloquear();
         entrar(B);
-        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: ['barulhento'] });
+        expect(escolhas().bloqueadas).toEqual(['barulhento']);
     });
 });
 

@@ -64,16 +64,16 @@ describe('Kids só mostra o que é de criança (item 53)', () => {
         expect(saida.items).toBe(itens);
     });
 
-    it('o adulto libera outra categoria e a escolha vale só para aquele perfil e aquela lista', () => {
+    it('o adulto libera outra categoria e a escolha vale só para aquele perfil, em todas as playlists', () => {
         kids();
-        parentalService.setKidsEscolha('k1', 'lista-1', chaveDaCategoria('LANÇAMENTOS 2024'), 'liberar');
+        parentalService.setKidsEscolha('k1', chaveDaCategoria('LANÇAMENTOS 2024'), 'liberar');
         expect(kidsFilter.apply(itens, categorias).items.map(i => i.name)).toEqual(['item1', 'item3', 'item5', 'item6']);
 
-        // Outra lista: a escolha não vale
+        // Outra playlist (outro provedor ou endereço novo): a escolha é pelo nome e continua valendo
         vi.mocked(playlistService.getActiveId).mockReturnValue('lista-2');
-        expect(kidsFilter.apply(itens, categorias).items.map(i => i.name)).toEqual(['item1', 'item3', 'item6']);
+        expect(kidsFilter.apply(itens, categorias).items.map(i => i.name)).toEqual(['item1', 'item3', 'item5', 'item6']);
 
-        // Outro perfil Kids: idem
+        // Outro perfil Kids: não vale
         vi.mocked(playlistService.getActiveId).mockReturnValue('lista-1');
         vi.spyOn(profileService, 'getActiveProfile').mockReturnValue({ id: 'k2', isKids: true } as never);
         expect(kidsFilter.apply(itens, categorias).items.map(i => i.name)).toEqual(['item1', 'item3', 'item6']);
@@ -81,20 +81,20 @@ describe('Kids só mostra o que é de criança (item 53)', () => {
 
     it('a escolha acompanha o NOME da categoria, não o id (o id muda entre provedores)', () => {
         kids();
-        parentalService.setKidsEscolha('k1', 'lista-1', chaveDaCategoria('Lançamentos 2024'), 'liberar');
+        parentalService.setKidsEscolha('k1', chaveDaCategoria('Lançamentos 2024'), 'liberar');
         const outroProvedor = [cat('900', 'LANÇAMENTOS_2024')];
         expect(kidsFilter.apply([{ category_id: '900' }], outroProvedor).items).toHaveLength(1);
     });
 
     it('o adulto bloqueia uma categoria que era liberada por padrão', () => {
         kids();
-        parentalService.setKidsEscolha('k1', 'lista-1', chaveDaCategoria('Disney Junior'), 'bloquear');
+        parentalService.setKidsEscolha('k1', chaveDaCategoria('Disney Junior'), 'bloquear');
         expect(kidsFilter.apply(itens, categorias).items.map(i => i.name)).toEqual(['item1', 'item3']);
     });
 
     it('a lista de adultos vale por cima da liberação: "ANIMAÇÃO ADULTA" não entra', () => {
         kids();
-        parentalService.setKidsEscolha('k1', 'lista-1', chaveDaCategoria('ANIMAÇÃO ADULTA'), 'liberar');
+        parentalService.setKidsEscolha('k1', chaveDaCategoria('ANIMAÇÃO ADULTA'), 'liberar');
         expect(kidsFilter.apply(itens, categorias).items.map(i => i.name)).not.toContain('item4');
     });
 

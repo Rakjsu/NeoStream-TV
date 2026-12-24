@@ -10,7 +10,7 @@ import { playlistService } from './playlistService';
 import { storage } from './storage';
 import { parentalService } from './parentalService';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
-import { listaAtivaId, listaIdDe, kidsFilter } from './kidsFilter';
+import { kidsFilter } from './kidsFilter';
 import {
     garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, devoOferecerHeranca,
     scopedKey, scopedKeyFor, purgeProfileData,
@@ -159,56 +159,22 @@ describe('Sair e entrar em outro provedor', () => {
     });
 });
 
-describe('categorias do Kids: bloquear vale em todas as listas, liberar só na própria', () => {
+describe('categorias do Kids: uma escolha por perfil, em todas as playlists', () => {
     const u2 = { ...A, username: 'u2' };
 
-    it('a liberação de uma conta não aparece na outra, qualquer que seja a primeira a entrar', () => {
+    it('bloquear e liberar valem na outra conta, qualquer que seja a ativa na hora', () => {
         perfil('kid');
         tvAntiga([{ id: 'a', ...A }, { id: 'a2', ...u2 }], 'a');
         garantirDonoDosDados();
-        parentalService.setKidsEscolha('kid', listaAtivaId(), 'filmes', 'liberar');
+        parentalService.setKidsEscolha('kid', 'filmes', 'liberar');
+        playlistService.setActive('a2');
         expect(permitidas()).toEqual(['1', '4', '5', '6']);
-        playlistService.setActive('a2');
-        expect(permitidas()).toEqual(['4', '5', '6']);
+        parentalService.setKidsEscolha('kid', 'desenhos', 'bloquear');
         playlistService.setActive('a');
+        expect(permitidas()).toEqual(['1', '4', '5']);
+        parentalService.setKidsEscolha('kid', 'desenhos', 'padrao');
+        playlistService.setActive('a2');
         expect(permitidas()).toEqual(['1', '4', '5', '6']);
-    });
-
-    it('o bloqueio feito em uma lista vale nas outras; liberar onde foi feito não solta nas outras', () => {
-        perfil('kid');
-        tvAntiga([{ id: 'a', ...A }, { id: 'a2', ...u2 }], 'a');
-        garantirDonoDosDados();
-        playlistService.setActive('a2');
-        const idA2 = listaAtivaId();
-        parentalService.setKidsEscolha('kid', idA2, 'desenhos', 'bloquear');
-        expect(permitidas()).toEqual(['4', '5']);
-        playlistService.setActive('a');
-        expect(permitidas()).toEqual(['4', '5']);
-        // o adulto libera na lista onde bloqueou: a outra continua bloqueada
-        const todas = playlistService.list().map(listaIdDe);
-        expect(parentalService.setKidsEscolha('kid', idA2, 'desenhos', 'padrao', todas)).toBe(true);
-        garantirDonoDosDados();
-        expect(permitidas()).toEqual(['4', '5']);
-        playlistService.setActive('a2');
-        expect(permitidas()).toEqual(['4', '5', '6']);
-    });
-
-    it('liberar na lista que herda o bloqueio de outra: a liberação fica escrita e vale só nela', () => {
-        perfil('kid');
-        tvAntiga([{ id: 'a', ...A }, { id: 'a2', ...u2 }], 'a');
-        garantirDonoDosDados();
-        parentalService.setKidsEscolha('kid', listaAtivaId(), 'desenhos', 'bloquear');
-        playlistService.setActive('a2');
-        // "Desenhos" já era liberada por padrão, mas a lista do A a bloqueia
-        expect(permitidas()).toEqual(['4', '5']);
-        expect(parentalService.setKidsEscolha('kid', listaAtivaId(), 'desenhos', 'liberar')).toBe(true);
-        expect(permitidas()).toEqual(['4', '5', '6']);
-        playlistService.setActive('a');
-        expect(permitidas()).toEqual(['4', '5']);
-        // voltar a bloquear na lista do A2 funciona igual
-        playlistService.setActive('a2');
-        parentalService.setKidsEscolha('kid', listaAtivaId(), 'desenhos', 'bloquear');
-        expect(permitidas()).toEqual(['4', '5']);
     });
 
     it('endereço novo com uma playlist: o bloqueio segue valendo antes da pergunta, no "Não" e depois dele', () => {
@@ -216,7 +182,7 @@ describe('categorias do Kids: bloquear vale em todas as listas, liberar só na p
         entrar(A);
         garantirDonoDosDados();
         storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
-        parentalService.setKidsEscolha('kid', listaAtivaId(), 'desenhos', 'bloquear');
+        parentalService.setKidsEscolha('kid', 'desenhos', 'bloquear');
         expect(permitidas()).toEqual(['4', '5']);
         entrar({ ...A, url: 'http://novo-a.tv:8080' });
         garantirDonoDosDados();
@@ -225,13 +191,17 @@ describe('categorias do Kids: bloquear vale em todas as listas, liberar só na p
         expect(permitidas()).toEqual(['4', '5']);
     });
 
-    it('o formato guardado é o de sempre: lista-<hash>, sem marca de provedor', () => {
+    it('formato de antes, uma escolha por lista: o que qualquer uma bloqueou continua bloqueado', () => {
         perfil('kid');
         entrar(A);
         garantirDonoDosDados();
-        parentalService.setKidsEscolha('kid', listaAtivaId(), 'filmes', 'liberar');
-        const guardado = JSON.parse(localStorage.getItem('neostream_kids_categorias') as string);
-        expect(Object.keys(guardado.kid)).toEqual([listaAtivaId()]);
-        expect(listaAtivaId()).toMatch(/^lista-/);
+        localStorage.setItem('neostream_kids_categorias', JSON.stringify({
+            kid: { 'lista-x': { liberadas: ['filmes', 'desenhos'], bloqueadas: [] }, 'lista-y': { liberadas: [], bloqueadas: ['desenhos'] } },
+        }));
+        expect(permitidas()).toEqual(['1', '4', '5']);
+        // a primeira escolha grava no formato novo, sem perder o resto
+        parentalService.setKidsEscolha('kid', 'infantil', 'bloquear');
+        expect(JSON.parse(localStorage.getItem('neostream_kids_categorias') as string))
+            .toEqual({ kid: { liberadas: ['filmes'], bloqueadas: ['desenhos', 'infantil'] } });
     });
 });

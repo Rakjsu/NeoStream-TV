@@ -1,15 +1,14 @@
 // Categorias do Kids (item 53): o adulto libera ou bloqueia categorias para um
-// perfil Kids, por lista. Abre de Configurações > Controle parental, já depois
+// perfil Kids (vale em todas as playlists). Abre de Configurações > Controle parental, já depois
 // do PIN quando existe. ↑↓ escolhe a categoria, OK alterna, ←→ troca de perfil
 // Kids, Voltar fecha. A escolha é gravada pelo NOME da categoria.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../services/api';
 import { profileService } from '../services/profileService';
-import { parentalService, type EscolhasKids } from '../services/parentalService';
-import { playlistService } from '../services/playlistService';
+import { parentalService } from '../services/parentalService';
 import {
-    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId, listaIdDe,
+    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao,
     type EstadoDaCategoria,
 } from '../services/kidsFilter';
 import { useTVNavigation, teclaAtualRepete } from '../hooks/useTVNavigation';
@@ -57,8 +56,6 @@ function juntar(grupos: Array<{ onde: string; categorias: Category[] }>): LinhaD
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-const comoConjuntos = (e: EscolhasKids) => ({ liberadas: new Set(e.liberadas), bloqueadas: new Set(e.bloqueadas) });
-
 export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
     const perfisKids = useMemo(() => profileService.getAllProfiles().filter(p => p.isKids), []);
     const [perfilIndex, setPerfilIndex] = useState(() => {
@@ -72,20 +69,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
     const [aviso, setAviso] = useState('');
     // Sobe a cada gravação para reler as escolhas do armazenamento
     const [versao, setVersao] = useState(0);
-    const listaId = listaAtivaId();
     const perfil = perfisKids[perfilIndex];
-    // Como estavam as escolhas do perfil quando o editor abriu nele (por perfil e lista): um OK que
-    // leva a categoria de volta ao que valia na abertura devolve também o que mexeu nas outras listas
-    const aberturas = useRef(new Map<string, Record<string, EscolhasKids>>());
-    const perfilId = perfil?.id;
-
-    useEffect(() => {
-        if (!perfilId) return;
-        const chave = `${perfilId}|${listaId}`;
-        if (aberturas.current.has(chave)) return;
-        parentalService.registrarListaKids(perfilId, listaId);
-        aberturas.current.set(chave, parentalService.getKidsTabela(perfilId));
-    }, [perfilId, listaId]);
 
     useEffect(() => {
         let vivo = true;
@@ -109,8 +93,9 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
 
     const escolhas = useMemo(() => {
         void versao;
-        return comoConjuntos(perfil ? parentalService.getKidsEscolhas(perfil.id, listaId) : { liberadas: [], bloqueadas: [] });
-    }, [perfil, listaId, versao]);
+        const g = perfil ? parentalService.getKidsEscolhas(perfil.id) : { liberadas: [], bloqueadas: [] };
+        return { liberadas: new Set(g.liberadas), bloqueadas: new Set(g.bloqueadas) };
+    }, [perfil, versao]);
 
     const lista = linhas ?? SEM_LINHAS;
     const semNada = linhas !== null && linhas.length === 0;
@@ -146,18 +131,9 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                 return;
             }
             const liberar = !estaLiberada(estado);
-            // Voltar ao que a regra de fábrica já faz apaga a escolha, a não ser que outra lista
-            // bloqueie a categoria: aí a liberação precisa ficar escrita nesta, senão o botão não responde
-            const outraBloqueia = parentalService.bloqueiosDeOutrasListas(perfil.id, listaId).includes(linha.chave);
-            const alvo = liberar === liberadaPorPadrao(linha.nome) && !(liberar && outraBloqueia)
-                ? 'padrao' : liberar ? 'liberar' : 'bloquear';
-            if (parentalService.setKidsEscolha(perfil.id, listaId, linha.chave, alvo, playlistService.list().map(listaIdDe))) {
-                const abertura = aberturas.current.get(`${perfil.id}|${listaId}`);
-                if (abertura) {
-                    const antes = estadoDaCategoria(linha.nome, comoConjuntos(parentalService.escolhasDe(abertura, listaId)));
-                    const depois = estadoDaCategoria(linha.nome, comoConjuntos(parentalService.getKidsEscolhas(perfil.id, listaId)));
-                    if (estaLiberada(antes) === estaLiberada(depois)) parentalService.restaurarKidsChave(perfil.id, linha.chave, abertura);
-                }
+            // Voltar ao que a regra de fábrica já faz apaga a escolha
+            const alvo = liberar === liberadaPorPadrao(linha.nome) ? 'padrao' : liberar ? 'liberar' : 'bloquear';
+            if (parentalService.setKidsEscolha(perfil.id, linha.chave, alvo)) {
                 setAviso('');
                 setVersao(v => v + 1);
             } else {
@@ -183,7 +159,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                     <>
                         <p className="kids-cats-sub">
                             Perfil: <strong>{perfil.avatar} {perfil.name}</strong>
-                            {perfisKids.length > 1 ? ' (← → troca)' : ''} · bloquear vale em todas as listas; liberar, só nesta
+                            {perfisKids.length > 1 ? ' (← → troca)' : ''} · vale em todas as playlists
                         </p>
                         {linhas === null && <p className="kids-cats-vazio">Carregando categorias…</p>}
                         {semNada && falhas.length > 0 && (

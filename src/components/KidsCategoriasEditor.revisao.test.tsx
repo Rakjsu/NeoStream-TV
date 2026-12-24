@@ -6,7 +6,6 @@ import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import { api } from '../services/api';
 import { parentalService } from '../services/parentalService';
 import { playlistService } from '../services/playlistService';
-import { listaAtivaId, listaIdDe } from '../services/kidsFilter';
 import { KidsCategoriasEditor } from './KidsCategoriasEditor';
 
 const cat = (id: string, name: string) => ({ category_id: id, category_name: name, parent_id: 0 });
@@ -43,7 +42,7 @@ describe('KidsCategoriasEditor (revisão)', () => {
         expect(linhas(container)).toHaveLength(2);
         expect(container.querySelectorAll('.kids-cats-linha.focused')).toHaveLength(1);
         tecla('Enter');
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toHaveLength(1);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toHaveLength(1);
     });
 
     it('OK segurado (repetição) não alterna a categoria; o toque seguinte sim', async () => {
@@ -51,9 +50,9 @@ describe('KidsCategoriasEditor (revisão)', () => {
         render(<KidsCategoriasEditor onClose={() => undefined} />);
         await assentar();
         tecla('Enter', true);
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toEqual([]);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toEqual([]);
         tecla('Enter');
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toEqual(['esportes']);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toEqual(['esportes']);
     });
 
     it('categorias em cirílico, árabe, emoji ou letra estilizada aparecem, e não há falsa falha de conexão', async () => {
@@ -107,59 +106,20 @@ describe('KidsCategoriasEditor (revisão)', () => {
         expect(rotulos()).toEqual(['✅ Liberada (infantil)', '⛔ Bloqueada']);
     });
 
-    it('categoria bloqueada por OUTRA lista: o OK libera nesta (mesmo sendo liberada de fábrica) e o seguinte bloqueia', async () => {
+    it('escolhas do formato antigo, uma por lista: o bloqueio de qualquer uma vale e o OK libera de uma vez', async () => {
         localStorage.setItem('neostream_kids_categorias', JSON.stringify({
-            k1: { 'lista-0': { liberadas: [], bloqueadas: ['infantil', 'esportes'] } },
+            k1: { 'lista-0': { liberadas: [], bloqueadas: ['infantil'] }, 'lista-1': { liberadas: ['infantil', 'esportes'], bloqueadas: [] } },
         }));
         mock([cat('1', 'INFANTIL'), cat('2', 'ESPORTES')]);
         const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
         await assentar();
         const rotulos = () => linhas(container).map(l => l.querySelector('.kids-cats-estado')?.textContent);
-        // ordem: ESPORTES (bloqueada de fábrica), INFANTIL (liberada de fábrica)
-        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada por você']);
-        const nesta = () => parentalService.getKidsEscolhas('k1', 'lista-1');
-        // fábrica bloqueada + outra lista bloqueia: liberar escreve, bloquear de novo apaga a escolha
-        tecla('Enter');
+        // ordem: ESPORTES, INFANTIL
         expect(rotulos()).toEqual(['✅ Liberada por você', '⛔ Bloqueada por você']);
-        expect(nesta().liberadas).toEqual(['esportes']);
-        tecla('Enter');
-        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada por você']);
-        expect(nesta().liberadas).toEqual([]);
-        // fábrica liberada + outra lista bloqueia: liberar TEM de escrever, senão o botão não responde
         tecla('ArrowDown');
         tecla('Enter');
-        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '✅ Liberada por você']);
-        expect(nesta().liberadas).toEqual(['infantil']);
-        tecla('Enter');
-        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada por você']);
-        expect(nesta().liberadas).toEqual([]);
-        // a outra lista continua como estava
-        expect([...parentalService.getKidsEscolhas('k1', 'lista-0').bloqueadas].sort()).toEqual(['esportes', 'infantil']);
-    });
-
-    it('liberar na lista onde bloqueou não solta nas outras: bloquear vale em todas, liberar só nesta', async () => {
-        const entradas = [
-            { id: 'a', alias: 'A', addedAt: 1, url: 'http://a.tv:8080', username: 'u', password: 'p' },
-            { id: 'b', alias: 'B', addedAt: 2, url: 'http://b.tv:8080', username: 'u', password: 'p' },
-        ];
-        vi.spyOn(playlistService, 'list').mockReturnValue(entradas);
-        vi.spyOn(playlistService, 'getActiveId').mockReturnValue('a');
-        const idA = listaAtivaId();
-        const idB = listaIdDe(entradas[1]);
-        mock([cat('1', 'DESENHOS')]);
-        const primeira = render(<KidsCategoriasEditor onClose={() => undefined} />);
-        await assentar();
-        tecla('Enter'); // bloqueia na A (liberada de fábrica)
-        expect(parentalService.getKidsEscolhas('k1', idB).bloqueadas).toEqual(['desenhos']);
-        // fecha e abre de novo: o que vale agora é o ponto de partida, e liberar só mexe na A
-        primeira.unmount();
-        const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
-        await assentar();
-        tecla('Enter'); // libera na A
-        expect(linhas(container)[0].querySelector('.kids-cats-estado')?.textContent).toContain('Liberada');
-        expect(parentalService.getKidsEscolhas('k1', idA).bloqueadas).toEqual([]);
-        // a B continua bloqueada, sem o adulto ter aberto o editor nela
-        expect(parentalService.getKidsEscolhas('k1', idB).bloqueadas).toEqual(['desenhos']);
+        expect(rotulos()).toEqual(['✅ Liberada por você', '✅ Liberada (infantil)']);
+        expect(parentalService.getKidsEscolhas('k1')).toEqual({ liberadas: ['esportes'], bloqueadas: [] });
     });
 
     it('um dos três pedidos falhando avisa qual faltou; lista vazia por falha não diz que a lista não tem categorias', async () => {

@@ -7,7 +7,6 @@ import { installFakeStorage } from '../testing/fakeStorage';
 import { playlistService } from './playlistService';
 import { storage } from './storage';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
-import { listaAtivaId } from './kidsFilter';
 import { parentalService, type EscolhasKids } from './parentalService';
 import {
     garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, ativoEraDoLegado,
@@ -48,7 +47,7 @@ function comKids() {
     }));
 }
 
-const escolhasAtivas = (): EscolhasKids => parentalService.getKidsEscolhas('k1', listaAtivaId());
+const escolhasAtivas = (): EscolhasKids => parentalService.getKidsEscolhas('k1');
 const marcaDe = (trecho: string) => origensDaHeranca().find(o => o.nome.includes(trecho))!.marca;
 
 beforeEach(() => {
@@ -107,32 +106,19 @@ describe('responder a pergunta não devolve ao Kids o que os pais ocultaram', ()
     });
 });
 
-describe('o Kids por lista, com a pergunta da herança no meio', () => {
-    it('do B para o A (legado): a liberação que só o B tinha não vai para o A, o bloqueio dele vale no A', () => {
-        tvAntiga([{ id: 'a', ...A }, { id: 'b', ...B }], 'a');
-        localStorage.setItem('neostream_favorites', FAV);
-        garantirDonoDosDados();
-        playlistService.setActive('b');
-        storage.addFavorite({ id: '7', type: 'channel', title: 'Canal B' });
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'filmes', 'liberar');
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'kids barulhento', 'bloquear');
-        playlistService.setActive('a');
-        expect(ativoEraDoLegado()).toBe(true);
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
-        expect(aceitarHeranca(marcaDe('painel-b'))).toBe(true);
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
-    });
+describe('as categorias do Kids com a pergunta da herança no meio', () => {
+    const esperado = { liberadas: ['filmes'], bloqueadas: ['kids barulhento'] };
 
-    it('endereço novo de verdade: o bloqueio segue valendo, a liberação o adulto dá de novo', () => {
+    it.each([['Trazer', () => aceitarHeranca()], ['Não trazer', () => recusarHeranca()]])('endereço novo e "%s": tudo o que o adulto escolheu segue valendo', (_nome, responder) => {
         entrar(A);
         garantirDonoDosDados();
         storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'filmes', 'liberar');
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'kids barulhento', 'bloquear');
+        parentalService.setKidsEscolha('k1', 'filmes', 'liberar');
+        parentalService.setKidsEscolha('k1', 'kids barulhento', 'bloquear');
         entrar({ ...A, url: 'http://novo-a.tv:8080' });
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
-        expect(aceitarHeranca()).toBe(true);
-        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
+        expect(escolhasAtivas()).toEqual(esperado);
+        expect(responder()).toBe(true);
+        expect(escolhasAtivas()).toEqual(esperado);
     });
 });
 
