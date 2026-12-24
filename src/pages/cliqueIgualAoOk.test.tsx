@@ -148,8 +148,7 @@ function resultadoDaHome(navegou: Mock) {
     return {
         ficha: ficha ? `${ficha.getAttribute('data-tipo')}: ${ficha.getAttribute('data-titulo')}` : null,
         paginas: navegou.mock.calls.map(chamada => chamada[0]),
-        // Abrir pelos Novos Episódios tira o selo da série; pelas outras
-        // fileiras, não
+        // Abrir a ficha da série, por qualquer fileira, tira o selo
         novidade: novidadeDaSerie(),
     };
 }
@@ -200,10 +199,11 @@ describe('Home — clicar num card faz o mesmo que o OK', () => {
                 const peloClique = resultadoDaHome(navegou);
                 fecharFicha();
 
-                // O OK abre a ficha do título e, nos Novos Episódios, tira o
-                // selo (senão a paridade valeria com os dois errados)
+                // O OK abre a ficha do título e, sendo ele a série seguida, tira
+                // o selo por QUALQUER fileira (senão a paridade valeria com os
+                // dois errados)
                 expect(pelaTecla.ficha, `OK em ${fileira}[${i}]`).toContain(titulo);
-                expect(pelaTecla.novidade, `selo depois do OK em ${fileira}[${i}]`).toBe(fileira !== 'newepisodes');
+                expect(pelaTecla.novidade, `selo depois do OK em ${fileira}[${i}]`).toBe(titulo !== SERIE.name);
                 expect({ fileira, i, ...peloClique }).toEqual({ fileira, i, ...pelaTecla });
             }
         }

@@ -52,7 +52,8 @@ export interface VideoPlayerProps {
     /** Chave pra lembrar a proporção por conteúdo (ex.: "live-123") */
     contentKey?: string;
     /** Todas as tentativas de reconexão falharam (LiveTV usa pra failover de variante) */
-    onStreamFailed?: () => void;
+    /** Esgotou as tentativas (ou o provedor disse 404): a causa deixa quem chamou distinguir "não existe" de "rede caiu" */
+    onStreamFailed?: (cause: StreamErrorCause | 'stall') => void;
     /**
      * Pause live (item 8): o canal tem catch-up, então pausar troca pro
      * timeshift daquele instante. A página devolve a URL; null = sem suporte.
@@ -539,7 +540,7 @@ export function VideoPlayer({
             videoRef.current?.pause();
             setReconnecting(false);
             setError(CAUSE_MESSAGES[isLiveContent ? 'notfound' : 'notfoundVod']);
-            onStreamFailedRef.current?.();
+            onStreamFailedRef.current?.(cause);
             return;
         }
         const attempt = reconnectAttemptRef.current + 1;
@@ -548,7 +549,7 @@ export function VideoPlayer({
             videoRef.current?.pause();
             setReconnecting(false);
             setError(CAUSE_MESSAGES[cause] || CAUSE_MESSAGES.fatal);
-            onStreamFailedRef.current?.();
+            onStreamFailedRef.current?.(cause);
             return;
         }
         reconnectAttemptRef.current = attempt;

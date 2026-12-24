@@ -108,6 +108,10 @@ function segurar(): { resolver: (info: SeriesInfo) => void; falhar: () => void }
 }
 
 const ficha = () => document.querySelector('.modal-backdrop');
+/** A ficha de série só aceita o OK depois da lista de episódios (T40): "Carregando..." é o sinal. */
+const fichaPronta = () => waitFor(() => {
+    expect(document.querySelector('.modal-backdrop .modal-actions .play-btn')?.textContent).not.toMatch(/Carregando/);
+});
 const botaoAssistirDaFicha = (): HTMLElement => {
     const botao = document.querySelector<HTMLElement>('.modal-backdrop .modal-actions .play-btn');
     if (!botao) throw new Error('a ficha não mostrou o botão Assistir');
@@ -198,6 +202,7 @@ async function abrirFichaEmSeries(): Promise<void> {
     const card = await waitFor(cardDaGrade);
     act(() => { fireEvent.click(card); });
     expect(ficha()).not.toBeNull();
+    await fichaPronta();
 }
 
 describe('Séries — OK em Assistir sem ter o que tocar', () => {
@@ -212,8 +217,8 @@ describe('Séries — OK em Assistir sem ter o que tocar', () => {
     });
 
     it('rede caída: a ficha fica aberta e o aviso é o da conexão', async () => {
+        cairARede();                       // a lista de episódios da ficha também falha
         await abrirFichaEmSeries();
-        cairARede();
 
         apertarAssistir();
 
@@ -257,8 +262,8 @@ describe('Séries — OK em Assistir sem ter o que tocar', () => {
     });
 
     it('um novo OK apaga o aviso velho enquanto o pedido está no ar', async () => {
-        await abrirFichaEmSeries();
         cairARede();
+        await abrirFichaEmSeries();
         apertarAssistir();
         await waitFor(() => expect(avisoNaFicha()).toMatch(FALHA_NA_TELA));
 
@@ -271,41 +276,51 @@ describe('Séries — OK em Assistir sem ter o que tocar', () => {
         await waitFor(() => expect(avisoNaFicha()).toMatch(SEM_EPISODIO_NA_TELA));
     });
 
-    it('OK do controle num EPISÓDIO da lista também avisa (é outro caminho da ficha)', async () => {
+    it('OK num EPISÓDIO da lista toca com a lista que a ficha já tem, mesmo sem rede (T44)', async () => {
         responder(COM_EPISODIO);          // a ficha lista o episódio...
         await abrirFichaEmSeries();
         await waitFor(() => expect(document.querySelector('.modal-backdrop .episode-item')).not.toBeNull());
         tecla(BAIXO);                      // Assistir → lista de episódios
         expect(document.querySelector('.modal-backdrop .episode-item.focused')).not.toBeNull();
-        cairARede();                       // ...e a rede cai antes do OK
+        cairARede();                       // ...a rede cai antes do OK: não importa, não há pedido
 
         tecla(OK);
 
-        await waitFor(() => expect(avisoNaFicha()).toMatch(FALHA_NA_TELA));
-        expect(ficha()).not.toBeNull();
-        expect(player()).toBeNull();
+        await waitFor(() => expect(player()?.textContent).toBe('Série Nova'));
+        expect(avisoNaTela()).toBe(NENHUM);
     });
 
-    it('dois OK seguidos: só o ÚLTIMO fala — a falha atrasada do primeiro não aparece depois', async () => {
-        responder(COM_EPISODIO);
+    it('dois OK seguidos: o botão diz "Abrindo..." e o 2º OK não faz um 2º pedido (T44)', async () => {
+        cairARede();                       // sem lista na ficha: o OK precisa da rede
         await abrirFichaEmSeries();
 
-        const primeiro = segurar();
-        apertarAssistir();                 // 1º OK: rede lenta
-        responder(COM_EPISODIO);
-        apertarAssistir();                 // 2º OK: toca
+        const pedido = segurar();
+        let pedidos = 0;
+        const lenta = resposta;
+        resposta = () => { pedidos++; return lenta(); };
+        apertarAssistir();
+        expect(botaoAssistirDaFicha().textContent).toMatch(/Abrindo/);
+        apertarAssistir();
+        tecla(OK);
+        expect(pedidos).toBe(1);
+
+        pedido.resolver(COM_EPISODIO);
         await waitFor(() => expect(player()?.textContent).toBe('Série Nova'));
+        expect(ficha()).toBeNull();
+    });
 
-        // Sai do player e reabre a mesma série: a ficha é a MESMA instância
-        act(() => { fireEvent.click(document.querySelector<HTMLElement>('.player-da-serie-fechar')!); });
-        act(() => { fireEvent.click(cardDaGrade()); });
-        expect(ficha()).not.toBeNull();
+    it('Voltar durante "Abrindo...": a fila que chega depois NÃO abre player (T44)', async () => {
+        cairARede();
+        await abrirFichaEmSeries();
+        const pedido = segurar();
+        apertarAssistir();
+        expect(botaoAssistirDaFicha().textContent).toMatch(/Abrindo/);
 
-        // Só agora o 1º pedido desiste — a resposta dele é velha
-        primeiro.falhar();
+        tecla(10009);                      // Voltar: cancela e fecha a ficha
+        pedido.resolver(COM_EPISODIO);
         await esvaziarPromessasPendentes();
 
-        expect(avisoNaTela()).toBe(NENHUM);
+        expect(player()).toBeNull();
     });
 });
 
@@ -318,9 +333,10 @@ describe('Minha Lista — OK em Assistir sem ter o que tocar', () => {
         render(<MyList />);
         const card = document.querySelector<HTMLElement>('.cards-grid .card');
         if (!card) throw new Error('a Minha Lista não mostrou o card');
-        act(() => { fireEvent.click(card); });
-        expect(document.querySelector('.modal-backdrop .play-btn.focused')).not.toBeNull();
         cairARede();
+        act(() => { fireEvent.click(card); });
+        await fichaPronta();
+        expect(document.querySelector('.modal-backdrop .play-btn.focused')).not.toBeNull();
 
         tecla(OK);
 
@@ -336,6 +352,7 @@ describe('Minha Lista — OK em Assistir sem ter o que tocar', () => {
         if (!card) throw new Error('a Minha Lista não mostrou o card');
         act(() => { fireEvent.click(card); });
         expect(ficha()).not.toBeNull();
+        await fichaPronta();
 
         apertarAssistir();
 
@@ -351,6 +368,7 @@ describe('Minha Lista — OK em Assistir sem ter o que tocar', () => {
         const card = document.querySelector<HTMLElement>('.cards-grid .card');
         if (!card) throw new Error('a Minha Lista não mostrou o card');
         act(() => { fireEvent.click(card); });
+        await fichaPronta();
 
         apertarAssistir();
 
@@ -369,9 +387,10 @@ describe('Favoritos — OK em Assistir sem ter o que tocar', () => {
         render(<Favorites />);
         const card = document.querySelector<HTMLElement>('.cards-grid .card');
         if (!card) throw new Error('os Favoritos não mostraram o card');
+        cairARede();
         act(() => { fireEvent.click(card); });
         expect(ficha()).not.toBeNull();
-        cairARede();
+        await fichaPronta();
 
         apertarAssistir();
 
@@ -387,6 +406,7 @@ describe('Favoritos — OK em Assistir sem ter o que tocar', () => {
         const card = document.querySelector<HTMLElement>('.cards-grid .card');
         if (!card) throw new Error('os Favoritos não mostraram o card');
         act(() => { fireEvent.click(card); });
+        await fichaPronta();
 
         apertarAssistir();
 
@@ -444,6 +464,7 @@ describe('Home — ficha aberta pela fileira Séries Recentes', () => {
         expect(document.querySelector('#home-series .tv-focused .card-title')?.textContent).toBe('Série Nova');
         tecla(OK);
         expect(ficha()).not.toBeNull();
+        await fichaPronta();
     }
 
     it('painel sem episódio: a ficha fica aberta e diz por quê', async () => {
@@ -558,6 +579,7 @@ describe('Busca global — OK em Assistir sem ter o que tocar', () => {
         if (!resultado) throw new Error('a busca não achou a série');
         act(() => { fireEvent.click(resultado); });
         expect(ficha()).not.toBeNull();
+        await fichaPronta();
     }
 
     it('a ficha aberta pela busca mostra o aviso e o player não abre', async () => {

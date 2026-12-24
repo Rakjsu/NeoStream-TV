@@ -1,7 +1,7 @@
 ﻿// ContentDetailModal.tsx - Premium modal matching original NeoStream app
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
-import { api } from '../services/api';
+import { api, aoLimparCacheDeCatalogo } from '../services/api';
 import { storage } from '../services/storage';
 import { searchMovieByName, searchSeriesByName, fetchMovieDetails, fetchSeriesDetails, getImageUrl, formatGenres, type TMDBMovieDetails, type TMDBSeriesDetails, IMAGE_SIZE_FICHA, IMAGE_SIZE_FUNDO } from '../services/tmdb';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -12,7 +12,7 @@ import { TrailerOverlay } from './TrailerOverlay';
 import { ImagemPreguicosa } from './ImagemPreguicosa';
 import { extrairChaveYoutube } from '../services/trailer';
 import { progressService } from '../services/progressService';
-import { DURACAO_DO_AVISO_DE_SERIE_MS } from '../services/seriesPlayback';
+import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, type ContextoDoPlay } from '../services/seriesPlayback';
 import type { Episode, SeriesInfo } from '../types';
 import './ContentDetailModal.css';
 
@@ -47,7 +47,7 @@ interface ContentDetailModalProps {
      * tocar — a ficha continua aberta e mostra esse texto. Série cujo painel
      * não manda episódio, ou rede que caiu, não pode ser um OK que não faz nada.
      */
-    onPlay: (season?: number, episode?: number) => void | Promise<string | null | void>;
+    onPlay: (season?: number, episode?: number, ctx?: ContextoDoPlay) => void | Promise<string | null | void>;
     /** Versões do mesmo título (DUB/LEG/4K) — item 21 */
     versions?: Array<{ id: string; label: string }>;
     onSelectVersion?: (versionId: string) => void;
@@ -90,6 +90,100 @@ function primeiroEpisodioDe(info: SeriesInfo | null, temporada: string | undefin
     return isFinite(n) ? n : 1;
 }
 
+/**
+ * Episódio que vem depois de `season`/`episode` na ordem do painel; no último
+ * da temporada, o 1º da próxima que tenha episódio. null = não há próximo (ou
+ * o ponto salvo não existe mais no painel).
+ */
+function episodioSeguinte(
+    info: SeriesInfo | null, season: number, episode: number
+): { season: number; episode: number } | null {
+    const mapa = info?.episodes || {};
+    const temporadas = Object.keys(mapa).sort((a, b) => Number(a) - Number(b));
+    const lista = mapa[season] || [];
+    const i = lista.findIndex(ep => Number(ep.episode_num) === episode);
+    if (i < 0) return null;
+    if (i < lista.length - 1) return { season, episode: Number(lista[i + 1].episode_num) };
+    for (let k = temporadas.indexOf(String(season)) + 1; k > 0 && k < temporadas.length; k++) {
+        const proxima = mapa[temporadas[k]];
+        if (proxima && proxima.length > 0) {
+            return { season: Number(temporadas[k]), episode: Number(proxima[0].episode_num) };
+        }
+    }
+    return null;
+}
+
+/**
+ * Onde a ficha abre num painel que respondeu: o ponto salvo (o SEGUINTE se
+ * concluído), ou a primeira temporada regular. Especiais (T0) só abrem quando
+ * não há temporada regular.
+ */
+function alvoDeAbertura(data: SeriesInfo | null, contentId: string): { season: number; episode: number } {
+    const progresso = progressService.getSeries(String(contentId));
+    const temporadas = Object.keys(data?.episodes || {});
+    if (progresso && temporadas.includes(String(progresso.season))) {
+        const alvo = progresso.completed
+            ? episodioSeguinte(data, progresso.season, progresso.episode)
+            : { season: progresso.season, episode: progresso.episode };
+        if (alvo) return alvo;
+    }
+    const primeira = temporadas.find(t => Number(t) >= 1) || temporadas[0];
+    return { season: primeira ? Number(primeira) : 1, episode: primeiroEpisodioDe(data, primeira) };
+}
+
+/** Onde o OK deve retomar quando a lista de episódios não veio (T40). */
+function pontoSalvoDaSerie(contentId: string): { season: number; episode: number } | null {
+    const p = progressService.getSeries(String(contentId));
+    if (!p) return null;
+    return p.completed && p.proximo ? p.proximo : { season: p.season, episode: p.episode };
+}
+
+/** Ano só quando o nome o traz entre parênteses ou colchetes: "1917" ou "Blade Runner 2049" não têm ano. */
+function anoNoNome(nome: string): string | undefined {
+    return /[[(]((?:19|20)\d{2})[\])]/.exec(nome)?.[1];
+}
+
+/** Dados que só o get_vod_info traz; cada painel manda um subconjunto, com nomes diferentes. */
+interface VodExtra { plot?: string; cast?: string; genre?: string; runtime?: string; trailer?: string; tmdbId?: string }
+const vodInfoEmMemoria = new Map<string, { quando: number; dados: VodExtra }>();
+const VALIDADE_VOD_INFO_MS = 5 * 60 * 1000;
+// A chave é só o id do filme: outro provedor reaproveita o mesmo id
+aoLimparCacheDeCatalogo(() => vodInfoEmMemoria.clear());
+
+/** Painel que manda texto como lista, objeto ou número não pode derrubar a ficha. */
+function textoDe(v: unknown): string | undefined {
+    return typeof v === 'string' && v.trim() ? v : undefined;
+}
+
+function lerVodExtra(resposta: unknown): VodExtra {
+    // `info` pode vir como lista vazia quando o painel não tem nada do filme
+    const info = (resposta as { info?: unknown } | null)?.info;
+    if (!info || typeof info !== 'object' || Array.isArray(info)) return {};
+    const campo = (...nomes: string[]): string | undefined => {
+        for (const nome of nomes) {
+            const v = (info as Record<string, unknown>)[nome];
+            if (typeof v === 'string' && v.trim()) return v.trim();
+            if (typeof v === 'number' && v > 0) return String(v);
+        }
+        return undefined;
+    };
+    let runtime: string | undefined;
+    const segundos = Number(campo('duration_secs'));
+    if (segundos > 0) runtime = String(Math.round(segundos / 60));
+    else {
+        const hms = /^(\d+):(\d{2})(?::\d{2})?$/.exec(campo('duration') || '');
+        if (hms) runtime = String(Number(hms[1]) * 60 + Number(hms[2]));
+    }
+    return {
+        plot: campo('plot', 'description'),
+        cast: campo('cast', 'actors'),
+        genre: campo('genre'),
+        runtime,
+        trailer: campo('youtube_trailer'),
+        tmdbId: campo('tmdb_id', 'tmdb'),
+    };
+}
+
 export function ContentDetailModal({
     isOpen,
     onClose,
@@ -103,12 +197,35 @@ export function ContentDetailModal({
     onOpenRelated
 }: ContentDetailModalProps) {
     const [seriesInfo, setSeriesInfo] = useState<SeriesInfo | null>(null);
-    const [selectedSeason, setSelectedSeason] = useState(1);
-    const [selectedEpisode, setSelectedEpisode] = useState(1);
-    const [loading, setLoading] = useState(false);
+    // Nascem no ponto SALVO, não em T1 E1: até o painel responder, o OK não
+    // pode tocar o começo da série e gravar por cima de onde a pessoa estava
+    const [selectedSeason, setSelectedSeason] = useState(
+        () => (contentType === 'series' ? progressService.getSeries(String(contentId))?.season : undefined) ?? 1
+    );
+    const [selectedEpisode, setSelectedEpisode] = useState(
+        () => (contentType === 'series' ? progressService.getSeries(String(contentId))?.episode : undefined) ?? 1
+    );
+    const [loading, setLoading] = useState(contentType === 'series');
     const [isClosing, setIsClosing] = useState(false);
     const [, setRefresh] = useState(0);
     const modalRef = useRef<HTMLDivElement>(null);
+    // OK em Assistir de série à espera da fila de episódios (T44)
+    const [abrindo, setAbrindo] = useState(false);
+
+    // A ficha de outra série reaproveita este componente sem desmontar (Séries
+    // não dá `key`): o estado da série ANTERIOR (temporada, episódio, lista)
+    // ficava na tela até o painel responder. Ajuste durante o render, no mesmo
+    // padrão do lastSrc do player.
+    const [idDaFicha, setIdDaFicha] = useState(contentId);
+    if (idDaFicha !== contentId) {
+        setIdDaFicha(contentId);
+        const salvo = contentType === 'series' ? progressService.getSeries(String(contentId)) : null;
+        setSeriesInfo(null);
+        setSelectedSeason(salvo?.season ?? 1);
+        setSelectedEpisode(salvo?.episode ?? 1);
+        setLoading(contentType === 'series');
+        setAbrindo(false);
+    }
 
     // T135: o motivo de o OK em Assistir não ter tocado (fila vazia, rede).
     // Antes o erro morria no console e a ficha ficava imóvel.
@@ -117,13 +234,22 @@ export function ContentDetailModal({
     // a pessoa apertou de novo e já está no player) não pode aparecer depois
     // numa ficha reaberta como se fosse a de agora.
     const ultimoPlayRef = useRef(0);
-    const pedirPlay = useCallback((season?: number, episode?: number) => {
+    // Fechar, trocar de título ou desmontar invalida o pedido em andamento: a
+    // tela que faz o `await` confere `vale()` antes de abrir o player (T44)
+    const invalidarPlay = useCallback(() => { ultimoPlayRef.current++; }, []);
+    useEffect(() => invalidarPlay, [isOpen, contentId, invalidarPlay]);
+    const pedirPlay = useCallback((season?: number, episode?: number, info: SeriesInfo | null = seriesInfo) => {
         const pedido = ++ultimoPlayRef.current;
         setAvisoPlay('');
-        void Promise.resolve(onPlay(season, episode)).then(aviso => {
-            if (aviso && pedido === ultimoPlayRef.current) setAvisoPlay(aviso);
+        const retorno = onPlay(season, episode, { info, vale: () => pedido === ultimoPlayRef.current });
+        // Filme devolve nada: só a série fica "Abrindo..." à espera da fila
+        if (retorno) setAbrindo(true);
+        void Promise.resolve(retorno).then(aviso => {
+            if (pedido !== ultimoPlayRef.current) return;
+            setAbrindo(false);
+            if (aviso) setAvisoPlay(aviso);
         });
-    }, [onPlay]);
+    }, [onPlay, seriesInfo]);
     // O aviso some sozinho — e o timer morre junto com ele ou com a ficha
     useEffect(() => {
         if (!avisoPlay) return;
@@ -163,6 +289,25 @@ export function ContentDetailModal({
     // foco ficava destacado num botão que não estava na tela, sem nada
     // indicando que era só rolar. Este ref é o que traz a linha de volta.
     const actionsRef = useRef<HTMLDivElement>(null);
+    // Os botões ficam FORA da área que rola (miolo): a ficha abre no topo, com
+    // nome e Assistir à vista. As zonas de cima/abaixo da dobra (Temporadas,
+    // Versões) podem ficar fora da tela, e o efeito logo abaixo as traz de volta.
+    const conteudoRef = useRef<HTMLDivElement>(null);
+    const abasRef = useRef<HTMLDivElement>(null);
+    const versoesRef = useRef<HTMLDivElement>(null);
+    const zonaAnteriorRef = useRef<FocusZone>('play');
+    useEffect(() => {
+        const veioDaSinopse = zonaAnteriorRef.current === 'overview' || zonaAnteriorRef.current === 'close';
+        zonaAnteriorRef.current = focusZone;
+        if (focusZone === 'close') conteudoRef.current?.scrollTo?.(0, 0);
+        // Sem zona focável abaixo do elenco, descer da sinopse é a única forma
+        // de ver o fim da ficha (na abertura ela fica no topo)
+        else if (focusZone === 'play' && veioDaSinopse) {
+            const miolo = conteudoRef.current;
+            miolo?.scrollTo?.(0, miolo.scrollHeight);
+        } else if (focusZone === 'season') abasRef.current?.scrollIntoView({ block: 'center' });
+        else if (focusZone === 'version') versoesRef.current?.scrollIntoView({ block: 'center' });
+    }, [focusZone]);
 
     useEffect(() => {
         if (focusZone !== 'episode') return;
@@ -171,6 +316,9 @@ export function ContentDetailModal({
         // dentro da lista (cabeçalho, esqueleto de carregamento, um wrapper)
         // faria `children[i]` apontar pro elemento errado — e o sintoma seria
         // a lista rolando pro episódio errado, em silêncio.
+        // Primeiro a lista inteira no meio da ficha: os botões fixos no rodapé
+        // cobririam a ponta de baixo dela. Depois o episódio dentro da lista.
+        lista?.scrollIntoView({ block: 'center' });
         const item = lista?.querySelectorAll('.episode-item')[episodeFocusIndex] as HTMLElement | undefined;
         item?.scrollIntoView({ block: 'nearest' });
     }, [focusZone, episodeFocusIndex]);
@@ -178,14 +326,40 @@ export function ContentDetailModal({
     const [versionFocusIndex, setVersionFocusIndex] = useState(0);
     const hasVersions = !!(versions && versions.length > 1 && onSelectVersion);
 
+    // get_vod_info (T43): muitos painéis só mandam sinopse, elenco e duração
+    // AQUI, não na listagem, e a ficha dizia "Sem descrição disponível". Só
+    // pede quando falta dado, e guarda por 5 min (abrir/fechar a mesma ficha
+    // não repete a requisição). O dado leva o id de quem descreve, como o TMDB.
+    const [vodState, setVodState] = useState<{ id: string; dados: VodExtra }>({ id: '', dados: {} });
+    const vodExtra = vodState.id === String(contentId) ? vodState.dados : null;
+    const faltaDadoDoFilme = !contentData.plot || !contentData.cast || !contentData.genre || !contentData.runtime;
+    useEffect(() => {
+        if (!isOpen || contentType !== 'movie' || !faltaDadoDoFilme) return;
+        const id = String(contentId);
+        const guardado = vodInfoEmMemoria.get(id);
+        if (guardado && Date.now() - guardado.quando < VALIDADE_VOD_INFO_MS) {
+            setVodState({ id, dados: guardado.dados });
+            return;
+        }
+        let cancelado = false;
+        api.getVodInfo(Number(contentId))
+            .then(resposta => {
+                const dados = lerVodExtra(resposta);
+                vodInfoEmMemoria.set(id, { quando: Date.now(), dados });
+                if (!cancelado) setVodState({ id, dados });
+            })
+            .catch(() => { /* a ficha segue com o que a listagem trouxe */ });
+        return () => { cancelado = true; };
+    }, [isOpen, contentType, contentId, faltaDadoDoFilme]);
+
     // ---- Trailer (item 18) ----
     // A chave vem primeiro do PROVEDOR (custo zero) e só depois do TMDB, que
     // agora chega de graça no mesmo append_to_response da ficha.
     const [trailerAberto, setTrailerAberto] = useState(false);
     const trailerKey = useMemo(() => {
-        const doProvedor = extrairChaveYoutube(contentData.youtubeTrailer || '');
+        const doProvedor = extrairChaveYoutube(contentData.youtubeTrailer || vodExtra?.trailer || '');
         return doProvedor || tmdbData?.trailerKey || '';
-    }, [contentData.youtubeTrailer, tmdbData]);
+    }, [contentData.youtubeTrailer, vodExtra?.trailer, tmdbData]);
 
     // Na TV o botão só existe se a TV souber abrir um app externo — ver a nota
     // em services/tizenApp.abrirExterno. No navegador o embed sempre serve.
@@ -198,10 +372,12 @@ export function ContentDetailModal({
     // sobre milhares de itens do catálogo, e só funcionaria nas duas telas que
     // passam o catálogo. Aqui o elenco é informação, como os selos de gênero.
     // Sem chave do TMDB cai no `cast` que o próprio provedor manda.
+    const castDaSerie = typeof (seriesInfo?.info as { cast?: unknown } | undefined)?.cast === 'string'
+        ? (seriesInfo?.info as { cast: string }).cast : '';
     const elenco = useMemo(() => {
         const doTmdb = tmdbData?.cast;
         if (doTmdb && doTmdb.length > 0) return doTmdb;
-        const doProvedor = (contentData.cast || '')
+        const doProvedor = (contentData.cast || vodExtra?.cast || castDaSerie || '')
             .split(',')
             .map(nome => nome.trim())
             .filter(Boolean)
@@ -209,7 +385,7 @@ export function ContentDetailModal({
         return doProvedor.map((nome, i) => ({
             id: -(i + 1), name: nome, character: '', profile_path: null,
         }));
-    }, [tmdbData, contentData.cast]);
+    }, [tmdbData, contentData.cast, vodExtra?.cast, castDaSerie]);
 
     // Quantos CABEM na faixa. A ficha tem ~528px úteis ao lado do pôster e
     // cada card ocupa 104px: mostrar doze deixaria sete fora da tela, e a
@@ -234,6 +410,7 @@ export function ContentDetailModal({
 
     useEffect(() => {
         if (focusZone !== 'collection') return;
+        collectionRowRef.current?.scrollIntoView({ block: 'center' });
         const item = collectionRowRef.current?.querySelectorAll('.saga-card')[collectionFocusIndex] as HTMLElement | undefined;
         item?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }, [focusZone, collectionFocusIndex]);
@@ -260,7 +437,7 @@ export function ContentDetailModal({
         if (!isOpen || sinopseAberta) return;
         const el = sinopseRef.current;
         setTemMaisSinopse(!!el && el.scrollHeight > el.clientHeight + 1);
-    }, [isOpen, sinopseAberta, tmdbData, contentData.plot]);
+    }, [isOpen, sinopseAberta, tmdbData, contentData.plot, vodExtra?.plot, seriesInfo]);
 
     // Com o foco nela: se o texto novo passou a caber, a zona some e o foco
     // não fica parado no vazio; senão a zona — e o texto que cresceu ao
@@ -283,6 +460,9 @@ export function ContentDetailModal({
             setCollectionFocusIndex(0);
             // Outro conteúdo (versão, filme da saga) abre com a sinopse recolhida
             setSinopseAberta(false);
+            // Séries não desmontam a ficha ao tocar: o .then do pedido de play
+            // sai sem zerar quando a ficha fecha antes de a fila chegar
+            setAbrindo(false);
         }
     }, [isOpen, contentId]);
 
@@ -290,24 +470,33 @@ export function ContentDetailModal({
     useEffect(() => {
         if (!isOpen || contentType !== 'series') return;
 
+        // Guarda de cancelamento: a resposta atrasada da série A não pode
+        // cair na ficha da B nem reabrir a lista de uma ficha já fechada
+        let cancelado = false;
         setLoading(true);
         api.getSeriesInfo(Number(contentId))
             .then(data => {
+                if (cancelado) return;
                 setSeriesInfo(data);
                 // Abrir sempre em T1E1 ignorava o progresso que já está salvo:
                 // quem parou no E14 da T2 reencontrava "Assistir T1 E1"
                 const progresso = progressService.getSeries(String(contentId));
                 const temporadas = Object.keys(data?.episodes || {});
-                const temporadaValida = progresso
-                    && temporadas.includes(String(progresso.season))
-                    && !progresso.seriesCompleted;
-                if (temporadaValida && progresso) {
-                    setSelectedSeason(progresso.season);
-                    setSelectedEpisode(progresso.episode);
-                    const lista = data?.episodes?.[progresso.season] || [];
-                    const idx = lista.findIndex(ep => Number(ep.episode_num) === progresso.episode);
+                // Episódio concluído (a partir de 90% já conta) abre no SEGUINTE;
+                // série terminada que ganhou episódio novo também. Sem seguinte
+                // no painel, cai na abertura padrão logo abaixo.
+                const alvo = progresso && temporadas.includes(String(progresso.season))
+                    ? (progresso.completed
+                        ? episodioSeguinte(data, progresso.season, progresso.episode)
+                        : { season: progresso.season, episode: progresso.episode })
+                    : null;
+                if (alvo) {
+                    setSelectedSeason(alvo.season);
+                    setSelectedEpisode(alvo.episode);
+                    const lista = data?.episodes?.[alvo.season] || [];
+                    const idx = lista.findIndex(ep => Number(ep.episode_num) === alvo.episode);
                     setEpisodeFocusIndex(idx >= 0 ? idx : 0);
-                    const idxTemporada = temporadas.indexOf(String(progresso.season));
+                    const idxTemporada = temporadas.indexOf(String(alvo.season));
                     if (idxTemporada >= 0) setSeasonFocusIndex(idxTemporada);
                 } else {
                     // Sem progresso, abre na PRIMEIRA temporada que o provedor
@@ -325,10 +514,12 @@ export function ContentDetailModal({
                 }
             })
             .catch(err => {
+                if (cancelado) return;
                 console.error('Error fetching series info:', err);
                 setSeriesInfo(null);
             })
-            .finally(() => setLoading(false));
+            .finally(() => { if (!cancelado) setLoading(false); });
+        return () => { cancelado = true; };
     }, [isOpen, contentId, contentType]);
 
     // Fetch TMDB data
@@ -346,22 +537,30 @@ export function ContentDetailModal({
         const fetchTMDB = async () => {
             try {
                 // Extract year from release_date if available
-                const year = contentData.release_date?.split('-')[0];
+                // Sem data na listagem, o ano entre parênteses do nome ("Batman
+                // (1989)") evita o 1º resultado de outro filme
+                const anoDaListagem = contentData.release_date?.split('-')[0];
+                const year = anoDaListagem || anoNoNome(contentData.name);
+                // O ano do nome é só preferência: se o TMDB não tem aquele ano,
+                // tenta de novo sem ele em vez de ficar sem ficha
+                const buscaPorNome = async <T,>(buscar: (nome: string, ano?: string) => Promise<T | null>): Promise<T | null> =>
+                    (await buscar(contentData.name, year)) || (year && !anoDaListagem ? await buscar(contentData.name) : null);
 
                 // tmdb_id do provedor é match EXATO — busca por nome erra em
                 // títulos genéricos/traduzidos (item 20)
-                const providerTmdbId = contentData.tmdbId && Number(contentData.tmdbId) > 0
-                    ? String(contentData.tmdbId)
+                const tmdbDoProvedor = contentData.tmdbId || vodExtra?.tmdbId;
+                const providerTmdbId = tmdbDoProvedor && Number(tmdbDoProvedor) > 0
+                    ? String(tmdbDoProvedor)
                     : null;
                 if (contentType === 'movie') {
                     const data = providerTmdbId
-                        ? (await fetchMovieDetails(providerTmdbId)) || (await searchMovieByName(contentData.name, year))
-                        : await searchMovieByName(contentData.name, year);
+                        ? (await fetchMovieDetails(providerTmdbId)) || (await buscaPorNome(searchMovieByName))
+                        : await buscaPorNome(searchMovieByName);
                     if (!cancelado) setTmdbState({ chave, dados: data });
                 } else {
                     const data = providerTmdbId
-                        ? (await fetchSeriesDetails(providerTmdbId)) || (await searchSeriesByName(contentData.name, year))
-                        : await searchSeriesByName(contentData.name, year);
+                        ? (await fetchSeriesDetails(providerTmdbId)) || (await buscaPorNome(searchSeriesByName))
+                        : await buscaPorNome(searchSeriesByName);
                     if (!cancelado) setTmdbState({ chave, dados: data });
                 }
             } catch (err) {
@@ -374,7 +573,7 @@ export function ContentDetailModal({
 
         fetchTMDB();
         return () => { cancelado = true; };
-    }, [isOpen, contentData.name, contentData.release_date, contentData.tmdbId, contentType, chaveDoConteudo]);
+    }, [isOpen, contentData.name, contentData.release_date, contentData.tmdbId, vodExtra?.tmdbId, contentType, chaveDoConteudo]);
 
     // ---- Saga (item 29): +1 requisição, e SÓ para filme que pertence a uma ----
     const sagaId = contentType === 'movie'
@@ -409,12 +608,15 @@ export function ContentDetailModal({
 
     // Close with animation
     const handleClose = useCallback(() => {
+        // Voltar durante "Abrindo...": cancela, e a fila que chegar depois não abre player
+        invalidarPlay();
+        setAbrindo(false);
         setIsClosing(true);
         setTimeout(() => {
             setIsClosing(false);
             onClose();
         }, 250);
-    }, [onClose]);
+    }, [onClose, invalidarPlay]);
 
     // Close on escape key
     useEffect(() => {
@@ -474,7 +676,7 @@ export function ContentDetailModal({
                 if (direction === 'right') setFocusZone('watchLater');
                 else if (direction === 'up' && seasons.length > 0) setFocusZone('season');
                 else if (direction === 'up' && temMaisSinopse) setFocusZone('overview');
-                else if (direction === 'down' && episodes.length > 0) setFocusZone('episode');
+                else if (direction === 'down' && episodes.length > 0 && !loading) setFocusZone('episode');
             } else if (focusZone === 'watchLater') {
                 if (direction === 'left') setFocusZone('play');
                 else if (direction === 'right') setFocusZone('favorite');
@@ -578,14 +780,44 @@ export function ContentDetailModal({
         container: contentData.container_extension,
     }), [contentId, contentType, contentData, tmdbData]);
 
+    // O OK em Assistir. Série sem a lista de episódios ainda: espera (nunca
+    // toca T1 E1 por cima do ponto salvo); se a lista falhou, tenta de novo
+    // no ponto salvo, e o aviso do T135 explica se falhar outra vez.
+    const tocar = useCallback(() => {
+        if (contentType !== 'series') { pedirPlay(); return; }
+        if (abrindo || loading) return;
+        if (!seriesInfo) {
+            // A lista falhou ao abrir: a ficha a busca de novo e calcula o alvo
+            // com a mesma regra da abertura (sem isso, série sem progresso caía
+            // num especial e episódio concluído tocava de novo)
+            const pedido = ++ultimoPlayRef.current;
+            setAvisoPlay('');
+            setAbrindo(true);
+            api.getSeriesInfo(Number(contentId))
+                .then(data => {
+                    if (pedido !== ultimoPlayRef.current) return;
+                    const alvo = alvoDeAbertura(data, String(contentId));
+                    setSeriesInfo(data);
+                    setSelectedSeason(alvo.season);
+                    setSelectedEpisode(alvo.episode);
+                    setAbrindo(false);
+                    pedirPlay(alvo.season, alvo.episode, data);
+                })
+                .catch(() => {
+                    if (pedido !== ultimoPlayRef.current) return;
+                    setAbrindo(false);
+                    setAvisoPlay(AVISO_SERIE_FALHOU);
+                });
+            return;
+        }
+        pedirPlay(selectedSeason, selectedEpisode);
+    }, [contentType, abrindo, loading, seriesInfo, contentId, pedirPlay, selectedSeason, selectedEpisode]);
+
     const handleEnter = useCallback(() => {
         if (!isOpen) return;
 
         if (focusZone === 'play') {
-            pedirPlay(
-                contentType === 'series' ? selectedSeason : undefined,
-                contentType === 'series' ? selectedEpisode : undefined
-            );
+            tocar();
         } else if (focusZone === 'watchLater') {
             storage.toggleWatchLater(buildSavedItem());
             setRefresh(r => r + 1);
@@ -617,17 +849,17 @@ export function ContentDetailModal({
             setEpisodeFocusIndex(0);
         } else if (focusZone === 'episode') {
             const ep = episodes[episodeFocusIndex];
-            if (ep) {
+            if (ep && !abrindo && !loading) {
                 // OK no episódio TOCA. Antes só selecionava, e o usuário
                 // ainda tinha que achar o botão Assistir lá embaixo.
                 setSelectedEpisode(Number(ep.episode_num));
                 pedirPlay(selectedSeason, Number(ep.episode_num));
             }
         }
-    }, [isOpen, focusZone, contentType, selectedSeason, selectedEpisode, buildSavedItem, seasons,
+    }, [isOpen, focusZone, tocar, abrindo, selectedSeason, buildSavedItem, seasons,
         seasonFocusIndex, episodes, episodeFocusIndex, pedirPlay, handleClose, versions,
         versionFocusIndex, onSelectVersion, saga, collectionFocusIndex, onOpenRelated,
-        trailerKey, naTv, seriesInfo]);
+        trailerKey, naTv, seriesInfo, loading]);
 
     const handleBack = useCallback(() => {
         handleClose();
@@ -668,10 +900,15 @@ export function ContentDetailModal({
     if (!isOpen) return null;
 
     // Duração/termina às (item 28) e classificação indicativa (item 35)
+    // Série: a sinopse e o elenco do get_series_info valem quando a listagem veio vazia
+    const infoDaSerie = contentType === 'series' && seriesInfo?.info && !Array.isArray(seriesInfo.info)
+        ? seriesInfo.info : null;
+    const salvo = storage.isInWatchLater(contentId, contentType);
+    const favorito = storage.isFavorite(contentId, contentType);
     const runtimeMinutes = (() => {
         const fromTmdb = (tmdbData as { runtime?: number } | null)?.runtime;
         if (typeof fromTmdb === 'number' && fromTmdb > 0) return fromTmdb;
-        const fromProvider = Number(contentData.runtime);
+        const fromProvider = Number(contentData.runtime || vodExtra?.runtime || infoDaSerie?.episode_run_time);
         if (Number.isFinite(fromProvider) && fromProvider > 0) {
             // Alguns painéis mandam segundos em vez de minutos
             return fromProvider > 400 ? Math.round(fromProvider / 60) : Math.round(fromProvider);
@@ -681,9 +918,11 @@ export function ContentDetailModal({
     const certification = (tmdbData as { certification?: string } | null)?.certification || null;
 
     // Use TMDB data if available, fallback to IPTV data
-    const overview = tmdbData?.overview || contentData.plot || 'Sem descrição disponível.';
+    const overview = tmdbData?.overview || contentData.plot || vodExtra?.plot
+        || textoDe(infoDaSerie?.plot) || 'Sem descrição disponível.';
     const rating = tmdbData?.vote_average ? tmdbData.vote_average.toFixed(1) : contentData.rating;
-    const genres = tmdbData?.genres ? formatGenres(tmdbData.genres) : contentData.genre;
+    const genres = tmdbData?.genres ? formatGenres(tmdbData.genres)
+        : (contentData.genre || vodExtra?.genre || textoDe(infoDaSerie?.genre));
     const backdropUrl = tmdbData?.backdrop_path ? getImageUrl(tmdbData.backdrop_path, IMAGE_SIZE_FUNDO) : null;
     const posterUrl = tmdbData?.poster_path ? getImageUrl(tmdbData.poster_path, IMAGE_SIZE_FICHA) : contentData.cover;
 
@@ -724,6 +963,9 @@ export function ContentDetailModal({
 
                 {/* Content */}
                 <div className="modal-content">
+                  {/* Só o miolo rola: os botões ficam fora dele, e assim o scrollIntoView
+                      conta apenas a área livre (não considera visível o que está atrás deles) */}
+                  <div className="modal-corpo" ref={conteudoRef}>
                     {/* Title */}
                     <h2 className="modal-title">{contentData.name}</h2>
 
@@ -732,7 +974,7 @@ export function ContentDetailModal({
                         {rating && (
                             <span className="meta-badge rating-badge">
                                 <span className="star">★</span>
-                                {rating}
+                                <span>{rating}</span>
                             </span>
                         )}
                         <span className={`meta-badge ${contentType === 'series' ? 'type-badge-series' : 'type-badge-movie'}`}>
@@ -843,7 +1085,7 @@ export function ContentDetailModal({
                     {contentType === 'series' && !loading && seasons.length > 0 && (
                         <>
                             {/* Season Tabs */}
-                            <div className="season-tabs">
+                            <div className="season-tabs" ref={abasRef}>
                                 {seasons.map((season, idx) => (
                                     <button
                                         key={season}
@@ -913,7 +1155,7 @@ export function ContentDetailModal({
 
                     {/* Versões do mesmo título (item 21) */}
                     {versions && versions.length > 1 && onSelectVersion && (
-                        <div className="modal-versions">
+                        <div className="modal-versions" ref={versoesRef}>
                             <span className="modal-versions-label">Versões:</span>
                             {versions.map((version, index) => (
                                 <button
@@ -927,47 +1169,50 @@ export function ContentDetailModal({
                         </div>
                     )}
 
+                  </div>
+
                     {/* Action Buttons */}
                     <div className="modal-actions" ref={actionsRef}>
                         {/* Play Button */}
                         <button
                             className={`action-btn play-btn ${focusZone === 'play' ? 'focused' : ''}`}
-                            onClick={() => {
-                                pedirPlay(
-                                    contentType === 'series' ? selectedSeason : undefined,
-                                    contentType === 'series' ? selectedEpisode : undefined
-                                );
-                            }}
+                            onClick={tocar}
                         >
                             <span className="icon">▶</span>
-                            {contentType === 'series'
-                                ? `Assistir T${selectedSeason} E${selectedEpisode}`
-                                : 'Assistir Filme'
-                            }
+                            {/* Rótulo em <span>: sem gap em flex (Chromium 69) o texto
+                                solto colava no ícone. Antes da lista de episódios o
+                                botão não promete T1 E1: o OK espera, ou retoma o salvo. */}
+                            <span>
+                                {abrindo ? 'Abrindo...'
+                                    : contentType !== 'series' ? 'Assistir Filme'
+                                    : loading ? 'Carregando...'
+                                    : !seriesInfo ? (pontoSalvoDaSerie(contentId) ? 'Continuar' : 'Assistir')
+                                    : `Assistir T${selectedSeason} E${selectedEpisode}`}
+                            </span>
                         </button>
 
                         {/* Watch Later Button */}
                         <button
-                            className={`action-btn secondary-btn ${storage.isInWatchLater(contentId, contentType) ? 'active' : ''} ${focusZone === 'watchLater' ? 'focused' : ''}`}
+                            className={`action-btn secondary-btn ${salvo ? 'active' : ''} ${focusZone === 'watchLater' ? 'focused' : ''}`}
                             onClick={() => {
                                 storage.toggleWatchLater(buildSavedItem());
                                 setRefresh(r => r + 1);
                             }}
                         >
-                            {storage.isInWatchLater(contentId, contentType) ? '✓' : '+'}
-                            {storage.isInWatchLater(contentId, contentType) ? 'Salvo' : 'Assistir Depois'}
+                            <span className="icon">{salvo ? '✓' : '+'}</span>
+                            <span>{salvo ? 'Salvo' : 'Assistir Depois'}</span>
                         </button>
 
                         {/* Favorite Button */}
                         <button
-                            className={`action-btn favorite-btn ${storage.isFavorite(contentId, contentType) ? 'active' : ''} ${focusZone === 'favorite' ? 'focused' : ''}`}
+                            className={`action-btn favorite-btn ${favorito ? 'active' : ''} ${focusZone === 'favorite' ? 'focused' : ''}`}
                             onClick={() => {
                                 storage.toggleFavorite(buildSavedItem());
                                 setRefresh(r => r + 1);
                             }}
-                            title={storage.isFavorite(contentId, contentType) ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
+                            title={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
                         >
-                            {storage.isFavorite(contentId, contentType) ? '♥' : '♡'}
+                            {favorito ? '♥' : '♡'}
                         </button>
 
                         {/* Trailer (item 18). A MESMA expressão `hasTrailer`
