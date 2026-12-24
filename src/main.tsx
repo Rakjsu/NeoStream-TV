@@ -26,4 +26,7 @@ function pintar() {
 // Fora do português a tabela vem de um arquivo à parte: pinta quando ela chega,
 // para a primeira tela já sair no idioma certo. Se não vier, segue em português.
 if (getLanguage() === 'pt') pintar()
-else carregarIdioma(getLanguage()).then(pintar, pintar)
+else carregarIdioma(getLanguage()).then(() => {
+  window.dispatchEvent(new Event('neostream-lang-change'))
+  pintar()
+}, pintar)

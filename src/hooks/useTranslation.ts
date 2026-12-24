@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getLanguage, metadadosDoIdioma, traduzir, type Language, type TranslationKey, type TranslationVars } from '../i18n';
+import { getLanguage, idiomaNaTela, metadadosDoIdioma, traduzir, type Language, type TranslationKey, type TranslationVars } from '../i18n';
 
-// O <html lang> acompanha o idioma salvo: o leitor de tela da TV escolhe a voz por ele.
-// Roda na carga do módulo e a cada troca, sem depender de tela montada.
+// O <html lang> acompanha o idioma na tela: o leitor de tela da TV escolhe a voz por ele.
+// Roda na carga do módulo e a cada aviso de troca (o main.tsx avisa quando a tabela do
+// boot chega), sem depender de tela montada.
 function aplicarLangDoHtml(): void {
-    document.documentElement.lang = metadadosDoIdioma[getLanguage()].html;
+    document.documentElement.lang = metadadosDoIdioma[idiomaNaTela()].html;
 }
 if (typeof document !== 'undefined') {
     aplicarLangDoHtml();

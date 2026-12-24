@@ -63,10 +63,10 @@
     // Textos da tela de boot por idioma: esta tela aparece ANTES do bundle,
     // então não dá pra usar o i18n do app — lê o mesmo localStorage.
     var __BOOT_I18N__ = {
-      pt: { loading: 'Carregando NeoStream', preparing: 'Preparando o app para a TV...', errTitle: 'Erro ao carregar NeoStream', errNotOpened: 'O app nao terminou de abrir.', errNoBundle: 'Nao foi possivel carregar ' },
-      en: { loading: 'Loading NeoStream', preparing: 'Preparing the app for TV...', errTitle: 'Failed to load NeoStream', errNotOpened: 'The app did not finish opening.', errNoBundle: 'Could not load ' },
-      es: { loading: 'Cargando NeoStream', preparing: 'Preparando la app para la TV...', errTitle: 'Error al cargar NeoStream', errNotOpened: 'La app no terminó de abrirse.', errNoBundle: 'No se pudo cargar ' },
-      de: { loading: 'NeoStream wird geladen', preparing: 'App wird für den TV vorbereitet...', errTitle: 'NeoStream konnte nicht geladen werden', errNotOpened: 'Die App wurde nicht vollständig geöffnet.', errNoBundle: 'Nicht geladen: ' }
+      pt: { loading: 'Carregando NeoStream', preparing: 'Preparando o app para a TV...', errTitle: 'Erro ao carregar NeoStream', errAt: ' em ', errNotOpened: 'O app nao terminou de abrir.', errNoBundle: 'Nao foi possivel carregar ' },
+      en: { loading: 'Loading NeoStream', preparing: 'Preparing the app for TV...', errTitle: 'Failed to load NeoStream', errAt: ' at ', errNotOpened: 'The app did not finish opening.', errNoBundle: 'Could not load ' },
+      es: { loading: 'Cargando NeoStream', preparing: 'Preparando la app para la TV...', errTitle: 'Error al cargar NeoStream', errAt: ' en ', errNotOpened: 'La app no terminó de abrirse.', errNoBundle: 'No se pudo cargar ' },
+      de: { loading: 'NeoStream wird geladen', preparing: 'App wird für den TV vorbereitet...', errTitle: 'NeoStream konnte nicht geladen werden', errAt: ' bei ', errNotOpened: 'Die App wurde nicht vollständig geöffnet.', errNoBundle: 'Nicht geladen: ' }
     };
     window.__BOOT_LANG__ = 'pt';
     try {
@@ -96,7 +96,7 @@
     };
 
     window.onerror = function (message, source, line, column) {
-      window.__NEOSTREAM_BOOT_ERROR__(String(message) + ' em ' + source + ':' + line + ':' + column);
+      window.__NEOSTREAM_BOOT_ERROR__(String(message) + window.__BOOT_TXT__.errAt + source + ':' + line + ':' + column);
     };
 
     window.onunhandledrejection = function (event) {

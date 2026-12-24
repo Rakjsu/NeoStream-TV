@@ -5,7 +5,7 @@ export const en: Tabela = {
     language_pt: "Português (Brasil)",
     language_en: "English",
     language_es: "Español",
-    language_de: "German",
+    language_de: "Deutsch",
 
     // Boot
     boot_connecting: "Connecting to the provider…",
@@ -683,7 +683,7 @@ export const en: Tabela = {
     pin_recovery_hint: "Enter your IPTV account password — the same as the login. If it matches, the parental PIN is removed and nothing else is erased.",
     pin_recovery_title: "🔑 Forgot PIN",
     pin_remove_hint: "Enter the current PIN to remove it.",
-    pin_resetconta_hint: "Erasing \"Account & profiles\" removes the PIN too. Enter it to continue.",
+    pin_resetconta_hint: "Erasing \"Account and profiles\" removes the PIN too. Enter it to continue.",
     pin_settings_hint: "Enter the parental PIN to continue.",
     pin_settings_title: "Protected settings",
     pin_wrong_password: "The password does not match the account's.",

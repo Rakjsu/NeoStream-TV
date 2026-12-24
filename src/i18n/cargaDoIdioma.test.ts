@@ -41,13 +41,14 @@ describe('carga da tabela de idioma', () => {
     });
 
     it('se a tabela não vier, a escolha fica gravada e o app segue em português', async () => {
-        const { trocarIdioma, storage, tt } = await appRecemAberto();
+        const { trocarIdioma, storage, tt, getLocale } = await appRecemAberto();
         carregarTabela.mockRejectedValue(new Error('sumiu'));
         const depois = vi.fn();
         trocarIdioma('de', depois);
         await vi.waitFor(() => expect(depois).toHaveBeenCalledTimes(1));
         expect(storage.getSettings().language).toBe('de');
         expect(tt('login_password')).toBe('Senha');
+        expect(getLocale(), 'data em alemão no meio do português').toBe('pt-BR');
     });
 
     it('duas trocas seguidas: vale a última, mesmo que a primeira chegue depois', async () => {

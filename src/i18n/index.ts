@@ -77,9 +77,19 @@ export function getLanguage(): Language {
     }
 }
 
-/** Locale BCP-47 do idioma escolhido, para toLocaleDateString, Intl e afins. */
+/**
+ * O idioma em que as frases SAEM de fato: o escolhido, ou o português se a
+ * tabela dele não veio. Data, hora e a voz do leitor de tela seguem este, para
+ * a tela não ficar metade num idioma e metade no outro.
+ */
+export function idiomaNaTela(): Language {
+    const escolhido = getLanguage();
+    return idiomaCarregado(escolhido) ? escolhido : 'pt';
+}
+
+/** Locale BCP-47 do idioma na tela, para toLocaleDateString, Intl e afins. */
 export function getLocale(): string {
-    return metadadosDoIdioma[getLanguage()].locale;
+    return metadadosDoIdioma[idiomaNaTela()].locale;
 }
 
 /** A frase no idioma pedido, com os {marcadores} preenchidos. Sem a tabela, sai em português. */
