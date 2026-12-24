@@ -252,7 +252,7 @@ html[data-player] .video-player-container *::after {
 
 /* Menu parado marca painel OLED. Depois de 5 min sem tecla a interface
    escurece — mas NUNCA durante a reprodução (`data-playing` é posto pelo
-   VideoPlayer enquanto ele existe).
+   VideoPlayer enquanto ele toca; sai alguns minutos depois de pausar).
 
    O alvo é o ponto de montagem do React (`#root`, no index.html e no
    tizen/index.html), e não o `.app`: o <div className="app"> só existe no

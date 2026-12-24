@@ -19,6 +19,10 @@ import { render, cleanup, act, fireEvent, screen } from '@testing-library/react'
 import { installFakeStorage } from '../../testing/fakeStorage';
 import { VideoPlayer } from './VideoPlayer';
 import { SeriesQueuePlayer } from '../SeriesQueuePlayer';
+import { FocusContext } from '../../contexts/FocusContext';
+import { useTVNavigation } from '../../hooks/useTVNavigation';
+import { burnIn } from '../../services/burnIn';
+import { playbackPrefs } from '../../services/playbackPrefs';
 import type { EpisodeQueue } from '../../services/seriesPlayback';
 
 const SCREEN_SAVER_OFF = 0;
@@ -152,13 +156,34 @@ describe('descanso de tela segue o tocar de verdade (item 22)', () => {
         expect(raiz.dataset.playing).toBe('1');
     });
 
-    it('rádio parado na imagem do rádio conta como tocando', () => {
-        render(<VideoPlayer src="http://provedor.invalid/radio" title="Rádio" isLive isRadio contentType="live" onClose={() => {}} />);
+    it('rádio tocando segura o descanso de tela sem precisar de pausa nem de imagem', () => {
+        render(<VideoPlayer src="http://provedor.invalid/radio" title="Rádio" isLive isRadio autoPlay contentType="live" onClose={() => {}} />);
         comecarATocar();
-        evento('pause');
         passar(30 * MIN);
         expect(ultimoPedido()).toBe(SCREEN_SAVER_OFF);
         expect(raiz.dataset.playing).toBe('1');
+    });
+
+    it('rádio pausada solta depois da folga', () => {
+        render(<VideoPlayer src="http://provedor.invalid/radio" title="Rádio" isLive isRadio autoPlay contentType="live" onClose={() => {}} />);
+        comecarATocar();
+        evento('pause');
+        passar(5 * MIN);
+        expect(ultimoPedido()).toBe(SCREEN_SAVER_ON);
+        expect(raiz.dataset.playing).toBeUndefined();
+    });
+
+    it('pausa esquecida num "Carregando" mudo (sem erro) também solta', () => {
+        render(<VideoPlayer src="http://provedor.invalid/filme.mp4" title="Filme" contentType="movie" autoPlay onClose={() => {}} />);
+        comecarATocar();
+        evento('waiting');
+        // jsdom não move `paused` sozinho: a tecla decide pelo estado do elemento
+        Object.defineProperty(video(), 'paused', { configurable: true, value: false });
+        act(() => { fireEvent.keyDown(window, { key: 'MediaPause', keyCode: 19 }); });
+        evento('pause'); // o elemento avisa, como no Chromium
+        passar(8 * 60 * MIN);
+        expect(ultimoPedido()).toBe(SCREEN_SAVER_ON);
+        expect(raiz.dataset.playing).toBeUndefined();
     });
 
     it('ao fechar, solta tudo', () => {
@@ -214,6 +239,81 @@ describe('fim de filme ou do último episódio (item 22)', () => {
         evento('ended');
         expect(video().getAttribute('src')).toContain('1002');
         passar(30_000);
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('tecla segurada: a repetição da mesma pressão não age depois de cancelar', () => {
+        const onClose = vi.fn();
+        render(<VideoPlayer src="http://provedor.invalid/filme.mp4" title="Filme" contentType="movie" autoPlay onClose={onClose} />);
+        comecarATocar();
+        evento('ended');
+        act(() => { fireEvent.keyDown(window, { key: 'Escape', keyCode: 10009 }); });
+        act(() => { fireEvent.keyDown(window, { key: 'Escape', keyCode: 10009, repeat: true }); });
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.queryByText('Acabou')).toBeNull();
+        // Soltou e apertou de novo: agora é Voltar de verdade
+        act(() => { fireEvent.keyUp(window, { key: 'Escape', keyCode: 10009 }); });
+        act(() => { fireEvent.keyDown(window, { key: 'Escape', keyCode: 10009 }); });
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('com o aviso de lembrete por cima, a tecla é dele: o fim cancela sem engolir', () => {
+        const onEnterDoAviso = vi.fn();
+        function Aviso() {
+            useTVNavigation({ onNavigate: () => {}, onEnter: onEnterDoAviso, enabled: true });
+            return null;
+        }
+        render(
+            <FocusContext.Provider value={{ focusZone: 'overlay', setFocusZone: () => {} }}>
+                <VideoPlayer src="http://provedor.invalid/filme.mp4" title="Filme" contentType="movie" autoPlay onClose={() => {}} />
+                <Aviso />
+            </FocusContext.Provider>
+        );
+        comecarATocar();
+        evento('ended');
+        act(() => { fireEvent.keyDown(window, { key: 'Enter', keyCode: 13 }); });
+        expect(onEnterDoAviso).toHaveBeenCalledTimes(1);
+    });
+
+    it('o aviso não reinicia os 10 s quando o foco muda de zona', () => {
+        const onClose = vi.fn();
+        const filho = (zona: 'overlay' | 'content') => (
+            <FocusContext.Provider value={{ focusZone: zona, setFocusZone: () => {} }}>
+                <VideoPlayer src="http://provedor.invalid/filme.mp4" title="Filme" contentType="movie" autoPlay onClose={onClose} />
+            </FocusContext.Provider>
+        );
+        const { rerender } = render(filho('content'));
+        comecarATocar();
+        evento('ended');
+        passar(8_000);
+        rerender(filho('overlay'));
+        passar(3_000);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('ao fechar sozinho, acorda a tela: a página não volta escurecida', () => {
+        burnIn.install();
+        try {
+            render(<VideoPlayer src="http://provedor.invalid/filme.mp4" title="Filme" contentType="movie" autoPlay onClose={() => {}} />);
+            comecarATocar();
+            passar(6 * MIN);
+            expect(document.documentElement.classList.contains('app-dimmed')).toBe(true);
+            evento('ended');
+            passar(11_000);
+            expect(document.documentElement.classList.contains('app-dimmed')).toBe(false);
+        } finally {
+            burnIn.uninstall();
+        }
+    });
+
+    it('emendar desligado com próximo episódio: não fecha, o ⏭ segue à mão', () => {
+        playbackPrefs.set({ autoNextEpisode: false });
+        const onClose = vi.fn();
+        render(<SeriesQueuePlayer queue={fila(0)} onClose={onClose} />);
+        comecarATocar();
+        evento('ended');
+        expect(screen.queryByText('Acabou')).toBeNull();
+        passar(60_000);
         expect(onClose).not.toHaveBeenCalled();
     });
 

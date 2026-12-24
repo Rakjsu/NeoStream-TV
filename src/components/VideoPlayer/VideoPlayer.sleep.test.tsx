@@ -67,6 +67,7 @@ function Pagina({ onClose, onTimeUpdate, aoVivo = false }: {
             title="Filme"
             isLive={aoVivo}
             contentType={aoVivo ? 'live' : 'movie'}
+            autoPlay
             onTimeUpdate={onTimeUpdate}
             onClose={() => { onClose(); setAberto(false); }}
         />
@@ -135,6 +136,7 @@ describe('VideoPlayer — timer de desligamento', () => {
                 src="http://provedor.invalid/filme.mp4"
                 title="Filme"
                 contentType="movie"
+                autoPlay
                 onClose={onClose}
             />
         );

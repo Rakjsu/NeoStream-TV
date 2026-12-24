@@ -21,6 +21,7 @@ import {
     type SubtitleSize,
 } from '../../services/playerPrefs';
 import { logWarning } from '../../services/diagnostics';
+import { burnIn } from '../../services/burnIn';
 import './VideoPlayer.css';
 
 export interface PlayerChannel {
@@ -610,9 +611,11 @@ export function VideoPlayer({
     // Segura o screensaver do sistema enquanto TOCA (R1 item 77). Pausado ou
     // parado no último quadro, solta depois de uma folga: o filme que acabou
     // (ou a pausa esquecida) deixava a TV a noite no mesmo quadro.
-    // Rádio e reconexão contam como tocando: a imagem parada é o normal deles.
-    const tocandoDeVerdade = playing || mostraPausa || isRadio || (loading && !error) ||
-        (reconnecting && vista.quer === 'tocar');
+    // Rádio tocando já deixa `playing` verdadeiro (o som sai do mesmo <video>);
+    // carregando e reconectando contam só se a pessoa quer tocar: pausa
+    // esquecida num "Carregando" mudo, ou rádio pausada/caída, tem de soltar.
+    const tocandoDeVerdade = playing || mostraPausa ||
+        ((loading || reconnecting) && !error && vista.quer === 'tocar');
     useEffect(() => {
         if (tocandoDeVerdade) {
             holdSystemScreenSaver(true);
@@ -979,7 +982,9 @@ export function VideoPlayer({
                 // Filme ou último episódio: ninguém emenda, e o último quadro
                 // ficaria na tela por horas. Canal ao vivo e replay da pausa
                 // também podem dar 'ended', e ali o certo NÃO é fechar
-                if (!isLiveContent) setFimAviso(true);
+                // Com próximo episódio (emendar desligado) o ⏭ segue à mão e a
+                // folga do descanso de tela já cuida do último quadro.
+                if (!isLiveContent && !(onNextEpisode && canGoNext)) setFimAviso(true);
                 return;
             }
             autoAdvanceRef.current += 1;
@@ -995,21 +1000,50 @@ export function VideoPlayer({
         return () => video.removeEventListener('ended', handleEnded);
     }, [onNextEpisode, canGoNext, autoAdvanceRef, autoAdvance, isLiveContent]);
 
-    // Avisou o fim: fecha em ~10 s; qualquer tecla cancela (e só cancela)
+    // Avisou o fim: fecha em ~10 s. Acorda a tela antes: sem tecla, o anti
+    // burn-in já teria escurecido a página que volta (o data-playing sai junto)
     useEffect(() => {
         if (!fimAviso) return;
-        const timeout = setTimeout(() => handleCloseRef.current?.(), FIM_FECHA_MS);
+        const timeout = setTimeout(() => {
+            burnIn.acordar();
+            handleCloseRef.current?.();
+        }, FIM_FECHA_MS);
+        return () => clearTimeout(timeout);
+    }, [fimAviso]);
+
+    // Qualquer tecla cancela o aviso (e só cancela). Tecla segurada manda
+    // repetições da mesma pressão: continuam engolidas até a próxima pressão
+    // ou o keyup, como no burnIn. Com o aviso de lembrete por cima
+    // (teclasAtivas falso) a tecla é dele: cancela sem engolir.
+    const pararDeEngolirRef = useRef<(() => void) | null>(null);
+    useEffect(() => () => pararDeEngolirRef.current?.(), []);
+    useEffect(() => {
+        if (!fimAviso) return;
         const cancelar = (e: Event) => {
+            setFimAviso(false);
+            if (!teclasAtivas) return;
             e.stopImmediatePropagation();
             e.preventDefault();
-            setFimAviso(false);
+            const engolir = (ev: Event) => {
+                if (ev.type === 'keydown' && (ev as KeyboardEvent).repeat) {
+                    ev.stopImmediatePropagation();
+                    ev.preventDefault();
+                    return;
+                }
+                parar();
+            };
+            const parar = () => {
+                window.removeEventListener('keydown', engolir, true);
+                window.removeEventListener('keyup', engolir, true);
+                pararDeEngolirRef.current = null;
+            };
+            window.addEventListener('keydown', engolir, true);
+            window.addEventListener('keyup', engolir, true);
+            pararDeEngolirRef.current = parar;
         };
         window.addEventListener('keydown', cancelar, true);
-        return () => {
-            clearTimeout(timeout);
-            window.removeEventListener('keydown', cancelar, true);
-        };
-    }, [fimAviso]);
+        return () => window.removeEventListener('keydown', cancelar, true);
+    }, [fimAviso, teclasAtivas]);
 
     // Sem resposta = a TV ficou ligada sozinha: fecha o player
     useEffect(() => {
