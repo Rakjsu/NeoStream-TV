@@ -62,9 +62,9 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         inputRef.current?.focus();
     }, []);
 
-    const { results, mais } = useMemo<{ results: ResultItem[]; mais: Record<ResultItem['kind'], number> }>(() => {
+    const { results, mais, pedidas } = useMemo<{ results: ResultItem[]; mais: Record<ResultItem['kind'], number>; pedidas: Set<string> }>(() => {
         const nenhum = { channel: 0, movie: 0, series: 0 };
-        if (!catalog || query.trim().length < 2) return { results: [], mais: nenhum };
+        if (!catalog || query.trim().length < 2) return { results: [], mais: nenhum, pedidas: new Set<string>() };
         const canais = searchGroup(catalog.channels, query, GROUP_LIMIT);
         const filmes = searchMovies(catalog, query, GROUP_LIMIT);
         const series = searchGroup(catalog.series, query, GROUP_LIMIT);
@@ -77,6 +77,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
                 ...(vazio ? searchTypo(catalog.series, query, GROUP_LIMIT) : series.items).map(series => ({ kind: 'series' as const, series })),
             ],
             mais: { channel: canais.mais, movie: filmes.mais, series: series.mais },
+            pedidas: vazio ? new Set<string>() : filmes.pedidas,
         };
     }, [catalog, query]);
 
@@ -116,6 +117,12 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
     const versaoParaTocar = (filme: VODStream): VODStream & { playStreamId?: number; idDoProgresso?: string } => {
         const id = String(filme.stream_id);
         const grupo = catalog?.groupOf.get(id);
+        // Versão pedida pela consulta, inclusive a principal do grupo: sem isto
+        // 'duna dub' abria a versão em que a pessoa parou, não a da linha.
+        if (grupo && pedidas.has(id)) {
+            if (grupo !== id && progressService.getMovieResumeTime(id) != null) return filme;
+            return { ...filme, idDoProgresso: grupo, playStreamId: filme.stream_id };
+        }
         if (grupo && grupo !== id) {
             return progressService.getMovieResumeTime(id) != null
                 ? filme

@@ -109,4 +109,53 @@ describe('busca global: sobra e versões', () => {
         expect((document.querySelector('.gs-results') as HTMLElement).scrollTop).toBe(999);
         rolagem.mockRestore();
     });
+
+    // 'leg' e 'dub' casam como pedaço de outra palavra ('legado', 'dublin'): as
+    // duas versões entram nas casadas e a versão errada ia na frente.
+    const filmesDe = (nomes: string[]) => nomes.map((name, i) => ({
+        name, stream_id: 40 + i, category_id: '1', container_extension: 'mp4',
+    })) as unknown as VODStream[];
+    const tocarPrimeiro = () => {
+        act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+        act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
+        act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+    };
+
+    it.each([
+        ['o legado leg', ['O Legado DUB', 'O Legado LEG'], 'O Legado LEG'],
+        ['colegas leg', ['Colegas DUB', 'Colegas LEG'], 'Colegas LEG'],
+        ['dublin dub', ['Dublin LEG', 'Dublin DUB'], 'Dublin DUB'],
+        ['legalmente loira leg', ['Legalmente Loira [DUB]', 'Legalmente Loira [LEG]'], 'Legalmente Loira [LEG]'],
+    ])('"%s" mostra e toca a versão pedida, mesmo com a outra antes na lista', async (consulta, nomes, esperado) => {
+        vi.spyOn(api, 'getVODStreams').mockResolvedValue(filmesDe(nomes));
+        await buscar(consulta);
+        expect(linhas()).toEqual([`🎬${esperado}Filme`]);
+        tocarPrimeiro();
+        expect(player.props).toMatchObject({ title: esperado });
+        expect(player.props!.streamId).toBe(40 + nomes.indexOf(esperado));
+    });
+
+    it('"duna dub" com a dublada como principal abre a dublada, mesmo com ponto na legendada', async () => {
+        vi.spyOn(api, 'getVODStreams').mockResolvedValue([
+            { name: 'Duna DUB', stream_id: 1, category_id: '1', container_extension: 'mp4' },
+            { name: 'Duna LEG', stream_id: 2, category_id: '1', container_extension: 'mkv' },
+        ] as unknown as VODStream[]);
+        // ponto solto na legendada (id dela)
+        progressService.saveMovie({ id: '2', name: 'Duna LEG', container: 'mkv', time: 600, duration: 6000 });
+        await buscar('duna dub');
+        expect(linhas()).toEqual(['🎬Duna DUBFilme']);
+        tocarPrimeiro();
+        expect(player.props).toMatchObject({ title: 'Duna DUB', streamId: 1 });
+    });
+
+    it('"duna dub" com a dublada como principal e ponto no grupo pela ficha na legendada abre a dublada', async () => {
+        vi.spyOn(api, 'getVODStreams').mockResolvedValue([
+            { name: 'Duna DUB', stream_id: 1, category_id: '1', container_extension: 'mp4' },
+            { name: 'Duna LEG', stream_id: 2, category_id: '1', container_extension: 'mkv' },
+        ] as unknown as VODStream[]);
+        progressService.saveMovie({ id: '1', name: 'Duna LEG', container: 'mkv', time: 600, duration: 6000, streamId: 2 });
+        await buscar('duna dub');
+        tocarPrimeiro();
+        expect(player.props).toMatchObject({ title: 'Duna DUB', streamId: 1 });
+    });
 });

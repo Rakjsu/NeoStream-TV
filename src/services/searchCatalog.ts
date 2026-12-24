@@ -5,7 +5,7 @@
 import { api, aoLimparCacheDeCatalogo } from './api';
 import { kidsFilter } from './kidsFilter';
 import { searchNameOf, fuzzyMatches } from './catalogExtras';
-import { groupVodVersions } from './vodVariants';
+import { groupVodVersions, tagsOf, hasTag } from './vodVariants';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
 import type { LiveStream, VODStream, Series } from '../types';
 
@@ -156,10 +156,11 @@ export function searchIn<T extends { name: string }>(items: T[], query: string, 
     return searchGroup(items, query, limit).items;
 }
 
-/** Como searchIn, mas diz quantos resultados ficaram de fora do teto. */
-export function searchGroup<T extends { name: string }>(items: T[], query: string, limit: number): { items: T[]; mais: number } {
+/** Itens que casam com a consulta, com a nota de cada um, da maior para a menor
+ *  (empate fica na ordem da lista). */
+function pontuar<T extends { name: string }>(items: T[], query: string): Array<{ item: T; score: number }> {
     const normalizedQuery = normalizeText(query);
-    if (normalizedQuery.length < 2) return { items: [], mais: 0 };
+    if (normalizedQuery.length < 2) return [];
     const palavras = palavrasDaConsulta(normalizedQuery);
     const scored: Array<{ item: T; score: number }> = [];
     for (const item of items) {
@@ -170,33 +171,61 @@ export function searchGroup<T extends { name: string }>(items: T[], query: strin
         if (score > 0) scored.push({ item, score });
     }
     scored.sort((a, b) => b.score - a.score);
+    return scored;
+}
+
+/** Como searchIn, mas diz quantos resultados ficaram de fora do teto. */
+export function searchGroup<T extends { name: string }>(items: T[], query: string, limit: number): { items: T[]; mais: number } {
+    const scored = pontuar(items, query);
     return { items: scored.slice(0, limit).map(entry => entry.item), mais: Math.max(0, scored.length - limit) };
 }
 
 /**
  * Busca de filmes por nome de QUALQUER versão, mostrando uma por título:
  * 'duna' acha a melhor; 'duna dub' acha a dublada (e é ela que toca).
+ * `pedidas` traz os stream_id cuja versão foi pedida pela consulta (só parte
+ * das versões do grupo casou, ou a consulta nomeia a etiqueta dela): é a que
+ * a tela abre, em vez de retomar a versão em que a pessoa parou.
  */
-export function searchMovies(catalog: SearchCatalogData, query: string, limit: number): { items: VODStream[]; mais: number } {
-    if (catalog.versionsOf.size === 0) return searchGroup(catalog.movies, query, limit);
-    const { items: achados } = searchGroup(catalog.allMovies, query, Infinity);
-    // Ordem dos grupos = ordem do melhor resultado; a versão mostrada é a
-    // melhor entre as que casaram
-    const casados = new Map<string, Set<string>>();
-    const ordem: VODStream[] = [];
-    for (const filme of achados) {
-        const id = String(filme.stream_id);
+export function searchMovies(catalog: SearchCatalogData, query: string, limit: number): { items: VODStream[]; mais: number; pedidas: Set<string> } {
+    if (catalog.versionsOf.size === 0) return { ...searchGroup(catalog.movies, query, limit), pedidas: new Set() };
+    const scored = pontuar(catalog.allMovies, query);
+    // Ordem dos grupos = ordem do melhor resultado; a versão mostrada é a de
+    // maior nota entre as que casaram. Palavra solta casa pedaço de outra
+    // ('leg' em 'legado'), então a ordem do grupo só desempata.
+    const porGrupo = new Map<string, Array<{ item: VODStream; score: number }>>();
+    const ordem: string[] = [];
+    for (const entry of scored) {
+        const id = String(entry.item.stream_id);
         const grupo = catalog.groupOf.get(id) ?? id;
-        const set = casados.get(grupo);
-        if (set) set.add(id);
-        else { casados.set(grupo, new Set([id])); ordem.push(filme); }
+        const lista = porGrupo.get(grupo);
+        if (lista) lista.push(entry);
+        else { porGrupo.set(grupo, [entry]); ordem.push(grupo); }
     }
-    const grupos = ordem.map(primeiro => {
-        const grupo = catalog.groupOf.get(String(primeiro.stream_id));
-        const set = grupo ? casados.get(grupo) : undefined;
-        return (grupo && set && catalog.versionsOf.get(grupo)?.find(v => set.has(String(v.stream_id)))) || primeiro;
+    const etiquetas = tagsOf(query);
+    const pedidas = new Set<string>();
+    const grupos = ordem.map(grupo => {
+        const lista = porGrupo.get(grupo)!;
+        const topo = lista[0].score;
+        let candidatas = lista.filter(e => e.score === topo).map(e => e.item);
+        // Empate (nome com etiqueta entre colchetes): a que tem a etiqueta pedida
+        if (etiquetas.length > 0) {
+            const comEtiqueta = candidatas.filter(v => etiquetas.every(t => hasTag(v.name || '', t)));
+            if (comEtiqueta.length > 0) candidatas = comEtiqueta;
+        }
+        const versoes = catalog.versionsOf.get(grupo);
+        let escolhida = candidatas[0];
+        if (versoes && candidatas.length > 1) {
+            const posicao = (v: VODStream) => versoes.findIndex(x => String(x.stream_id) === String(v.stream_id));
+            escolhida = candidatas.reduce((a, b) => (posicao(b) < posicao(a) ? b : a));
+        }
+        if (versoes && (lista.length < versoes.length
+            || (etiquetas.length > 0 && etiquetas.every(t => hasTag(escolhida.name || '', t))))) {
+            pedidas.add(String(escolhida.stream_id));
+        }
+        return escolhida;
     });
-    return { items: grupos.slice(0, limit), mais: Math.max(0, grupos.length - limit) };
+    return { items: grupos.slice(0, limit), mais: Math.max(0, grupos.length - limit), pedidas };
 }
 
 /** Palpite para erro de digitação ('vingadres'). Fica FORA do searchIn de

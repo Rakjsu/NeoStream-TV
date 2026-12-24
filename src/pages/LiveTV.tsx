@@ -509,6 +509,20 @@ export function LiveTV() {
         if (filteredStreams.length > 0) setFocusArea('channels');
     }, [selectedCategory, filteredStreams.length]);
 
+    // Grade que esvaziou com o foco nela (ocultou o único canal, ⭐ sem favoritos,
+    // 🔴 só-EPG): não há card para o anel, e OK/↓ ficariam mudos. O foco vai
+    // para o botão do menu de categorias, que sempre existe.
+    useEffect(() => {
+        if (loading || filteredStreams.length > 0 || focusArea !== 'channels') return;
+        // Categoria que sumiu da lista de hoje: o efeito acima a troca por Todos
+        // e o foco fica na grade que volta
+        const categoriaSumiu = selectedCategory !== 'all' && selectedCategory !== 'FAVORITES'
+            && categories.length > 0 && !categoryNameById.has(selectedCategory);
+        if (categoriaSumiu) return;
+        setFocoDoCabecalho({ nome: 'menu', indice: 1 });
+        setFocusArea('categories');
+    }, [loading, filteredStreams.length, focusArea, selectedCategory, categories, categoryNameById]);
+
     // Variantes de qualidade do canal selecionado (botões da ficha)
     // (a variante tocada vira o selectedChannel, mas o mapa só conhece o
     // representante do grupo)
@@ -785,6 +799,13 @@ export function LiveTV() {
             if (kidsAtivo && id === selectedCategory) {
                 canalPraFocar.current = null;
                 setSelectedCategory('all');
+            }
+            // A ficha de um canal dessa categoria também fecha: com a categoria
+            // oculta o canal da ficha passaria a contar como "oculto aberto" (a
+            // exceção do ▶ Assistir e do 🔴, que é só de quem entrou pelo PIN)
+            if (kidsAtivo && selectedChannel?.category_id === id) {
+                setSelectedChannel(null);
+                setShowAgenda(false);
             }
         }
     };
