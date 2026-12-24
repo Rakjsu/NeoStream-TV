@@ -92,6 +92,21 @@ export const accountService = {
         return Math.floor((target.expiresAt - Date.now()) / 86400000);
     },
 
+    /**
+     * Como está a conta? Muitos painéis ainda aceitam o login com a lista
+     * vencida ou bloqueada e só informam no `status`, então a data sozinha
+     * não basta. 'vencendo' = faltam EXPIRY_WARN_DAYS ou menos.
+     */
+    situacao(info?: AccountInfo | null): 'ok' | 'vencendo' | 'vencida' | 'bloqueada' {
+        const alvo = info === undefined ? accountService.get() : info;
+        if (!alvo) return 'ok';
+        const status = alvo.status.trim().toLowerCase();
+        if (status === 'banned' || status === 'disabled') return 'bloqueada';
+        const dias = accountService.daysUntilExpiry(alvo);
+        if (status === 'expired' || (dias !== null && dias < 0)) return 'vencida';
+        return dias !== null && dias <= EXPIRY_WARN_DAYS ? 'vencendo' : 'ok';
+    },
+
     /** Deve mostrar o aviso na Home agora? (respeita o "lembrar depois") */
     shouldWarnExpiry(): boolean {
         const info = accountService.get();

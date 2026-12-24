@@ -85,10 +85,11 @@ const tecla = (key: string, keyCode: number) =>
     act(() => { fireEvent.keyDown(window, { key, keyCode }); });
 const passar = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
-/** O vídeo precisa estar "tocando" para o ⏯ tentar pausar. */
+/** O vídeo precisa estar "tocando" (e aberto: o loadedmetadata chegou) para o ⏯ tentar pausar. */
 function fingirTocando() {
     const video = document.querySelector('video')!;
     Object.defineProperty(video, 'paused', { configurable: true, get: () => false });
+    act(() => { video.dispatchEvent(new Event('loadedmetadata')); });
 }
 
 /** Aperta cada tecla que o aviso NÃO pode deixar passar e devolve o que mudou. */

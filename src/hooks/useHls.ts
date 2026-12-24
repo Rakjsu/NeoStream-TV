@@ -13,8 +13,15 @@ export interface QualityLevel {
 }
 
 export type { StreamErrorCause } from '../services/playerDecisions';
-import { classifyStreamError, chooseCappedLevel, classifyMediaElementError } from '../services/playerDecisions';
+import { classificarHls, chooseCappedLevel } from '../services/playerDecisions';
 import type { StreamErrorCause } from '../services/playerDecisions';
+
+/** O que o hls.js diz à máquina de reconexão (ela decide tudo; este hook só traduz). */
+export type EventoHls =
+    | { tipo: 'byte'; trecho?: boolean }
+    | { tipo: 'falha'; causa: StreamErrorCause; hls: true }
+    /** Trecho que chegou mas não é vídeo (página de bloqueio, trecho ilegível): não fatal no hls.js. */
+    | { tipo: 'trecho_ilegivel' };
 
 /** Faixa embutida no stream (áudio ou legenda) — itens 39 e 40 */
 export interface MediaTrack {
@@ -26,9 +33,10 @@ export interface MediaTrack {
 interface UseHlsOptions {
     src: string;
     videoRef: RefObject<HTMLVideoElement | null>;
-    onError?: (cause?: StreamErrorCause) => void;
-    onStreamError?: (cause?: StreamErrorCause) => void; // For live TV fallback
-    autoPlay?: boolean;
+    /** Tudo o que o hls.js informa (byte, falha fatal, trecho ilegível) vai para a máquina de reconexão */
+    onEvento?: (evento: EventoHls) => void;
+    /** false = a máquina mandou não carregar (tela apagada): destrói o pipeline e não cria outro */
+    ativo?: boolean;
     /** Live usa buffers menores — TVs Tizen antigas têm ~1GB de RAM */
     isLive?: boolean;
 }
@@ -56,26 +64,19 @@ interface UseHlsReturn {
 export function useHls({
     src,
     videoRef,
-    onError,
-    onStreamError,
-    autoPlay = false,
-    isLive = false
+    onEvento,
+    isLive = false,
+    ativo = true
 }: UseHlsOptions): UseHlsReturn {
     const hlsRef = useRef<Hls | null>(null);
     const srcRef = useRef<string>('');
-    const onErrorRef = useRef(onError);
-    const onStreamErrorRef = useRef(onStreamError);
-    const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const onEventoRef = useRef(onEvento);
     // Escolha manual de faixa precisa sobreviver ao reload() (retry, watchdog,
     // volta do standby): o pipeline é recriado do zero e o hls.js reescolhe a
     // faixa default. Amarrada ao src pra NÃO vazar pro canal seguinte.
     const preferredTracksSrcRef = useRef<string>('');
     const preferredAudioRef = useRef<number | null>(null);
     const preferredSubtitleRef = useRef<number | null>(null);
-    // Fonte direta: este src já chegou a carregar? Sobrevive ao reload() de
-    // propósito — é o que separa "arquivo não existe" de "rede caiu" (T121).
-    // Zerado junto com as faixas, quando o conteúdo muda.
-    const directLoadedRef = useRef(false);
 
     // Re-init sob demanda (retry/watchdog): bump re-roda o effect principal
     const [reloadTick, setReloadTick] = useState(0);
@@ -92,10 +93,6 @@ export function useHls({
     const [currentSubtitleTrack, setCurrentSubtitleTrack] = useState(-1);
 
     const destroyHlsInstance = useCallback(() => {
-        if (retryTimeoutRef.current) {
-            clearTimeout(retryTimeoutRef.current);
-            retryTimeoutRef.current = null;
-        }
         if (hlsRef.current) {
             hlsRef.current.destroy();
             hlsRef.current = null;
@@ -103,9 +100,8 @@ export function useHls({
     }, []);
 
     useEffect(() => {
-        onErrorRef.current = onError;
-        onStreamErrorRef.current = onStreamError;
-    }, [onError, onStreamError]);
+        onEventoRef.current = onEvento;
+    }, [onEvento]);
 
     const cleanup = useCallback(() => {
         destroyHlsInstance();
@@ -176,6 +172,11 @@ export function useHls({
     useEffect(() => {
         const video = videoRef.current;
         if (!video || !src) return;
+        if (!ativo) {
+            destroyHlsInstance();
+            srcRef.current = '';
+            return;
+        }
 
         // Avoid re-initializing if same src
         if (srcRef.current === src && hlsRef.current) {
@@ -190,7 +191,6 @@ export function useHls({
             preferredTracksSrcRef.current = src;
             preferredAudioRef.current = null;
             preferredSubtitleRef.current = null;
-            directLoadedRef.current = false;
         }
         srcRef.current = src;
 
@@ -202,9 +202,6 @@ export function useHls({
 
         // Check if source is HLS
         const isHls = src.includes('.m3u8');
-        // Ouvintes da fonte direta: armados por src, desarmados no cleanup
-        let disarmDirect: (() => void) | undefined;
-
         if (isHls) {
             if (Hls.isSupported()) {
                 // Live usa buffers curtos: 90s de back-buffer em RAM derruba
@@ -297,9 +294,9 @@ export function useHls({
                     );
                     if (escolhido !== null) hls.autoLevelCapping = escolhido;
 
-                    if (autoPlay) {
-                        video.play().catch(() => { });
-                    }
+                    // Nada de play() aqui: quem toca e quem pausa é a máquina de
+                    // reconexão (services/reconexao.ts), pelo `loadedmetadata`
+                    onEventoRef.current?.({ tipo: 'byte' });
                 });
 
                 // Track quality changes
@@ -307,102 +304,42 @@ export function useHls({
                     setCurrentQualityIndex(data.level);
                 });
 
-                // Falhas fatais de rede consecutivas: sinal de recuperação
-                // (fragmento carregado) zera o contador
-                let networkFatalCount = 0;
+                // Trecho inteiro chegou: prova de que o provedor está entregando
                 hls.on(Hls.Events.FRAG_LOADED, () => {
-                    networkFatalCount = 0;
+                    onEventoRef.current?.({ tipo: 'byte', trecho: true });
                 });
 
                 hls.on(Hls.Events.ERROR, (_event, data) => {
-                    if (data.fatal) {
-                        // Causa granular pro player mostrar mensagem acionável
-                        const status = (data.response as { code?: number } | undefined)?.code;
-                        const cause: StreamErrorCause = classifyStreamError(
-                            data.type === Hls.ErrorTypes.NETWORK_ERROR ? 'network'
-                                : data.type === Hls.ErrorTypes.MEDIA_ERROR ? 'media' : 'other',
-                            status
-                        );
-                        switch (data.type) {
-                            case Hls.ErrorTypes.NETWORK_ERROR:
-                                console.error('[HLS] Network error, trying to recover...');
-                                networkFatalCount++;
-                                // 404/403 não se recupera com retry; e com MSE o
-                                // video.error NUNCA seta em erro de rede — o
-                                // callback tem que ser entregue diretamente
-                                if (cause === 'notfound' || networkFatalCount >= 2) {
-                                    if (retryTimeoutRef.current) {
-                                        clearTimeout(retryTimeoutRef.current);
-                                        retryTimeoutRef.current = null;
-                                    }
-                                    onStreamErrorRef.current?.(cause);
-                                    break;
-                                }
-                                hls.startLoad();
-                                // Persistiu sem novo fragmento? Entrega o erro
-                                if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
-                                retryTimeoutRef.current = setTimeout(() => {
-                                    retryTimeoutRef.current = null;
-                                    if (hlsRef.current === hls && networkFatalCount > 0) {
-                                        onStreamErrorRef.current?.(cause);
-                                    }
-                                }, 5000);
-                                break;
-                            case Hls.ErrorTypes.MEDIA_ERROR:
-                                console.error('[HLS] Media error, trying to recover...');
-                                hls.recoverMediaError();
-                                break;
-                            default:
-                                console.error('[HLS] Fatal error:', data);
-                                cleanup();
-                                onErrorRef.current?.(cause);
-                                onStreamErrorRef.current?.(cause);
-                                break;
-                        }
+                    if (!data.fatal) {
+                        // 200 com algo que não é vídeo (página de bloqueio): o hls.js só repete
+                        if (data.details === 'fragParsingError') onEventoRef.current?.({ tipo: 'trecho_ilegivel' });
+                        return;
                     }
+                    console.error('[HLS] Fatal error:', data.type, data.details);
+                    onEventoRef.current?.({
+                        tipo: 'falha',
+                        causa: classificarHls(data, Hls.ErrorTypes),
+                        hls: true,
+                    });
                 });
 
                 hlsRef.current = hls;
             } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
                 // Safari native HLS support (no quality selection)
                 video.src = src;
-                if (autoPlay) {
-                    video.addEventListener('loadedmetadata', () => {
-                        video.play().catch(() => { });
-                    }, { once: true });
-                }
             }
         } else {
-            // Direct video source (MP4, etc.)
-            // Filme/episódio não passam pelo hls.js: sem hls.on(ERROR), a queda
-            // do provedor no meio do filme só aparece no próprio <video>.
-            // Entrega na MESMA máquina de reconexão do ao vivo (T121).
-            const directEvents = ['loadedmetadata', 'error'];
-            const handleDirect = (event: Event) => {
-                if (event.type !== 'error') {
-                    directLoadedRef.current = true;
-                    return;
-                }
-                const cause = classifyMediaElementError(video.error, directLoadedRef.current);
-                if (cause) onStreamErrorRef.current?.(cause);
-            };
-            directEvents.forEach(type => video.addEventListener(type, handleDirect));
-            disarmDirect = () => directEvents.forEach(type => video.removeEventListener(type, handleDirect));
+            // Direct video source (MP4, etc.). O erro do <video> (filme e episódio
+            // não passam pelo hls.js) é traduzido pela máquina de reconexão (T121).
             video.src = src;
-            if (autoPlay) {
-                video.addEventListener('loadedmetadata', () => {
-                    video.play().catch(() => { });
-                }, { once: true });
-            }
         }
 
         return () => {
-            disarmDirect?.();
             cleanup();
             srcRef.current = '';
         };
      
-    }, [src, autoPlay, isLive, cleanup, destroyHlsInstance, videoRef, reloadTick]);
+    }, [src, isLive, ativo, cleanup, destroyHlsInstance, videoRef, reloadTick]);
 
     return {
         hlsRef,
