@@ -29,9 +29,22 @@ if (!globalThis.crypto?.subtle) {
 
 vi.mock('./pages/Welcome', () => ({ Welcome: () => null }));
 vi.mock('./pages/LanguageSelection', () => ({ LanguageSelection: () => null }));
-vi.mock('./pages/Login', () => ({
-    Login: ({ onLoginSuccess }: { onLoginSuccess: () => void }) => <button data-testid="entrar" onClick={onLoginSuccess} />,
-}));
+// O Login de verdade registra a playlist antes de avisar o App: é isso que
+// apaga o último canal do provedor anterior
+vi.mock('./pages/Login', async () => {
+    const { playlistService } = await import('./services/playlistService');
+    return {
+        Login: ({ onLoginSuccess }: { onLoginSuccess: () => void }) => (
+            <button
+                data-testid="entrar"
+                onClick={() => {
+                    playlistService.registerFromLogin({ url: 'http://novo.invalid', username: 'n', password: 'p' });
+                    onLoginSuccess();
+                }}
+            />
+        ),
+    };
+});
 vi.mock('./pages/Settings', () => ({ Settings: () => null }));
 vi.mock('./pages/Home', () => ({ Home: () => <div data-testid="pagina-home" /> }));
 vi.mock('./pages/LiveTV', () => ({ LiveTV: () => null }));
