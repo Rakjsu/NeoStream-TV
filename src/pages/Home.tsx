@@ -177,6 +177,9 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const [newEpisodesList, setNewEpisodesList] = useState<Series[]>(retrato?.newEpisodesList ?? []);
     // Séries cuja ficha já foi aberta nesta visita: o selo some ao voltar
     const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
+    // A marca pode mudar por fora (ficha aberta pela busca por cima da Home): refaz o selo
+    const [, setMarcaTick] = useState(0);
+    useEffect(() => newEpisodes.subscribe(() => setMarcaTick(t => t + 1)), []);
     // Ids de stream da lista de filmes que chegou (null = ainda não chegou):
     // o Continuar Assistindo confere se a versão salva ainda existe
     // Lista de filmes que chegou (null = ainda não chegou) e seus stream_id. Sem
@@ -1104,7 +1107,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 >
                                     <div className="card-image card-image-poster">
                                         <CardCapa src={s.cover} alt={s.name} icon="🍿" />
-                                        {!episodiosVistos.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
+                                        {!episodiosVistos.has(String(s.series_id)) && newEpisodes.has(String(s.series_id), s.last_modified || '0') && <div className="new-episodes-badge">NOVOS EPS</div>}
                                     </div>
                                     <div className="card-title">{s.name}</div>
                                 </button>

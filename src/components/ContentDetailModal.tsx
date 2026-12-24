@@ -12,7 +12,7 @@ import { TrailerOverlay } from './TrailerOverlay';
 import { ImagemPreguicosa } from './ImagemPreguicosa';
 import { extrairChaveYoutube } from '../services/trailer';
 import { progressService } from '../services/progressService';
-import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, type ContextoDoPlay } from '../services/seriesPlayback';
+import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, marcarSerieVista, type ContextoDoPlay } from '../services/seriesPlayback';
 import type { Episode, SeriesInfo } from '../types';
 import './ContentDetailModal.css';
 
@@ -478,6 +478,8 @@ export function ContentDetailModal({
             .then(data => {
                 if (cancelado) return;
                 setSeriesInfo(data);
+                // Sem a lista de séries na memória (vence em 5 min), é a ficha quem sabe o last_modified
+                marcarSerieVista(contentId, data?.info?.last_modified);
                 // Abrir sempre em T1E1 ignorava o progresso que já está salvo:
                 // quem parou no E14 da T2 reencontrava "Assistir T1 E1"
                 const progresso = progressService.getSeries(String(contentId));

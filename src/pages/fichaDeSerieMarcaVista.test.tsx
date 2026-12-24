@@ -28,17 +28,29 @@ const SERIE = {
 
 const foco = { focusZone: 'content' as const, setFocusZone: () => { /* não interessa */ } };
 
+/** A lista de séries de verdade na memória da api (só a rede é falsa). */
+async function carregarLista(): Promise<void> {
+    const login = { user_info: { auth: 1, status: 'Active' }, server_info: {} };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        const corpo = String(url).includes('action=get_series') ? [SERIE] : login;
+        return { ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify(corpo), json: async () => corpo };
+    }));
+    await api.authenticate('http://provedor.invalid', 'usuario', 'senha');
+    await api.getSeries();
+    vi.unstubAllGlobals();
+}
+
 beforeEach(() => {
     installFakeStorage();
     Element.prototype.scrollIntoView = function () { /* jsdom */ };
     newEpisodes.seed([{ seriesId: '7', lastModified: '100' }]);
     expect(newEpisodes.has('7', '200')).toBe(true);
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); api.logout(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('ficha de série aberta fora da Home apaga o selo NOVOS EPS', () => {
-    it('Favoritos', () => {
-        vi.spyOn(api, 'serieJaCarregada').mockReturnValue(SERIE);
+    it('Favoritos', async () => {
+        await carregarLista();
         storage.addFavorite({ id: '7', type: 'series', title: 'Serie Seguida' });
         render(<FocusContext.Provider value={foco}><Favorites /></FocusContext.Provider>);
         act(() => { fireEvent.click(document.querySelector('.cards-grid .card') as HTMLElement); });
@@ -46,8 +58,8 @@ describe('ficha de série aberta fora da Home apaga o selo NOVOS EPS', () => {
         expect(newEpisodes.has('7', '200')).toBe(false);
     });
 
-    it('Minha Lista', () => {
-        vi.spyOn(api, 'serieJaCarregada').mockReturnValue(SERIE);
+    it('Minha Lista', async () => {
+        await carregarLista();
         storage.addWatchLater({ id: '7', type: 'series', title: 'Serie Seguida' });
         render(<FocusContext.Provider value={foco}><MyList /></FocusContext.Provider>);
         act(() => { fireEvent.click(document.querySelector('.cards-grid .card') as HTMLElement); });
@@ -55,8 +67,10 @@ describe('ficha de série aberta fora da Home apaga o selo NOVOS EPS', () => {
         expect(newEpisodes.has('7', '200')).toBe(false);
     });
 
-    it('sem lista na memória não inventa marca: o selo continua', () => {
-        vi.spyOn(api, 'serieJaCarregada').mockReturnValue(undefined);
+    it('lista vencida da memória (5 min): não inventa marca, o selo continua', async () => {
+        vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+        await carregarLista();
+        act(() => { vi.advanceTimersByTime(6 * 60 * 1000); });
         storage.addFavorite({ id: '7', type: 'series', title: 'Serie Seguida' });
         render(<FocusContext.Provider value={foco}><Favorites /></FocusContext.Provider>);
         act(() => { fireEvent.click(document.querySelector('.cards-grid .card') as HTMLElement); });
