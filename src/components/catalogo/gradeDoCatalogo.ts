@@ -30,11 +30,13 @@ export function setaNaGrade(
 ): SetaNaGrade {
     const cols = COLUNAS_DOS_POSTERES;
     const coluna = indice % cols;
+    // Lista ainda carregando (total 0): fica no primeiro, não em -1
+    const ate = (i: number) => Math.max(0, Math.min(total - 1, i));
     if (direcao === 'up') {
         return indice < cols ? { tipo: 'cabecalho' } : { tipo: 'foco', mover: p => Math.max(0, p - cols) };
     }
     // A janela da grade segue o foco sozinha (useJanelaDaGrade)
-    if (direcao === 'down') return { tipo: 'foco', mover: p => Math.min(total - 1, p + cols) };
+    if (direcao === 'down') return { tipo: 'foco', mover: p => ate(p + cols) };
     if (direcao === 'left') {
         return coluna === 0 ? { tipo: 'sidebar' } : { tipo: 'foco', mover: p => Math.max(0, p - 1) };
     }
@@ -44,13 +46,13 @@ export function setaNaGrade(
     // na tela sem caminho até ela.
     const fimDaFileira = coluna === cols - 1 || indiceSeguro === total - 1;
     if (fimDaFileira && haBarra) return { tipo: 'barra' };
-    return { tipo: 'foco', mover: p => Math.min(total - 1, p + 1) };
+    return { tipo: 'foco', mover: p => ate(p + 1) };
 }
 
 /** Destino do CH+/CH−: três fileiras para cima ou para baixo, parando nas pontas. */
 export function paginaDaGrade(direcao: 'up' | 'down', indiceSeguro: number, total: number): number {
     const passo = COLUNAS_DOS_POSTERES * FILEIRAS_POR_PAGINA;
-    return direcao === 'up' ? Math.max(0, indiceSeguro - passo) : Math.min(total - 1, indiceSeguro + passo);
+    return direcao === 'up' ? Math.max(0, indiceSeguro - passo) : Math.max(0, Math.min(total - 1, indiceSeguro + passo));
 }
 
 /**

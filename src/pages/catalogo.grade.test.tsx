@@ -167,3 +167,14 @@ describe.each(TELAS)('$nome: a grade de capas', (t) => {
         expect(document.querySelector(`${t.card}.tv-focused`)).not.toBeNull();
     });
 });
+
+describe('seta com a lista ainda carregando', () => {
+    it('total 0: ↓, → e CH− param no primeiro card em vez de deixar o foco em -1', () => {
+        for (const direcao of ['down', 'right'] as const) {
+            const seta = setaNaGrade(direcao, 0, 0, 0, false);
+            expect(seta.tipo).toBe('foco');
+            expect(seta.tipo === 'foco' && seta.mover(0)).toBe(0);
+        }
+        expect(paginaDaGrade('down', 0, 0)).toBe(0);
+    });
+});
