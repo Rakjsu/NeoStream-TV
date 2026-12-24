@@ -78,6 +78,8 @@ const MINHA_LISTA = `
   <div class="tabs-container">
     <button class="tab active"><span>Todos</span><span class="tab-count">12</span></button>
   </div>
+  <header class="mylist-header"><div class="header-title"><p class="subtitle">12 itens para assistir</p></div>
+    <button class="clear-btn"><span>🗑️</span><span>Limpar Tudo</span></button></header>
   <div class="cards-grid">
     <div class="card">
       <div class="card-poster"></div>
@@ -88,6 +90,28 @@ const MINHA_LISTA = `
     </div>
   </div>
   <div class="mylist-hints"><span>OK Selecionar</span><span class="hint-red">🔴 Remover</span></div>
+</div>`;
+
+const FAVORITOS = `
+<div class="favorites-page">
+  <header class="favorites-header">
+    <div class="header-title"><div class="title-icon">♥</div><div><h1>Meus Favoritos</h1><p class="subtitle">12 itens salvos</p></div></div>
+    <button class="clear-btn"><span>🗑️</span><span>Limpar Tudo</span></button>
+  </header>
+  <div class="tabs-container">
+    <button class="tab active"><span>Todos</span><span class="tab-count">12</span></button>
+  </div>
+  <div class="cards-grid">
+    <div class="card">
+      <div class="card-poster"><div class="card-type">Filme</div></div>
+      <div class="card-info">
+        <h3 class="card-title">Um Filme</h3>
+        <div class="card-meta"><span>2021</span><span>★ 7.8</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="empty-state"><button class="suggestion-btn"><span>🎬</span><span>Explorar Filmes</span></button></div>
+  <div class="favorites-hints"><span>OK Selecionar</span><span class="hint-red">🔴 Remover</span></div>
 </div>`;
 
 const FICHA = `
@@ -141,6 +165,18 @@ const PISOS: Array<[string, string, number]> = [
     ['minha lista', '.mylist-page .mylist-hints span', LEITURA],
     ['minha lista', '.mylist-page .tab-count', SELO],
     ['minha lista', '.mylist-page .card-meta', SELO],
+    ['minha lista', '.mylist-page .tab', LEITURA],
+    ['minha lista', '.mylist-page .clear-btn', LEITURA],
+    ['minha lista', '.mylist-page .subtitle', SELO],
+    ['favoritos', '.favorites-page .card-info .card-title', LEITURA],
+    ['favoritos', '.favorites-page .tab', LEITURA],
+    ['favoritos', '.favorites-page .clear-btn', LEITURA],
+    ['favoritos', '.favorites-page .suggestion-btn', LEITURA],
+    ['favoritos', '.favorites-page .favorites-hints span', LEITURA],
+    ['favoritos', '.favorites-page .tab-count', SELO],
+    ['favoritos', '.favorites-page .card-meta', SELO],
+    ['favoritos', '.favorites-page .card-type', SELO],
+    ['favoritos', '.favorites-page .subtitle', SELO],
     ['ficha', '.modal-content .episode-title', LEITURA],
     ['ficha', '.modal-content .saga-name', LEITURA],
     ['ficha', '.modal-content .cast-name', LEITURA],
@@ -159,7 +195,7 @@ const PISOS: Array<[string, string, number]> = [
     ['login', '.login-container .login-hint', LEITURA],
 ];
 
-const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, ficha: FICHA, login: LOGIN };
+const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN };
 
 let estilos: HTMLStyleElement[] = [];
 
@@ -224,7 +260,7 @@ const ORDENS: Array<[string, string[]]> = [
     ['ordem invertida', [...FOLHAS].reverse()],
 ];
 
-describe.each(ORDENS)('piso de 10-foot nas três telas (%s)', (_nome, ordem) => {
+describe.each(ORDENS)('piso de 10-foot nas telas de leitura (%s)', (_nome, ordem) => {
     beforeAll(() => carregarFolhas(ordem));
     afterAll(() => {
         for (const s of estilos) s.remove();
@@ -383,10 +419,11 @@ describe.each(ORDENS)('piso de 10-foot nas três telas (%s)', (_nome, ordem) => 
  * Nenhuma regra das três folhas volta para 12–13px. O ícone ▶ dentro do
  * círculo de 26px do episódio é desenho, não texto — é a única exceção.
  */
-describe('as três folhas não têm texto abaixo de 14px', () => {
+describe('as folhas de leitura não têm texto abaixo de 14px', () => {
     const TRES = [
         path.join(SRC, 'pages', 'Home.css'),
         path.join(SRC, 'pages', 'MyList.css'),
+        path.join(SRC, 'pages', 'Favorites.css'),
         path.join(SRC, 'components', 'ContentDetailModal.css'),
     ];
     const EXCECOES = new Set(['.episode-play-indicator']);
