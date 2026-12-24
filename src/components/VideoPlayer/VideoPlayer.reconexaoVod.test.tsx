@@ -14,10 +14,11 @@
 // falhar como o Chromium faz (evento `error` + `video.error.code`). A fronteira
 // é a mídia do jsdom, que não existe: play/pause/load viram dublês.
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { render, cleanup, act } from '@testing-library/react';
 import { installFakeStorage } from '../../testing/fakeStorage';
-import { useHls, type StreamErrorCause } from '../../hooks/useHls';
+import { useReconexao, type Acoes } from '../../hooks/useReconexao';
+import type { Causa, Estado } from '../../services/reconexao';
 import { VideoPlayer } from './VideoPlayer';
 
 // Códigos do MediaError (HTML): o Chromium 69 do Tizen segue os mesmos
@@ -225,19 +226,31 @@ describe('VideoPlayer — canal ao vivo com fonte direta (não .m3u8)', () => {
     });
 });
 
-describe('useHls — ouvinte de erro da fonte direta', () => {
-    function Gancho({ src, onStreamError }: { src: string; onStreamError: (c?: StreamErrorCause) => void }) {
+describe('useReconexao — ouvinte de erro do <video> (fonte direta)', () => {
+    let video: HTMLVideoElement;
+    let desistencias: Causa[];
+    let estadoDe: () => Estado;
+    /** Um <video> avulso (sem hls.js), com um src de verdade e o adaptador ligado a ele. */
+    function Gancho({ src }: { src: string }) {
         const ref = useRef<HTMLVideoElement | null>(video);
-        // autoPlay desligado: o play-no-loadedmetadata do autoplay é outro
-        // ouvinte (once) e não é o que este teste conta
-        useHls({ src, videoRef: ref, onStreamError, autoPlay: false });
+        const { ligar, estadoRef } = useReconexao({ videoRef: ref, src, vivo: false, autoPlay: true });
+        useEffect(() => {
+            video.setAttribute('src', src);
+            const acoes: Acoes = {
+                recarregar: () => {}, soltar: () => {}, recuperarMidia: () => {}, religar: () => {}, irAoVivo: () => {},
+                desistir: (causa) => { desistencias.push(causa); },
+                lista: () => null, bytes: () => null, comHls: () => false,
+            };
+            ligar(acoes);
+            estadoDe = () => estadoRef.current;
+        }, [ligar, estadoRef, src]);
         return null;
     }
-    let video: HTMLVideoElement;
     /** Ouvintes de error/loadedmetadata VIVOS no <video> (add sem remove), por par tipo+função. */
     let vivos: Map<EventListenerOrEventListenerObject, Set<string>>;
     const quantosVivos = () => [...vivos.values()].reduce((n, tipos) => n + tipos.size, 0);
     beforeEach(() => {
+        desistencias = [];
         video = document.createElement('video');
         document.body.appendChild(video);
         vivos = new Map();
@@ -256,46 +269,47 @@ describe('useHls — ouvinte de erro da fonte direta', () => {
     });
     afterEach(() => { video.remove(); });
 
-    it('entrega a causa; é DESARMADO na troca de src e ao desmontar (nada de ouvinte duplicado ou órfão)', () => {
-        const erros: (StreamErrorCause | undefined)[] = [];
-        const onStreamError = (c?: StreamErrorCause) => { erros.push(c); };
-        const { rerender, unmount } = render(<Gancho src={FILME} onStreamError={onStreamError} />);
+    it('traduz o erro na causa certa; um só par de ouvintes, mesmo depois da troca de src, e nenhum depois de desmontar', () => {
+        const { rerender, unmount } = render(<Gancho src={FILME} />);
 
         falhar(video, MEDIA_ERR_NETWORK);
-        expect(erros).toEqual(['network']);
-        expect(quantosVivos(), 'um par error + loadedmetadata por src').toBe(2);
+        expect(estadoDe().causa).toBe('network');
+        expect(quantosVivos(), 'um par error + loadedmetadata').toBe(2);
 
-        // Troca de episódio: o ouvinte do src velho sai, só o novo responde
-        rerender(<Gancho src={EPISODIO} onStreamError={onStreamError} />);
+        // Troca de episódio: o estado recomeça e só UMA reação por erro (nada de ouvinte duplicado)
+        rerender(<Gancho src={EPISODIO} />);
+        expect(estadoDe().tentativa).toBe(0);
         falhar(video, MEDIA_ERR_DECODE);
-        expect(erros).toEqual(['network', 'media']);
-        expect(quantosVivos(), 'o par do src velho ficou armado').toBe(2);
+        expect(estadoDe().causa, 'um erro de decodificação passageiro se recupera sem contar tentativa').toBeNull();
+        expect(estadoDe().recuperou).toBe(true);
+        expect(quantosVivos()).toBe(2);
 
         unmount();
         expect(quantosVivos(), 'ouvintes do <video> sobreviveram ao desmonte').toBe(0);
+        const antes = estadoDe();
         falhar(video, MEDIA_ERR_NETWORK);
         carregouMetadados(video);
-        expect(erros, 'ouvinte de erro sobreviveu ao desmonte').toEqual(['network', 'media']);
+        expect(estadoDe(), 'ouvinte de erro sobreviveu ao desmonte').toBe(antes);
     });
 
     it('o "já abriu" é do src: o conteúdo seguinte que não abre volta a ser terminal', () => {
-        const erros: (StreamErrorCause | undefined)[] = [];
-        const onStreamError = (c?: StreamErrorCause) => { erros.push(c); };
-        const { rerender } = render(<Gancho src={FILME} onStreamError={onStreamError} />);
+        const { rerender } = render(<Gancho src={FILME} />);
 
         carregouMetadados(video);
         falhar(video, MEDIA_ERR_SRC_NOT_SUPPORTED);
-        expect(erros, 'o filme que já abriu: 4 é rede').toEqual(['network']);
+        expect(estadoDe().causa, 'o filme que já abriu: 4 é rede').toBe('network');
+        expect(desistencias).toEqual([]);
 
-        rerender(<Gancho src={EPISODIO} onStreamError={onStreamError} />);
+        rerender(<Gancho src={EPISODIO} />);
         falhar(video, MEDIA_ERR_SRC_NOT_SUPPORTED);
-        expect(erros, 'o episódio nunca abriu: herdou o "já abriu" do filme').toEqual(['network', 'notfound']);
+        expect(desistencias, 'o episódio nunca abriu: herdou o "já abriu" do filme').toEqual(['notfound']);
     });
 
-    it('abortar (código 1) não é falha: troca de src/fechar não dispara reconexão', () => {
-        const erros: (StreamErrorCause | undefined)[] = [];
-        render(<Gancho src={FILME} onStreamError={(c) => { erros.push(c); }} />);
+    it('abortar (código 1) não é queda: tela genérica, sem reconexão e sem avisar o pai', () => {
+        render(<Gancho src={FILME} />);
         falhar(video, MEDIA_ERR_ABORTED);
-        expect(erros).toEqual([]);
+        expect(estadoDe().falha).toBe('generico');
+        expect(estadoDe().tentativa).toBe(0);
+        expect(desistencias).toEqual([]);
     });
 });

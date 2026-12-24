@@ -34,6 +34,16 @@ navegação, foco, inputs ou player.
 - [ ] `isLive`/`contentType="live"` setados corretamente para canais ao vivo
 - [ ] Quality menu navega com D-pad
 - [ ] Em VOD, posição de retomada (`resumeTime`) é respeitada
+- [ ] Reconexão (máquina de `src/services/reconexao.ts`, ver `docs/RECONEXAO.md`), na TV real:
+  - [ ] Tirar o cabo/Wi-Fi com o canal tocando: aviso discreto "Reconectando n/4", volta sozinho
+        (ou, depois da 4ª, troca de variante); filme/episódio volta na mesma posição
+  - [ ] Pausar durante o "Reconectando" (OK e tecla Pause): fica pausado, não volta tocando sozinho
+  - [ ] Pausar canal ao vivo com catch-up: entra no replay; replay recusado volta ao canal pausado com aviso
+  - [ ] Tela de erro: OK tenta de novo (e a tecla Play/Pause também); o foco fica no botão
+  - [ ] Desligar a TV (standby) e ligar com o filme tocando: volta na mesma posição, tocando, uma recarga só
+  - [ ] Wi-Fi que volta com a tela apagada não liga o canal sozinho
+  - [ ] Confirmar que `online`, `visibilitychange`, `loadedmetadata` pós `recoverMediaError()` e
+        `video.error` com erro de decodificação chegam no Chromium 69 da TV (a máquina cobre quando não chegam, mais devagar)
 
 ## Build
 Os portões de qualidade do CI (`.github/workflows/ci.yml`, tabela "Quality
