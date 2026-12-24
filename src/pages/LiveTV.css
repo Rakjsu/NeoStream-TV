@@ -40,10 +40,10 @@
         radial-gradient(ellipse at 80% 80%, rgba(147, 51, 234, 0.1) 0%, transparent 50%);
     pointer-events: none;
     z-index: 0;
-    animation: backdropPulse 8s ease-in-out infinite;
+    animation: liveBackdropPulse 8s ease-in-out infinite;
 }
 
-@keyframes backdropPulse {
+@keyframes liveBackdropPulse {
 
     0%,
     100% {
@@ -88,7 +88,7 @@
     margin-bottom: 20px;
 }
 
-.preview-title {
+.channel-preview .preview-title {
     font-size: 28px;
     font-weight: 700;
     background: linear-gradient(135deg, #ffffff 0%, #94a3b8 100%);
@@ -204,12 +204,12 @@
     }
 }
 
-.preview-actions {
+.channel-preview .preview-actions {
     display: flex;
     gap: 12px;
 }
 
-.play-button {
+.channel-preview .play-button {
     padding: 14px 32px;
     background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
     color: white;
@@ -224,9 +224,15 @@
     transition: all 0.3s ease;
 }
 
-.play-button:hover {
+.channel-preview .play-button:hover {
     transform: translateY(-2px);
     box-shadow: 0 12px 40px rgba(59, 130, 246, 0.4);
+}
+
+/* Fundo azul, não o da cor de destaque: o anel com vão escuro continua legível
+   em qualquer cor que a pessoa escolha */
+.channel-preview .play-button.tv-focused {
+    box-shadow: var(--ns-focus-ring-vao);
 }
 
 .info-button {
@@ -322,11 +328,13 @@
 
 .channel-card.selected {
     background: linear-gradient(135deg, rgba(59, 130, 246, 0.3) 0%, rgba(55, 65, 81, 1) 100%);
-    border-color: rgba(59, 130, 246, 0.5);
 }
 
+/* O canal escolhido sem foco só muda de fundo: borda e anel são do foco, e dois
+   realces parecidos escondem onde o cursor está */
 .channel-card.tv-focused {
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.4), 0 15px 40px -10px rgba(59, 130, 246, 0.35);
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring), 0 15px 40px -10px rgba(0, 0, 0, 0.5);
 }
 
 .channel-logo {
@@ -512,10 +520,10 @@
     height: 6px;
     border-radius: 50%;
     background: #3b82f6;
-    animation: dotPulse 1.4s ease-in-out infinite;
+    animation: liveLoadingDotPulse 1.4s ease-in-out infinite;
 }
 
-@keyframes dotPulse {
+@keyframes liveLoadingDotPulse {
 
     0%,
     80%,
@@ -660,7 +668,7 @@
 }
 
 .preview-epg-empty {
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 14px;
 }
 
@@ -703,7 +711,7 @@
 
 .epg-time {
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     white-space: nowrap;
 }
 
@@ -788,7 +796,7 @@
 
 /* Foco de D-pad na toolbar (R4: painéis eram só-mouse) */
 .livetv-toolbar .toolbar-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.85);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.06);
 }
 

@@ -180,7 +180,7 @@ describe('Minha Lista — "Limpar Tudo" só fala da lista padrão', () => {
     // As três vistas da lista PADRÃO (Todos, Filmes, Séries) continuam com o
     // botão: só a lista nomeada perde. Sem Filmes/Séries aqui, esconder o
     // botão em tudo que não fosse "Todos" passaria calado.
-    it.each(['Todos', '🎬 Filmes', '📺 Séries'])(
+    it.each(['Todos', '🎬 Filmes', '🍿 Séries'])(
         'voltar de uma lista nomeada pra "%s" devolve o "Limpar Tudo" ao alcance do →',
         (aba) => {
             abrirClassicos();

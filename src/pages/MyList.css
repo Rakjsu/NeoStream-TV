@@ -17,11 +17,11 @@
     background:
         radial-gradient(ellipse at 20% 20%, rgba(20, 184, 166, 0.15) 0%, transparent 50%),
         radial-gradient(ellipse at 80% 80%, rgba(8, 145, 178, 0.12) 0%, transparent 50%);
-    animation: backdropPulse 8s ease-in-out infinite;
+    animation: mylistBackdropPulse 8s ease-in-out infinite;
     pointer-events: none;
 }
 
-@keyframes backdropPulse {
+@keyframes mylistBackdropPulse {
 
     0%,
     100% {
@@ -70,7 +70,7 @@
 }
 
 .mylist-page .subtitle {
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 16px;
     margin-top: 4px;
 }
@@ -138,9 +138,9 @@
 }
 
 .mylist-page .tab.tv-focused {
-    outline: 3px solid rgba(20, 184, 166, 0.8);
+    outline: 4px solid rgba(var(--ns-accent-rgb), 0.9);
     outline-offset: 2px;
-    box-shadow: 0 0 30px rgba(20, 184, 166, 0.3);
+    box-shadow: 0 0 30px rgba(var(--ns-accent-rgb), 0.3);
 }
 
 .mylist-page .tab-count {
@@ -195,10 +195,10 @@
 }
 
 .mylist-page .card.tv-focused {
-    outline: 3px solid rgba(20, 184, 166, 0.8);
+    outline: 4px solid rgba(var(--ns-accent-rgb), 0.9);
     outline-offset: 2px;
     transform: scale(1.05);
-    box-shadow: 0 0 40px rgba(20, 184, 166, 0.3);
+    box-shadow: 0 0 40px rgba(var(--ns-accent-rgb), 0.3);
 }
 
 .mylist-page .card.removing {
@@ -350,7 +350,7 @@
     display: flex;
     gap: 12px;
     font-size: 16px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
 }
 
 /* Empty State */
@@ -391,12 +391,12 @@
     bottom: -20px;
     left: -20px;
     background: radial-gradient(circle, rgba(20, 184, 166, 0.3) 0%, transparent 70%);
-    animation: glowPulse 3s ease-in-out infinite;
+    animation: mylistGlowPulse 3s ease-in-out infinite;
     border-radius: 50%;
     z-index: -1;
 }
 
-@keyframes glowPulse {
+@keyframes mylistGlowPulse {
 
     0%,
     100% {
@@ -419,7 +419,7 @@
 
 .mylist-page .empty-text {
     font-size: 16px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     max-width: 400px;
     line-height: 1.6;
     margin: 0 0 28px;
@@ -485,7 +485,7 @@
 
 .mylist-hints span {
     font-size: 18px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-weight: 500;
 }
 

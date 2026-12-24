@@ -123,8 +123,8 @@
 }
 
 .epgrid-row.is-focused-row .epgrid-channel {
-    background: rgba(168, 85, 247, 0.16);
-    border-color: rgba(168, 85, 247, 0.5);
+    background: rgba(var(--ns-accent-rgb), 0.16);
+    border-color: rgba(var(--ns-accent-rgb), 0.5);
 }
 
 .epgrid-channel {
@@ -214,9 +214,9 @@
 }
 
 .epgrid-prog.tv-focused {
-    background: rgba(236, 72, 153, 0.3);
-    border-color: #ec4899;
-    box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.55);
+    background: rgba(var(--ns-accent-rgb), 0.3);
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring);
     opacity: 1;
     z-index: 2;
 }

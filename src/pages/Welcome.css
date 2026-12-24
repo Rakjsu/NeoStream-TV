@@ -23,7 +23,9 @@
 .welcome-orb {
     position: absolute;
     border-radius: 50%;
-    filter: blur(100px);
+    /* Sem filter: blur: o degradê já vai a transparente; desfocar um círculo
+       de 500 px a cada quadro da animação custa caro num Tizen de 1 GB e não muda
+       o que se vê */
     opacity: 0.4;
     animation: orbFloat 20s ease-in-out infinite;
 }
@@ -124,10 +126,10 @@
     box-shadow:
         0 20px 60px rgba(99, 102, 241, 0.4),
         0 0 0 1px rgba(255, 255, 255, 0.1);
-    animation: pulse 3s ease-in-out infinite;
+    animation: welcomeLogoPulse 3s ease-in-out infinite;
 }
 
-@keyframes pulse {
+@keyframes welcomeLogoPulse {
 
     0%,
     100% {
@@ -181,7 +183,7 @@
 
 .welcome-message p {
     font-size: 15px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     margin: 0;
     line-height: 1.6;
 }
@@ -214,6 +216,11 @@
 .welcome-card-primary.focused {
     transform: translateY(-4px) scale(1.02);
     box-shadow: 0 16px 48px rgba(99, 102, 241, 0.5);
+}
+
+/* Botão já é da cor de destaque: o vão escuro separa o anel do fundo dele */
+.welcome-card-primary.focused {
+    box-shadow: var(--ns-focus-ring-vao), 0 16px 48px rgba(99, 102, 241, 0.5);
 }
 
 .welcome-card-primary:active {
@@ -253,7 +260,7 @@
 
 .welcome-footer {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--text-muted);
     margin: 0 0 24px 0;
     line-height: 1.5;
 }
@@ -265,7 +272,7 @@
     gap: 12px;
     padding-top: 24px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 13px;
 }
 

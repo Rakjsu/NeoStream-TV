@@ -32,14 +32,12 @@
 }
 
 .settings-header p,
-.settings-help,
 .settings-status {
     color: var(--text-secondary);
     font-size: var(--font-size-base);
 }
 
-.settings-section,
-.settings-help {
+.settings-section {
     padding: 24px;
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
@@ -99,6 +97,10 @@
     background: var(--accent-gradient);
 }
 
+.settings-button.primary.focused {
+    box-shadow: var(--ns-focus-ring-vao);
+}
+
 .settings-button.secondary {
     border-color: var(--border-color);
     background: var(--bg-tertiary);
@@ -107,23 +109,6 @@
 .settings-button:disabled {
     cursor: not-allowed;
     opacity: 0.45;
-}
-
-.settings-help {
-    margin-top: 20px;
-}
-
-.settings-help h2 {
-    margin-bottom: 12px;
-    color: var(--text-primary);
-}
-
-.settings-help ol {
-    padding-left: 24px;
-}
-
-.settings-help li + li {
-    margin-top: 8px;
 }
 
 /* ===== Fase 4: Aparência + Seu uso ===== */
@@ -136,7 +121,7 @@
 }
 
 .settings-muted {
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 15px;
     margin: 0 0 12px;
 }
@@ -172,7 +157,7 @@
 }
 
 .settings-option.focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.05);
 }
 
@@ -224,7 +209,7 @@
 
 .usage-label {
     font-size: 14px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     margin-top: 4px;
 }
 
@@ -244,7 +229,7 @@
 }
 
 .usage-top-time {
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     font-size: 14px;
 }
 
@@ -287,7 +272,7 @@
 }
 
 .settings-value.focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* R6: estados especiais de valor */
@@ -316,7 +301,7 @@
 }
 
 .settings-value.settings-value-desligado {
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     background: rgba(255, 255, 255, 0.04);
 }
 

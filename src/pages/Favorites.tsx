@@ -254,7 +254,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                             className={`suggestion-btn ${emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('series')}
                         >
-                            <span>📺</span>
+                            <span>🍿</span>
                             <span>Explorar Séries</span>
                         </button>
                     </div>
@@ -331,7 +331,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         {/* A capa só existe com o card perto da tela: `loading="lazy"`
                             não existe no Chromium 69 e a lista pode ter centenas. */}
                         <PosterPreguicoso
-                            className="card-poster"
+                            className={`card-poster ${item.type === 'movie' || item.type === 'series' ? '' : 'card-poster-logo'}`}
                             src={capasQuebradas.has(`${item.type}-${item.id}`) ? null : item.poster}
                             alt={item.title}
                             raiz={raizDaRolagem}
@@ -339,7 +339,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         >
                             {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
-                                    {item.type === 'movie' ? '🎬' : item.type === 'series' ? '📺' : '📡'}
+                                    {item.type === 'movie' ? '🎬' : item.type === 'series' ? '🍿' : '📡'}
                                 </div>
                             )}
                             <div className="card-type">

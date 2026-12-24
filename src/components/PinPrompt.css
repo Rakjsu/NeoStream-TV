@@ -31,7 +31,7 @@
 
 .pin-hint {
     margin-top: 10px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 16px;
     line-height: 1.4;
 }
@@ -91,13 +91,13 @@
 
 .pin-key.tv-focused {
     background: var(--ns-accent);
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.6);
+    box-shadow: var(--ns-focus-ring-vao);
     transform: scale(1.06);
 }
 
 .pin-footer {
     margin-top: 20px;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 13px;
     line-height: 1.6;
 }
@@ -135,7 +135,7 @@
     background: var(--ns-accent);
     border-color: var(--ns-accent);
     color: #fff;
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .pin-recover-input {

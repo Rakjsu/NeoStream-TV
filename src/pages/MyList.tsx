@@ -417,7 +417,7 @@ export function MyList({ onNavigate }: MyListProps) {
                             className={`suggestion-btn ${emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('series')}
                         >
-                            <span>📺</span>
+                            <span>🍿</span>
                             <span>Explorar Séries</span>
                         </button>
                     </div>
@@ -474,7 +474,7 @@ export function MyList({ onNavigate }: MyListProps) {
                     className={`tab ${activeTab === 'series' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 2 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('series')}
                 >
-                    <span>📺 Séries</span>
+                    <span>🍿 Séries</span>
                     <span className="tab-count">{series.length}</span>
                 </button>
 
@@ -573,11 +573,11 @@ export function MyList({ onNavigate }: MyListProps) {
                         >
                             {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
-                                    {item.type === 'movie' ? '🎬' : '📺'}
+                                    {item.type === 'movie' ? '🎬' : '🍿'}
                                 </div>
                             )}
                             <div className="card-type">
-                                {item.type === 'movie' ? '🎬' : '📺'}
+                                {item.type === 'movie' ? '🎬' : '🍿'}
                             </div>
                             {/* Na TV o overlay aparece no card em foco (T035), e
                                 os botões não recebem foco do D-pad: cada um leva

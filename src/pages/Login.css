@@ -23,7 +23,9 @@
 .login-orb {
     position: absolute;
     border-radius: 50%;
-    filter: blur(100px);
+    /* Sem filter: blur: o degradê já vai a transparente; desfocar um círculo
+       de 500 px a cada quadro da animação custa caro num Tizen de 1 GB e não muda
+       o que se vê */
     opacity: 0.4;
     animation: orbFloat 20s ease-in-out infinite;
 }
@@ -209,7 +211,7 @@
 .login-field label {
     font-size: 18px;
     font-weight: 500;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
 }
 
 .login-input-wrap {
@@ -224,12 +226,12 @@
 
 .login-input-wrap.focused {
     background: rgba(255, 255, 255, 0.08);
-    border-color: rgba(99, 102, 241, 0.7);
-    box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.2);
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .login-input-wrap svg {
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     flex-shrink: 0;
     margin-right: 16px;
 }
@@ -251,7 +253,7 @@
 }
 
 .login-input-wrap input::placeholder {
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--text-muted);
 }
 
 /* Editing state - keyboard open */
@@ -267,7 +269,7 @@
 /* Hint to press OK */
 .login-input-hint {
     font-size: 16px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     background: rgba(255, 255, 255, 0.1);
     padding: 4px 10px;
     border-radius: 6px;
@@ -302,9 +304,9 @@
 }
 
 .login-checkbox.focused {
-    background: rgba(99, 102, 241, 0.15);
-    border-color: rgba(99, 102, 241, 0.5);
-    box-shadow: 0 0 20px rgba(99, 102, 241, 0.2);
+    background: rgba(var(--ns-accent-rgb), 0.15);
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring);
     color: white;
     transform: scale(1.02);
 }
@@ -353,10 +355,10 @@
 
 .login-btn-lang:hover:not(:disabled),
 .login-btn-lang.focused {
-    background: rgba(99, 102, 241, 0.25);
-    border-color: rgba(99, 102, 241, 0.6);
+    background: rgba(var(--ns-accent-rgb), 0.25);
+    border-color: rgba(var(--ns-accent-rgb), 0.6);
     transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(99, 102, 241, 0.3);
+    box-shadow: 0 8px 24px rgba(var(--ns-accent-rgb), 0.3);
 }
 
 /* Anel de foco dos três botões: o vão escuro separa o anel do botão roxo,
@@ -444,7 +446,7 @@
     margin-top: 20px;
     padding-top: 16px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 18px;
 }
 
@@ -452,21 +454,4 @@
     display: flex;
     align-items: center;
     gap: 6px;
-}
-/* Aviso de conexão rebaixada para HTTP (senha em texto claro na rede) */
-.login-warning {
-    display: flex;
-    align-items: flex-start;
-    background: rgba(234, 179, 8, 0.14);
-    border: 1px solid rgba(234, 179, 8, 0.45);
-    border-radius: 10px;
-    padding: 14px 18px;
-    color: #fde68a;
-    font-size: 15px;
-    line-height: 1.45;
-    text-align: left;
-}
-
-.login-warning > * + * {
-    margin-left: 12px;
 }

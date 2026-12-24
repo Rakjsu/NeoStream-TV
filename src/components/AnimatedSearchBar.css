@@ -49,20 +49,6 @@
     }
 }
 
-@keyframes slideExpand {
-    from {
-        width: 0;
-        opacity: 0;
-        transform: scaleX(0);
-    }
-
-    to {
-        width: 320px;
-        opacity: 1;
-        transform: scaleX(1);
-    }
-}
-
 @keyframes borderFlow {
     0% {
         background-position: 0% 50%;
@@ -163,7 +149,7 @@
 }
 
 .search-input:focus {
-    border-color: rgba(99, 102, 241, 0.6);
+    border-color: rgba(var(--ns-accent-rgb), 0.6);
 }
 
 /* Search Button */
@@ -261,6 +247,6 @@
 }
 /* Foco de D-pad (TV) */
 .search-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: var(--ns-focus-ring-vao);
     transform: scale(1.08);
 }

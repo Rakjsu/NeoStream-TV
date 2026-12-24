@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import { render, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import type { Category, LiveStream } from '../types';
 import { installFakeStorage } from '../testing/fakeStorage';
+import { expandirVariaveis } from '../testing/variaveisDoTema';
 import { LiveTV } from './LiveTV';
 
 const CATEGORIAS: Category[] = [{ category_id: '1', category_name: 'Teste', parent_id: 0 }];
@@ -133,7 +134,7 @@ function quantoOFocoSobe(card: Element): number {
             + px(estilo(logo).height, 'logo height');
         const crescimento = Math.max(0, escala - 1) * alturaDoCard / 2;
         // Anel = sombra sem blur; a que tem blur é brilho difuso, não o anel.
-        const sombras = s.boxShadow.trim();
+        const sombras = expandirVariaveis(s.boxShadow).trim();
         const anel = sombras === '' || sombras === 'none' ? 0 : sombras.split(/,(?![^(]*\))/).reduce((maior, sombra) => {
             if (/\binset\b/.test(sombra)) return maior; // sombra interna não sai da caixa
             const medidas = sombra.replace(/(?:rgba?|hsla?)\([^)]*\)|#[0-9a-f]+|\b[a-z]+\b/gi, ' ')
