@@ -218,9 +218,7 @@ describe('foco na cor de destaque (73)', () => {
 
 describe('alto contraste alcança o texto cinza (76)', () => {
     /** Folhas fora do escopo desta leva: a lista só encolhe. */
-    const AINDA_FIXOS: Record<string, number> = {
-        'components/VideoPlayer/VideoPlayer.css': 12,
-    };
+    const AINDA_FIXOS: Record<string, number> = {};
 
     /** Cinzas azulados fixos que ainda restam (por folha); só encolhe. */
     const CINZAS_QUE_RESTAM: Record<string, number> = {};
@@ -311,5 +309,14 @@ describe('variável de CSS que ninguém define (T083)', () => {
         }
         // o orb que usava --color-primary/--color-secondary nunca foi desenhado
         expect([...new Set(soltas)]).toEqual([]);
+    });
+});
+
+describe('Carregando canais não fica atrás do fundo da TV ao vivo (28)', () => {
+    it('o texto tem posição própria e z-index acima do fundo fixo', () => {
+        const css = semComentario(readFileSync(join(SRC, 'pages/LiveTV.css'), 'utf8'));
+        const regra = /\.livetv-loading-container \.loading-text\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+        expect(regra).toMatch(/position:\s*relative/);
+        expect(regra).toMatch(/z-index:\s*[1-9]/);
     });
 });

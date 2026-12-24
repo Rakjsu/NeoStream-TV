@@ -164,9 +164,36 @@
 
 .video-player-loading .loading-text {
     color: rgba(255, 255, 255, 0.8);
-    font-size: 14px;
+    font-size: 20px;
     font-weight: 500;
     animation: playerPulse 1.5s ease-in-out infinite;
+}
+
+/* Ao vivo: fundo preto com o logo pequeno, o nome e o aviso (item 28). O logo
+   não é poster do vídeo: esticado, escondia o texto e, branco, acendia a sala. */
+.loading-logo {
+    width: 220px;
+    height: 220px;
+    object-fit: contain;
+    border-radius: 20px;
+}
+
+.loading-logo-fallback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 110px;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.loading-nome {
+    color: #fff;
+    font-size: 26px;
+    font-weight: 700;
+    max-width: calc(70 * var(--ns-vw));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Central Play Button */
@@ -219,7 +246,7 @@
     left: 50%;
     transform: translate(-50%, -50%);
     z-index: 50;
-    background: rgba(220, 38, 38, 0.9);
+    background: #991b1b;
     padding: 24px;
     border-radius: 12px;
     text-align: center;
@@ -237,9 +264,14 @@
     margin-left: 12px;
 }
 
+.video-player-error {
+    font-size: 20px;
+}
+
 .video-player-error button {
     margin-top: 12px;
     padding: 8px 16px;
+    font-size: 18px;
     background: white;
     color: #dc2626;
     border: none;
@@ -269,6 +301,21 @@
     opacity: 0;
     transform: translateY(30px);
     pointer-events: none;
+}
+
+/* Nome e estado do botão focado, acima da barra (item 38) */
+.controls-etiqueta {
+    position: absolute;
+    top: 20px;
+    left: 24px;
+    max-width: calc(60 * var(--ns-vw));
+    color: #fff;
+    font-size: 20px;
+    font-weight: 600;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* Progress Bar Container */
@@ -452,42 +499,6 @@
     }
 }
 
-/* Fullscreen styles */
-:fullscreen .video-player-controls,
-:-webkit-full-screen .video-player-controls,
-:-moz-full-screen .video-player-controls,
-:-ms-fullscreen .video-player-controls {
-    z-index: 2147483647 !important;
-}
-
-:fullscreen .video-player-close,
-:-webkit-full-screen .video-player-close,
-:-moz-full-screen .video-player-close,
-:-ms-fullscreen .video-player-close {
-    z-index: 2147483647 !important;
-}
-
-:fullscreen .video-player-title,
-:-webkit-full-screen .video-player-title,
-:-moz-full-screen .video-player-title,
-:-ms-fullscreen .video-player-title {
-    z-index: 2147483647 !important;
-}
-
-:fullscreen .central-play-button,
-:-webkit-full-screen .central-play-button,
-:-moz-full-screen .central-play-button,
-:-ms-fullscreen .central-play-button {
-    z-index: 2147483647 !important;
-}
-
-:fullscreen .video-player-loading,
-:-webkit-full-screen .video-player-loading,
-:-moz-full-screen .video-player-loading,
-:-ms-fullscreen .video-player-loading {
-    z-index: 2147483647 !important;
-}
-
 /* Quality Button */
 .quality-btn {
     display: flex;
@@ -496,7 +507,7 @@
 }
 
 .quality-label {
-    font-size: 12px;
+    font-size: 16px;
     font-weight: 600;
     background: rgba(255, 255, 255, 0.2);
     padding: 2px 8px;
@@ -513,7 +524,7 @@
     border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 12px;
     padding: 8px 0;
-    min-width: 200px;
+    min-width: 320px;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8);
     animation: qualityMenuIn 0.2s ease;
 }
@@ -535,8 +546,8 @@
     align-items: center;
     gap: 10px;
     padding: 12px 16px;
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 12px;
+    color: var(--text-secondary);
+    font-size: 16px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -554,7 +565,7 @@
     justify-content: space-between;
     padding: 12px 16px;
     color: rgba(255, 255, 255, 0.9);
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 500;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -578,8 +589,9 @@
 }
 
 .quality-bitrate {
-    font-size: 11px;
-    color: rgba(255, 255, 255, 0.4);
+    margin-left: 16px;
+    font-size: 16px;
+    color: var(--text-secondary);
     font-weight: 400;
 }
 
@@ -592,13 +604,6 @@
     transform: scale(1.1);
 }
 
-/* Fullscreen quality menu */
-:fullscreen .quality-menu,
-:-webkit-full-screen .quality-menu,
-:-moz-full-screen .quality-menu,
-:-ms-fullscreen .quality-menu {
-    z-index: 2147483647 !important;
-}
 /* ===== Live TV pro (paridade com o desktop) ===== */
 
 /* OSD do digit-jump */
@@ -617,13 +622,20 @@
     text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 
+.digit-osd.digit-osd-aviso {
+    font-size: 30px;
+    letter-spacing: 0;
+    padding: 14px 28px;
+    white-space: nowrap;
+}
+
 /* Overlay de zapping */
 .zap-overlay {
     position: absolute;
     top: 0;
     left: 0;
     bottom: 0;
-    width: 380px;
+    width: 480px;
     max-width: calc(40 * var(--ns-vw));
     background: rgba(10, 10, 20, 0.92);
     display: flex;
@@ -671,7 +683,7 @@
 
 .zap-num {
     min-width: 44px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-muted);
     font-variant-numeric: tabular-nums;
 }
 
@@ -688,8 +700,8 @@
 
 .zap-overlay-hint {
     padding: 12px 24px 0;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.45);
+    font-size: 16px;
+    color: var(--text-secondary);
     border-top: 1px solid rgba(255, 255, 255, 0.15);
 }
 
@@ -718,8 +730,8 @@
 }
 
 .mini-epg-time {
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.6);
+    font-size: 16px;
+    color: var(--text-secondary);
     white-space: nowrap;
 }
 
@@ -737,8 +749,8 @@
 }
 
 .mini-epg-next {
-    font-size: 14px;
-    color: rgba(255, 255, 255, 0.55);
+    font-size: 16px;
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -776,8 +788,8 @@
 /* EPG no overlay de zapping (item 6) */
 .zap-epg-now {
     display: block;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.55);
+    font-size: 16px;
+    color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -873,8 +885,8 @@
 }
 
 .radio-hint {
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 15px;
+    color: var(--text-secondary);
+    font-size: 16px;
 }
 
 /* ===== R5: legendas pra 3 metros (item 41) ===== */
@@ -926,7 +938,7 @@
 .seek-osd-step {
     display: block;
     margin-top: 6px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 16px;
 }
 
@@ -954,7 +966,7 @@
     top: -26px;
     left: 0;
     color: rgba(255, 255, 255, 0.75);
-    font-size: 14px;
+    font-size: 16px;
 }
 
 /* ===== R5: estatísticas do stream (item 48) ===== */
@@ -976,8 +988,8 @@
 .quality-menu-hint {
     padding: 10px 16px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 13px;
+    color: var(--text-secondary);
+    font-size: 16px;
     text-align: center;
 }
 
@@ -1004,7 +1016,7 @@
 
 .still-watching-sub {
     margin-top: 12px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 19px;
 }
 
@@ -1023,8 +1035,8 @@
 
 .still-watching-hint {
     margin-top: 20px;
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 15px;
+    color: var(--text-secondary);
+    font-size: 16px;
 }
 
 /* Banner "onde eu caí" na troca de canal (CH± e dígitos com a barra oculta) */

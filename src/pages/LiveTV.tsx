@@ -431,6 +431,12 @@ export function LiveTV() {
         return map;
     }, [variantsOf]);
 
+    // Variantes que o agrupamento esconde: o número digitado no player também as acha
+    const variantesDaLista = useMemo(
+        () => [...variantsOf.values()].flat(),
+        [variantsOf]
+    );
+
     // O failover enxerga o catálogo inteiro e pode cair numa qualidade que a lista
     // filtrada não tem (a FHD está na categoria aberta, a HD em outra): sem achar
     // o canal na lista, o CH± partia do começo dela. Cai no irmão que está nela.
@@ -1605,7 +1611,7 @@ export function LiveTV() {
                         autoAdvanceCountRef={archiveAutoAdvanceRef}
                         src={api.getTimeshiftUrl(archivePlayback.channel.stream_id, archivePlayback.fromMs, archivePlayback.durationMin)}
                         title={`⏮ ${program.title} — ${archivePlayback.channel.name}`}
-                        poster={archivePlayback.channel.stream_icon || undefined}
+                        logo={archivePlayback.channel.stream_icon || undefined}
                         autoPlay
                         // Mesma chave do ao vivo (T005): o arquivo é o sinal do
                         // MESMO canal — o pause-live já toca o timeshift com ela,
@@ -1719,6 +1725,7 @@ export function LiveTV() {
                     contentType="live"
                     liveEpg={playerEpgFor === playingChannel.stream_id ? playerEpg : null}
                     channelList={filteredStreams}
+                    variantesDaLista={variantesDaLista}
                     currentChannelId={playerCurrentChannelId}
                     onSwitchChannel={handleSwitchChannel}
                     contentKey={`live-${playingChannel.stream_id}`}
