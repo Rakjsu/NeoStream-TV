@@ -1371,6 +1371,7 @@ export function LiveTV() {
                         <h2 className="preview-title">{selectedChannel.name}</h2>
                         <button
                             className="preview-close"
+                            aria-label="Fechar"
                             onClick={() => {
                                 setSelectedChannel(null);
                                 setFocusArea('channels');

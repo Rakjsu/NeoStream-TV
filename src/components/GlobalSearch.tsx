@@ -226,7 +226,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
                         spellCheck={false}
                         onBlur={() => { lastInputBlurAtRef.current = Date.now(); }}
                     />
-                    <button className="gs-close" onClick={onClose}>✕</button>
+                    <button className="gs-close" onClick={onClose} aria-label="Fechar a busca">✕</button>
                 </div>
 
                 <div ref={listRef} className="gs-results">

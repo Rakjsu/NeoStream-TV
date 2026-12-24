@@ -1,6 +1,7 @@
 // TV Navigation Hook - Handles D-pad navigation for Smart TVs
 
 import { useEffect, useCallback } from 'react';
+import { lerFocado } from '../services/guiaDeVoz';
 
 // Key codes for TV remotes
 const TV_KEYS = {
@@ -91,6 +92,11 @@ export function teclaFechaCampo(event: Pick<KeyboardEvent, 'key' | 'keyCode'>): 
         matchKey(event, ['Enter', '13', '29443', 'Select', '10009', '461', 'XF86Back', ...TECLA_CONCLUIDO, ...TECLA_CANCELAR]);
 }
 
+const TECLAS_QUE_MEXEM_O_FOCO = [
+    TV_KEYS.UP, TV_KEYS.DOWN, TV_KEYS.LEFT, TV_KEYS.RIGHT,
+    TV_KEYS.PAGE_UP, TV_KEYS.PAGE_DOWN, TV_KEYS.ENTER, TV_KEYS.BACK,
+];
+
 /** Quanto tempo o elemento focado fica "apertado" depois do OK. */
 const PRESSIONADO_MS = 140;
 
@@ -172,6 +178,10 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
             }
             return;
         }
+
+        // Guia de Voz da TV: o foco é só uma classe CSS, então o leitor de
+        // tela precisa ser avisado de onde ele foi parar
+        if (TECLAS_QUE_MEXEM_O_FOCO.some(codes => matchKey(event, codes))) lerFocado();
 
         // Navigation
         if (matchKey(event, TV_KEYS.UP)) {

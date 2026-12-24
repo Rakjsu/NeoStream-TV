@@ -201,6 +201,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                 <button
                     className={`category-toggle-btn ${isOpen ? 'active' : ''} ${tvFocused ? 'tv-focused' : ''}`}
                     onClick={handleToggle}
+                    aria-label="Categorias"
                 >
                     <span className="hamburger-line line-1" />
                     <span className="hamburger-line line-2" />
@@ -228,7 +229,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                                 <h2>Categorias</h2>
                                 <p>Explore por gênero{onToggleHideCategory ? ' · 🔵 oculta/mostra' : ''}</p>
                             </div>
-                            <button className="close-btn" onClick={handleClose}>
+                            <button className="close-btn" onClick={handleClose} aria-label="Fechar">
                                 X
                             </button>
                         </div>
