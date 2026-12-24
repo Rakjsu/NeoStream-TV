@@ -144,7 +144,8 @@ body {
 .reminders-row.tv-focused,
 .agenda-item.tv-focused,
 .epgrid-prog.tv-focused,
-.gs-result.tv-focused {
+.gs-result.tv-focused,
+.context-item.tv-focused {
   transform: none;
 }
 

@@ -120,7 +120,8 @@ html[data-contrast="alto"] .reminders-row.tv-focused,
 html[data-contrast="alto"] .agenda-item.tv-focused,
 html[data-contrast="alto"] .epgrid-prog.tv-focused,
 html[data-contrast="alto"] .gs-result.tv-focused,
-html[data-contrast="alto"] .episode-item.focused {
+html[data-contrast="alto"] .episode-item.focused,
+html[data-contrast="alto"] .context-item.tv-focused {
     outline-offset: -5px !important;
 }
 
@@ -287,4 +288,9 @@ html:not(.app-dimmed) #root {
 html[data-motion="reduzido"] .radio-stage {
     animation-duration: 90s !important;
     animation-iteration-count: infinite !important;
+}
+
+/* Perfis com o foco em Editar/Excluir: o anel é do botão, não do cartão */
+html[data-contrast="alto"] .pm-profile-card.sub-foco {
+    outline: none !important;
 }

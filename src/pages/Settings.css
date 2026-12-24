@@ -378,3 +378,25 @@
 html[data-contrast="alto"] .settings-page.sem-foco .focused {
     outline: none !important;
 }
+
+/* A linha inteira e os campos também apagam: antes só o anel do valor (.focused)
+   sumia e 21 das 30 posições seguiam acesas junto do item do menu. */
+.settings-page.sem-foco .settings-row.settings-row-foco {
+    background: none;
+    box-shadow: none;
+}
+
+.settings-page.sem-foco .settings-input.focused,
+.settings-page.sem-foco .settings-input:focus {
+    border-color: var(--border-color);
+}
+
+.settings-page.sem-foco .settings-button.primary.focused {
+    border-color: transparent;
+}
+
+/* No alto contraste o botão primário focado vira preto; sem foco volta ao normal */
+html[data-contrast="alto"] .settings-page.sem-foco .settings-button.primary.focused {
+    background: var(--accent-gradient);
+    color: var(--text-primary);
+}
