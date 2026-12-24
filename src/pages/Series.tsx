@@ -1,6 +1,6 @@
 // Series Page - Matching NeoStream Desktop Style
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from 'react';
 import { api } from '../services/api';
 import type { Series as SeriesType, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -14,23 +14,21 @@ import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
 import { montarFilaOuAviso, type EpisodeQueue } from '../services/seriesPlayback';
 import {
     catalogSort, sortCatalog, hideWatched, isRecentlyAdded, newEpisodes, SORT_LABELS, type CatalogSort,
-    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf, DECADES, MIN_RATINGS,
+    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf, letraDe, DECADES, MIN_RATINGS,
     type CatalogFilters,
 } from '../services/catalogExtras';
 import { kidsFilter } from '../services/kidsFilter';
 import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
+import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
 import { progressService } from '../services/progressService';
 import { storage } from '../services/storage';
 import { readCatalog, writeCatalog, dropCatalog, trimSeries, trimCategory, type CachedSeries } from '../services/catalogCache';
 import './Series.css';
 import { ErrorScreen } from '../components/ErrorScreen';
-import { PosterPreguicoso } from '../components/PosterPreguicoso';
-
-/** Letra da barra A-Z: a inicial do nome sem acento, ou '#' (dígito, símbolo). */
-function letraDe(item: SeriesType): string {
-    const first = searchNameOf(item).charAt(0).toUpperCase();
-    return /[A-Z]/.test(first) ? first : '#';
-}
+import { CardDePoster } from '../components/catalogo/CardDePoster';
+import { BarraDoCatalogo } from '../components/catalogo/BarraDoCatalogo';
+import { COLUNAS_DOS_POSTERES, setaNaGrade, paginaDaGrade, useRolarAoFoco } from '../components/catalogo/gradeDoCatalogo';
+import { MenuDeContexto } from '../components/catalogo/MenuDeContexto';
 
 export function Series() {
     const { focusZone, setFocusZone } = useFocusZone();
@@ -59,7 +57,6 @@ export function Series() {
     // R3: filtros, menu de contexto, toast
     const [filters, setFilters] = useState<CatalogFilters>(() => catalogFilters.get('series'));
     const [contextItem, setContextItem] = useState<SeriesType | null>(null);
-    const [contextIndex, setContextIndex] = useState(0);
     const [toast, setToast] = useState<string | null>(null);
     // Congelado no mount: Date.now() no render viola a pureza do react-hooks
     const [nowMs] = useState(() => Date.now());
@@ -160,6 +157,19 @@ export function Series() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [newEpisodesTick]);
 
+    // Quem tem episódio novo, calculado UMA vez por lista: o selo era perguntado
+    // por card a cada seta do D-pad, e cada pergunta relia o localStorage (T022)
+    const comNovosEpisodios = useMemo(() => {
+        const novos = new Set<number>();
+        for (const s of series) {
+            const id = String(s.series_id);
+            if (followedSeriesIds.has(id) && newEpisodes.has(id, s.last_modified || '0')) novos.add(s.series_id);
+        }
+        return novos;
+        // newEpisodesTick: markSeen muda o baseline sem mudar a lista nem as seguidas
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [series, followedSeriesIds, newEpisodesTick]);
+
     // Semeia o baseline de last_modified das séries seguidas (1x por carga)
     useEffect(() => {
         // Só com a lista FRESCA: semear com o last_modified de ontem faria a
@@ -201,8 +211,6 @@ export function Series() {
         'nota',
     ] as const;
     const HEADER_BASE = 2; // 0 = busca, 1 = menu de categorias
-    const toolbarFocusIndex = (item: string) =>
-        HEADER_BASE + toolbarItems.indexOf(item as typeof toolbarItems[number]);
     const maxHeaderIndex = HEADER_BASE + toolbarItems.length - 1;
 
     // Filter series (memoizado — recalcular a cada tecla do D-pad trava TVs antigas)
@@ -277,6 +285,54 @@ export function Series() {
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeSeriesIndex = Math.min(focusedSeriesIndex, Math.max(0, filteredSeries.length - 1));
 
+    // Escolher uma categoria no menu leva o foco à primeira série — mas só se
+    // houver série nela: com a grade vazia o anel sumiria da tela, então o foco
+    // fica no botão do menu (item 39). Ajuste durante o render, como o resto.
+    const [focarGradeAoEscolher, setFocarGradeAoEscolher] = useState(false);
+    if (focarGradeAoEscolher) {
+        setFocarGradeAoEscolher(false);
+        // Pela lista SEM a letra: trocar de categoria solta a letra, mas o
+        // setLetterFilter(null) só vale no render seguinte.
+        if (seriesSemLetra.length > 0) {
+            setFocusArea('series');
+            setFocusedSeriesIndex(0);
+        } else {
+            setFocusArea('categories');
+            setFocusedCategoryIndex(1);
+        }
+    }
+    const escolherCategoria = (id: string) => {
+        if (id !== selectedCategory) setFocarGradeAoEscolher(true);
+        setSelectedCategory(id);
+    };
+    const nomeDaCategoria = selectedCategory === 'all' ? ''
+        : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
+
+    // A categoria aberta pela lista guardada sumiu da lista de hoje: volta para
+    // Todos, em vez de uma grade vazia sem foco. Ajuste durante o render. Com a
+    // ficha aberta espera: trocar a categoria limpa a ficha sem o onClose e o
+    // controle ficaria desligado; o ajuste vale quando ela fechar.
+    const categoriaSumiu = selectedCategory !== 'all' && categories.length > 0
+        && !categories.some(c => c.category_id === selectedCategory);
+    if (categoriaSumiu && !showModal) {
+        setSelectedCategory('all');
+    }
+    // Grade vazia com o foco nela (categoria sem título, filtro que esvaziou):
+    // não há card para o anel e OK/↓ ficariam mudos. O foco vai para o botão do
+    // menu de categorias, que sempre existe.
+    const [gradeTirouOFoco, setGradeTirouOFoco] = useState(false);
+    if (!loading && !categoriaSumiu && filteredSeries.length === 0 && focusArea === 'series') {
+        setGradeTirouOFoco(true);
+        setFocusArea('categories');
+        setFocusedCategoryIndex(1);
+    }
+    // Foi o ajuste acima que tirou o foco e a pessoa não mexeu desde então: a
+    // grade voltou a ter título (busca limpa), o anel volta ao card.
+    if (gradeTirouOFoco && filteredSeries.length > 0) {
+        setGradeTirouOFoco(false);
+        if (focusArea === 'categories' && focusedCategoryIndex === 1) setFocusArea('series');
+    }
+
     // A lista de hoje chegou por baixo do foco: procura a série que estava em
     // foco NA LISTA JÁ FILTRADA. Sumiu: a posição antiga fica, limitada ao fim
     // pelo safeSeriesIndex. Ajuste durante o render (como o lastFilterKey acima):
@@ -303,7 +359,7 @@ export function Series() {
     const janela = useJanelaDaGrade({
         total: filteredSeries.length,
         foco: safeSeriesIndex,
-        colunas: 6, // .series-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
+        colunas: COLUNAS_DOS_POSTERES, // o CSS (--ns-colunas-grade) e o D-pad usam o mesmo
         rolagemRef: scrollContainerRef,
     });
 
@@ -318,6 +374,7 @@ export function Series() {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        if (gradeTirouOFoco) setGradeTirouOFoco(false);
         if (focusArea === 'categories') {
             // Header: 0 = busca, 1 = categorias, 2 = ordenar, 3 = esconder assistidos
             if (direction === 'left') {
@@ -330,44 +387,24 @@ export function Series() {
             } else if (direction === 'right') {
                 setFocusedCategoryIndex(prev => Math.min(maxHeaderIndex, prev + 1));
             } else if (direction === 'down') {
+                // Sem card, o foco fica no cabeçalho (o anel nunca some)
+                if (filteredSeries.length === 0) return;
                 setFocusArea('series');
                 setFocusedSeriesIndex(0);
             }
         } else if (focusArea === 'series') {
-            const cols = 6;
-            const totalSeries = filteredSeries.length;
-            const currentCol = focusedSeriesIndex % cols;
-
-            if (direction === 'up') {
-                if (focusedSeriesIndex < cols) {
-                    setFocusArea('categories');
-                } else {
-                    setFocusedSeriesIndex(prev => Math.max(0, prev - cols));
-                }
-            } else if (direction === 'down') {
-                // A janela da grade segue o foco sozinha (useJanelaDaGrade)
-                setFocusedSeriesIndex(prev => Math.min(totalSeries - 1, prev + cols));
-            } else if (direction === 'left') {
-                if (currentCol === 0) {
-                    // At first column - go to sidebar
-                    setFocusZone('sidebar');
-                } else {
-                    setFocusedSeriesIndex(prev => Math.max(0, prev - 1));
-                }
-            } else if (direction === 'right') {
-                // Último card da fileira + barra A-Z visível → entra na barra. Fileira
-                // incompleta (letra com 1 a 5 títulos, ou a última da lista) não tem
-                // 6ª coluna: o último item da lista também vale, senão a barra ficava
-                // na tela sem caminho até ela.
-                const fimDaFileira = currentCol === cols - 1 || safeSeriesIndex === totalSeries - 1;
-                if (fimDaFileira && letrasDaBarra) {
-                    setFocusArea('alphabet');
-                    // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
-                    const ativa = letterFilter ? letrasDaBarra.indexOf(letterFilter) : -1;
-                    setAlphabetIndexFocus(Math.max(0, ativa));
-                    return;
-                }
-                setFocusedSeriesIndex(prev => Math.min(totalSeries - 1, prev + 1));
+            const passo = setaNaGrade(direction, focusedSeriesIndex, safeSeriesIndex, filteredSeries.length, !!letrasDaBarra);
+            if (passo.tipo === 'foco') {
+                setFocusedSeriesIndex(passo.mover);
+            } else if (passo.tipo === 'cabecalho') {
+                setFocusArea('categories');
+            } else if (passo.tipo === 'sidebar') {
+                setFocusZone('sidebar');
+            } else if (letrasDaBarra) {
+                setFocusArea('alphabet');
+                // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
+                const ativa = letterFilter ? letrasDaBarra.indexOf(letterFilter) : -1;
+                setAlphabetIndexFocus(Math.max(0, ativa));
             }
         } else if (focusArea === 'alphabet') {
             const ultima = (letrasDaBarra?.length ?? 1) - 1;
@@ -381,49 +418,13 @@ export function Series() {
     // do useTVNavigation: o ouvinte é o do hook (some junto com ele) e a tecla
     // é reconhecida pelo keyCode quando a TV manda `key` 'Unidentified'.
     const paginar = (direction: 'up' | 'down') => {
-        if (focusArea !== 'series') return;
-        const cols = 6;
-        const pageSize = cols * 3;
-        const total = filteredSeries.length;
-        if (total === 0) return;
-        const next = direction === 'up'
-            ? Math.max(0, safeSeriesIndex - pageSize)
-            : Math.min(total - 1, safeSeriesIndex + pageSize);
-        // A janela da grade (T080) segue o foco sozinha: o card de destino
-        // monta sem ninguém esticar fatia nenhuma
-        setFocusedSeriesIndex(next);
+        if (focusArea !== 'series' || filteredSeries.length === 0) return;
+        setFocusedSeriesIndex(paginaDaGrade(direction, safeSeriesIndex, filteredSeries.length));
     };
 
     // Scroll selected item into view when navigating with TV remote
-    useEffect(() => {
-        if (focusArea === 'series' && focusZone === 'content') {
-            const container = scrollContainerRef.current;
-            const focusedItem = container?.querySelector('.series-card.tv-focused') as HTMLElement;
-            
-            if (container && focusedItem) {
-                // 1ª fileira: volta a rolagem ao zero, onde sobram os 30px de
-                // respiro do topo. Pelo cálculo abaixo o card parava uns px
-                // abaixo disso e o anel de foco perdia 1px no alto.
-                if (safeSeriesIndex < 6) {
-                    container.scrollTop = 0;
-                    return;
-                }
-                const containerRect = container.getBoundingClientRect();
-                const itemRect = focusedItem.getBoundingClientRect();
-                // getBoundingClientRect já vem com o zoom do texto; scrollTop não
-                const escala = containerRect.height / container.offsetHeight || 1;
-                
-                // If item is below the view
-                if (itemRect.bottom > containerRect.bottom) {
-                    container.scrollTop += (itemRect.bottom - containerRect.bottom) / escala + 28;
-                }
-                // If item is above the view
-                else if (itemRect.top < containerRect.top) {
-                    container.scrollTop -= (containerRect.top - itemRect.top) / escala + 28;
-                }
-            }
-        }
-    }, [focusedSeriesIndex, safeSeriesIndex, focusArea, focusZone]);
+    useRolarAoFoco(scrollContainerRef, '.series-card.tv-focused', focusArea === 'series' && focusZone === 'content',
+        safeSeriesIndex, focusedSeriesIndex);
 
     const cycleSort = () => {
         setSortMode(prev => {
@@ -484,7 +485,6 @@ export function Series() {
         const item = filteredSeries[safeSeriesIndex];
         if (!item) return;
         setContextItem(item);
-        setContextIndex(0);
     };
 
     const contextActions = contextItem ? [
@@ -516,13 +516,14 @@ export function Series() {
         },
     ] : [];
 
-    const openSeriesModal = (item: SeriesType) => {
+    // Estável, para o card React.memo não re-renderizar à toa (T022)
+    const openSeriesModal = useCallback((item: SeriesType) => {
         setSelectedSeries(item);
         setShowModal(true);
         // Abrir a ficha "vê" os episódios novos — atualiza o baseline
         newEpisodes.markSeen(String(item.series_id), item.last_modified || '0');
         setNewEpisodesTick(t => t + 1);
-    };
+    }, []);
 
     const handleEnter = (fromInput?: boolean) => {
         // OK vindo de dentro do campo de busca já fechou o teclado; reabrir
@@ -556,7 +557,8 @@ export function Series() {
     // nao fazia nada (o unico onBack estava no menu de contexto, que so liga
     // com o menu aberto).
     const handleBack = () => {
-        if (focusArea !== 'series') {
+        // Grade vazia: não há para onde devolver o foco, segue para a limpeza
+        if (focusArea !== 'series' && filteredSeries.length > 0) {
             setFocusArea('series');
             return;
         }
@@ -597,30 +599,9 @@ export function Series() {
         enabled: focusZone === 'content' && !error && !showModal && !seriesQueue && !categoryMenuOpen && !contextItem,
     });
 
-    useTVNavigation({
-        enabled: !!contextItem,
-        onNavigate: (direction) => {
-            if (direction === 'up') setContextIndex(prev => Math.max(0, prev - 1));
-            else if (direction === 'down') setContextIndex(prev => Math.min(contextActions.length - 1, prev + 1));
-            // A dica do menu diz "← Fechar"
-            else if (direction === 'left') setContextItem(null);
-        },
-        onEnter: () => {
-            const action = contextActions[contextIndex];
-            if (action) {
-                action.run();
-                setContextItem(null);
-            }
-        },
-        // Este hook só existe com o menu aberto (enabled: !!contextItem), então
-        // Voltar aqui é sempre "fecha o menu". O degrau da PÁGINA está no hook
-        // principal, acima.
-        onBack: () => setContextItem(null),
-    });
-
-    const handleImageError = (seriesId: number) => {
+    const handleImageError = useCallback((seriesId: number) => {
         setBrokenImages(prev => new Set(prev).add(seriesId));
-    };
+    }, []);
 
     // Loading State
     if (loading) {
@@ -687,53 +668,27 @@ export function Series() {
                 ref={categoryMenuRef}
                 categories={categories}
                 selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
+                onSelectCategory={escolherCategoria}
                 type="series"
                 tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
 
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredSeries.length} singular="série" plural="séries" />
+
             {/* Toolbar: ordenar + esconder assistidos */}
-            <div className="catalog-toolbar">
-                <button
-                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
-                    onClick={cycleSort}
-                    title="Ordenar"
-                >
-                    ↕ {SORT_LABELS[sortMode]}
-                </button>
-                <button
-                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
-                    onClick={toggleHideWatched}
-                    title="Esconder assistidos"
-                >
-                    {/* O title nunca aparece na TV: o nome e o estado vão no texto */}
-                    🙈 Vistos{hideWatchedOn ? ': ocultos' : ''}
-                </button>
-                <button
-                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
-                    onClick={cycleFilters}
-                    title="Filtrar por década"
-                >
-                    {filters.decade > 0 ? `${filters.decade}s` : '📅 Década'}
-                </button>
-                {generosDoCatalogo.length > 0 && (
-                    <button
-                        className={`toolbar-btn ${genero ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
-                        onClick={cycleGenero}
-                        title="Filtrar por gênero"
-                    >
-                        {genero ? rotuloDoGenero(genero) : '🎭 Gênero'}
-                    </button>
-                )}
-                <button
-                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
-                    onClick={cycleNota}
-                    title="Nota mínima"
-                >
-                    {filters.minRating > 0 ? `⭐ ${filters.minRating}+` : '⭐ Nota'}
-                </button>
-            </div>
+            <BarraDoCatalogo
+                focadoId={noConteudo && focusArea === 'categories' ? toolbarItems[focusedCategoryIndex - HEADER_BASE] ?? null : null}
+                botoes={[
+                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: 'Ordenar', aoEscolher: cycleSort },
+                    { id: 'hidewatched', texto: `🙈 Vistos${hideWatchedOn ? ': ocultos' : ''}`, ativo: hideWatchedOn, titulo: 'Esconder assistidos', aoEscolher: toggleHideWatched },
+                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : '📅 Década', ativo: filters.decade > 0, titulo: 'Filtrar por década', aoEscolher: cycleFilters },
+                    ...(generosDoCatalogo.length > 0 ? [
+                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : '🎭 Gênero', ativo: !!genero, titulo: 'Filtrar por gênero', aoEscolher: cycleGenero },
+                    ] : []),
+                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : '⭐ Nota', ativo: filters.minRating > 0, titulo: 'Nota mínima', aoEscolher: cycleNota },
+                ]}
+            />
 
             {/* Content Detail Modal */}
             {selectedSeries && (
@@ -804,41 +759,30 @@ export function Series() {
                         </KidsSemCategoriaAviso>
                     </div>
                 ) : (
-                    <div className="series-grid" ref={janela.gradeRef}>
+                    <div className="series-grid" ref={janela.gradeRef} style={{ '--ns-colunas-grade': COLUNAS_DOS_POSTERES } as CSSProperties}>
                         {filteredSeries.slice(janela.inicio, janela.fim).map((item, posicao) => {
                             // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
                             const index = janela.inicio + posicao;
                             return (
-                            <div
-                                key={item.series_id}
-                                className={`series-card ${noConteudo && focusArea === 'series' && safeSeriesIndex === index ? 'tv-focused' : ''} ${selectedSeries?.series_id === item.series_id ? 'selected' : ''}`}
-                                onClick={() => openSeriesModal(item)}
-                                style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
-                            >
-                                {/* A capa só existe com o card perto da tela: `loading="lazy"`
-                                    não existe no Chromium 69 e a grade só cresce (T088). */}
-                                <PosterPreguicoso
-                                    className="series-poster"
-                                    src={brokenImages.has(item.series_id) ? null : item.cover}
-                                    alt={item.name}
+                                <CardDePoster
+                                    key={item.series_id}
+                                    tipo="series"
+                                    item={item}
+                                    id={item.series_id}
+                                    indice={index}
+                                    nome={item?.name || ''}
+                                    capa={item.cover}
+                                    capaQuebrada={brokenImages.has(item.series_id)}
+                                    nota={item.rating}
+                                    novo={comNovosEpisodios.has(item.series_id) ? 'eps'
+                                        : isRecentlyAdded(item, nowMs) ? 'novo' : null}
+                                    versoes={0}
+                                    focado={noConteudo && focusArea === 'series' && safeSeriesIndex === index}
+                                    selecionado={selectedSeries?.series_id === item.series_id}
                                     raiz={scrollContainerRef}
-                                    onError={() => handleImageError(item.series_id)}
-                                >
-                                    {brokenImages.has(item.series_id) && (
-                                        <div className="poster-placeholder">🍿</div>
-                                    )}
-                                    {followedSeriesIds.has(String(item.series_id)) &&
-                                        newEpisodes.has(String(item.series_id), item.last_modified || '0') ? (
-                                        <div className="new-badge new-badge-episodes">NOVOS EPS</div>
-                                    ) : isRecentlyAdded(item, nowMs) && (
-                                        <div className="new-badge">NOVO</div>
-                                    )}
-                                    {item.rating && parseFloat(item.rating) > 0 && (
-                                        <div className="series-rating">⭐ {item.rating}</div>
-                                    )}
-                                </PosterPreguicoso>
-                                <div className="series-title">{item?.name || 'Série Sem Nome'}</div>
-                            </div>
+                                    onAbrir={openSeriesModal}
+                                    onErroCapa={handleImageError}
+                                />
                             );
                         })}
                     </div>
@@ -863,24 +807,7 @@ export function Series() {
             {toast && <div className="catalog-toast">{toast}</div>}
 
             {contextItem && (
-                <div className="context-overlay" onClick={() => setContextItem(null)}>
-                    <div className="context-menu" onClick={(e) => e.stopPropagation()}>
-                        <div className="context-title">{contextItem.name}</div>
-                        {contextActions.map((action, index) => (
-                            <div
-                                key={action.label}
-                                className={`context-item ${contextIndex === index ? 'tv-focused' : ''}`}
-                                onClick={() => {
-                                    action.run();
-                                    setContextItem(null);
-                                }}
-                            >
-                                {action.label}
-                            </div>
-                        ))}
-                        <div className="context-hint">↑↓ Navegar · OK Executar · ← Fechar</div>
-                    </div>
-                </div>
+                <MenuDeContexto titulo={contextItem.name} acoes={contextActions} onFechar={() => setContextItem(null)} />
             )}
 
             {/* Footer Hints */}

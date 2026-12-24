@@ -23,14 +23,15 @@ function regra(seletor: string): string {
 }
 
 describe('grade de canais — colunas', () => {
-    it('o repeat() do CSS tem as mesmas colunas que o D-pad usa', () => {
-        const m = /grid-template-columns:\s*repeat\((\d+),/.exec(regra('.channels-grid'));
-        expect(m, '.channels-grid sem repeat(N, ...)').not.toBeNull();
-        expect(Number(m![1])).toBe(COLUNAS_DA_GRADE);
+    it('o CSS lê o número de colunas da variável que o LiveTV.tsx preenche com a constante do D-pad', () => {
+        expect(regra('.channels-grid')).toMatch(/grid-template-columns:\s*repeat\(var\(--ns-colunas-grade\),/);
+        // Nenhum número solto: um 6 esquecido no CSS voltaria a descasar do D-pad
+        expect(regra('.channels-grid')).not.toMatch(/repeat\(\d/);
+        expect(COLUNAS_DA_GRADE).toBe(5);
     });
 
     it('a coluna tem piso 0: nome comprido corta com reticências em vez de alargar a coluna', () => {
-        expect(regra('.channels-grid')).toMatch(/repeat\(\d+,\s*minmax\(0,\s*1fr\)\)/);
+        expect(regra('.channels-grid')).toMatch(/repeat\((?:\d+|var\(--ns-colunas-grade\)),\s*minmax\(0,\s*1fr\)\)/);
         expect(regra('.channel-card')).toMatch(/min-width:\s*0\b/);
     });
 });
