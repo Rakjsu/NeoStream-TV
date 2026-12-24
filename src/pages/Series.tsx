@@ -14,7 +14,7 @@ import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
 import { montarFilaOuAviso, type EpisodeQueue } from '../services/seriesPlayback';
 import {
     catalogSort, sortCatalog, hideWatched, isRecentlyAdded, newEpisodes, SORT_LABELS, type CatalogSort,
-    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf, DECADES, MIN_RATINGS,
+    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf, letraDe, DECADES, MIN_RATINGS,
     type CatalogFilters,
 } from '../services/catalogExtras';
 import { kidsFilter } from '../services/kidsFilter';
@@ -26,12 +26,6 @@ import { readCatalog, writeCatalog, dropCatalog, trimSeries, trimCategory, type 
 import './Series.css';
 import { ErrorScreen } from '../components/ErrorScreen';
 import { CardDePoster } from '../components/catalogo/CardDePoster';
-
-/** Letra da barra A-Z: a inicial do nome sem acento, ou '#' (dígito, símbolo). */
-function letraDe(item: SeriesType): string {
-    const first = searchNameOf(item).charAt(0).toUpperCase();
-    return /[A-Z]/.test(first) ? first : '#';
-}
 
 export function Series() {
     const { focusZone, setFocusZone } = useFocusZone();

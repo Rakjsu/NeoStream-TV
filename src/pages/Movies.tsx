@@ -13,7 +13,7 @@ import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import {
     catalogSort, sortCatalog, hideWatched, isRecentlyAdded, SORT_LABELS, type CatalogSort,
-    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf,
+    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf, letraDe,
     DECADES, MIN_RATINGS, type CatalogFilters,
 } from '../services/catalogExtras';
 import { groupVodVersions, hasTag, versionLabel, ALL_VOD_TAGS, type VodTag } from '../services/vodVariants';
@@ -250,11 +250,7 @@ export function Movies() {
 
     const filteredStreams = useMemo(() => {
         if (!letterFilter) return ordenado;
-        return ordenado.filter(stream => {
-            const first = searchNameOf(stream).charAt(0).toUpperCase();
-            const letra = /[A-Z]/.test(first) ? first : '#';
-            return letra === letterFilter;
-        });
+        return ordenado.filter(stream => letraDe(stream) === letterFilter);
     }, [ordenado, letterFilter]);
 
     // Grade vazia numa TV e indistinguivel de defeito. Dizer QUAIS filtros
@@ -278,8 +274,7 @@ export function Movies() {
         // Sobre a lista SEM o filtro de letra: senão, ao escolher "S" a barra
         // passaria a mostrar só o "S" e não haveria como voltar às outras
         ordenado.forEach((stream, index) => {
-            const first = searchNameOf(stream).charAt(0).toUpperCase();
-            const letter = /[A-Z]/.test(first) ? first : '#';
+            const letter = letraDe(stream);
             if (!map.has(letter)) map.set(letter, index);
         });
         return map;
