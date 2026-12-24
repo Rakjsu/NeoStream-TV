@@ -177,12 +177,4 @@ export const favoriteOrder = {
         writeOrder(ids);
         return ids;
     },
-
-    reset(): void {
-        try {
-            localStorage.removeItem(ORDER_KEY());
-        } catch {
-            // sem drama
-        }
-    },
 };

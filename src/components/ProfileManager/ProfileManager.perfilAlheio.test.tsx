@@ -85,7 +85,7 @@ async function esvaziarEfeitos(): Promise<void> {
 }
 
 function pinDoAdultoIntacto(): boolean {
-    return profileService.hasPin('default');
+    return !!profileService.getAllProfiles().find(p => p.id === 'default')?.pin;
 }
 
 describe('ProfileManager — perfil alheio só se mexe com o PIN dele (T046)', () => {

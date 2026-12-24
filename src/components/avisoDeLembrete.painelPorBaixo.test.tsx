@@ -16,6 +16,9 @@ import { ChannelAgendaOverlay } from './ChannelAgendaOverlay';
 import { FavoritesNowPanel, SportsPanel } from './LivePanels';
 import { FocusContext, type FocusZone } from '../contexts/FocusContext';
 import { epgService, type EpgProgram } from '../services/epgService';
+import { KidsCategoriasEditor } from './KidsCategoriasEditor';
+import { api } from '../services/api';
+import { parentalService } from '../services/parentalService';
 import type { LiveStream } from '../types';
 
 beforeAll(() => {
@@ -121,6 +124,21 @@ const CASOS: Caso[] = [
                     isReminded={() => false}
                 />
             ));
+        },
+    },
+    {
+        // O OK do aviso não pode liberar/bloquear categoria do Kids por baixo
+        nome: 'categorias do Kids (Controle parental)',
+        montar: (zona, acao) => {
+            localStorage.setItem('neostream_tv_profiles', JSON.stringify({
+                activeProfileId: 'k1',
+                profiles: [{ id: 'k1', name: 'Pequeno', avatar: '🧒', isKids: true }],
+            }));
+            vi.spyOn(api, 'getLiveCategories').mockResolvedValue([{ category_id: '1', category_name: 'ESPORTES', parent_id: 0 }]);
+            vi.spyOn(api, 'getVodCategories').mockResolvedValue([]);
+            vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([]);
+            vi.spyOn(parentalService, 'setKidsEscolha').mockImplementation(() => { acao(); return true; });
+            return emZona(zona, <KidsCategoriasEditor onClose={acao} />);
         },
     },
 ];

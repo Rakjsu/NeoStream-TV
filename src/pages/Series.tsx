@@ -18,6 +18,7 @@ import {
     type CatalogFilters,
 } from '../services/catalogExtras';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
 import { progressService } from '../services/progressService';
 import { storage } from '../services/storage';
 import { readCatalog, writeCatalog, dropCatalog, trimSeries, trimCategory, type CachedSeries } from '../services/catalogCache';
@@ -791,12 +792,14 @@ export function Series() {
                 {filteredSeries.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">🍿</div>
-                        <p>Nenhuma série encontrada</p>
-                        <span>
-                            {filtrosLigados.length > 0
-                                ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
-                                : 'Tente buscar por outro termo'}
-                        </span>
+                        <KidsSemCategoriaAviso tipo="series">
+                            <p>Nenhuma série encontrada</p>
+                            <span>
+                                {filtrosLigados.length > 0
+                                    ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
+                                    : 'Tente buscar por outro termo'}
+                            </span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
                     <div className="series-grid" ref={janela.gradeRef}>

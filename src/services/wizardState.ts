@@ -19,12 +19,4 @@ export const setupWizard = {
             // mas melhor do que travar o app numa TV com quota cheia
         }
     },
-
-    reset(): void {
-        try {
-            localStorage.removeItem(DONE_KEY);
-        } catch {
-            // sem drama
-        }
-    },
 };
