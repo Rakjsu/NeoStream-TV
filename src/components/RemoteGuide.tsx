@@ -11,6 +11,7 @@
 
 import { useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import './RemoteGuide.css';
 
 interface KeyRow {
@@ -122,8 +123,11 @@ interface RemoteGuideProps {
 export function RemoteGuide({ onClose }: RemoteGuideProps) {
     // A lista é longa: o D-pad rola de seção em seção
     const [sectionIndex, setSectionIndex] = useState(0);
+    // O aviso de lembrete por cima assume a zona 'overlay' e é o dono das teclas
+    const { focusZone } = useFocusZone();
 
     useTVNavigation({
+        enabled: focusZone === 'content',
         onNavigate: (direction) => {
             if (direction === 'down') {
                 setSectionIndex(prev => Math.min(SECTIONS.length - 1, prev + 1));

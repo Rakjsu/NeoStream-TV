@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import {
     deviceReport,
     getErrorLog,
@@ -54,6 +55,8 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
     const speedAbortRef = useRef<AbortController | null>(null);
     // A lista de erros passa de 6 linhas e não há mouse pra rolar
     const errorsRef = useRef<HTMLDivElement>(null);
+    // O aviso de lembrete por cima assume a zona 'overlay' e é o dono das teclas
+    const { focusZone } = useFocusZone();
 
     useEffect(() => {
         return () => speedAbortRef.current?.abort();
@@ -96,6 +99,7 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
     }, [busy, runLatency, runSpeed, onClose]);
 
     useTVNavigation({
+        enabled: focusZone === 'content',
         onNavigate: (direction) => {
             if (direction === 'left') setActionIndex(prev => Math.max(0, prev - 1));
             else if (direction === 'right') setActionIndex(prev => Math.min(actions.length - 1, prev + 1));
@@ -201,7 +205,8 @@ interface QrBackupOverlayProps {
 }
 
 export function QrBackupOverlay({ onClose }: QrBackupOverlayProps) {
-    useTVNavigation({ onEnter: onClose, onBack: onClose });
+    const { focusZone } = useFocusZone();
+    useTVNavigation({ onEnter: onClose, onBack: onClose, enabled: focusZone === 'content' });
 
     // useState com inicializador preguicoso em vez de useMemo: gerar o QR e
     // caro e roda UMA vez: o compilador do React nao consegue provar a
