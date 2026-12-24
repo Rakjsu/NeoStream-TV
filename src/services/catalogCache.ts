@@ -241,13 +241,19 @@ export function clearCatalogCache(): void {
     }
 }
 
-/** Campos que o filtro Kids lê. Só entram quando o provedor mandou: com o
- *  cache inteiro cheio de `is_adult: undefined` a quota apertava à toa. */
+/** Campos que o filtro Kids lê, só quando mudam a decisão: ausência já vale como
+ *  "não adulto" e "sem categoria extra". Painel que manda is_adult 0 e
+ *  category_ids repetindo a categoria em TODO item encheria o cache à toa, e
+ *  quem está perto do teto perderia a abertura instantânea. */
 type MarcaDeAdulto = { is_adult?: number | string | boolean; category_ids?: Array<number | string> };
-function marcaDeAdulto(item: MarcaDeAdulto): MarcaDeAdulto {
+function marcaDeAdulto(item: MarcaDeAdulto & { category_id?: string }): MarcaDeAdulto {
     const marca: MarcaDeAdulto = {};
-    if (item.is_adult !== undefined && item.is_adult !== null) marca.is_adult = item.is_adult;
-    if (Array.isArray(item.category_ids) && item.category_ids.length > 0) marca.category_ids = item.category_ids;
+    const adulto = item.is_adult;
+    if (adulto === 1 || adulto === true || adulto === '1' || adulto === 'true') marca.is_adult = adulto;
+    if (Array.isArray(item.category_ids)) {
+        const extras = item.category_ids.filter(id => String(id) !== String(item.category_id));
+        if (extras.length > 0) marca.category_ids = extras;
+    }
     return marca;
 }
 

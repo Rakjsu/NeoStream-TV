@@ -1,8 +1,10 @@
-// Perfil Kids numa lista em que NENHUMA categoria foi reconhecida como
-// infantil: sem isto a grade ficava vazia e a criança (ou o adulto) achava que
-// a lista estava quebrada. Mostra o porquê e onde o adulto libera.
+// Perfil Kids numa lista em que NENHUMA categoria está liberada (nenhuma foi
+// reconhecida como infantil, ou o adulto bloqueou todas): sem isto a grade
+// ficava vazia e a criança (ou o adulto) achava que a lista estava quebrada.
+// Mostra o porquê e onde o adulto libera. Quando se aplica, SUBSTITUI o texto
+// genérico da grade vazia (children): "tente buscar por outro termo" seria falso.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../services/api';
 import { kidsFilter } from '../services/kidsFilter';
 import './KidsSemCategoriaAviso.css';
@@ -16,7 +18,7 @@ const DE_QUE: Record<Tipo, string> = {
     todos: '',
 };
 
-export function KidsSemCategoriaAviso({ tipo }: { tipo: Tipo }) {
+export function KidsSemCategoriaAviso({ tipo, children }: { tipo: Tipo; children?: ReactNode }) {
     const [sem, setSem] = useState(false);
 
     useEffect(() => {
@@ -37,12 +39,12 @@ export function KidsSemCategoriaAviso({ tipo }: { tipo: Tipo }) {
         return () => { vivo = false; };
     }, [tipo]);
 
-    if (!sem) return null;
+    if (!sem) return <>{children}</>;
     return (
         <div className="kids-sem-categoria" role="status">
-            <strong>Nenhuma categoria infantil{DE_QUE[tipo]} foi encontrada nesta lista.</strong>
+            <strong>Nenhuma categoria{DE_QUE[tipo]} liberada para o Kids nesta lista.</strong>
             <span className="kids-sem-categoria-dica">
-                Um adulto libera categorias em Configurações › Controle parental › Categorias do Kids.
+                Um adulto libera categorias em Configurações › Controle parental › Categorias que o Kids pode ver.
             </span>
         </div>
     );

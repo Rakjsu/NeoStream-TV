@@ -8,20 +8,24 @@ import { api } from '../services/api';
 import { profileService } from '../services/profileService';
 import { parentalService } from '../services/parentalService';
 import {
-    chaveDaCategoria, estadoDaCategoria, estaLiberada, liberadaPorPadrao, listaAtivaId,
+    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId,
     type EstadoDaCategoria,
 } from '../services/kidsFilter';
-import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTVNavigation, teclaAtualRepete } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import type { Category } from '../types';
 import './KidsCategoriasEditor.css';
 
 interface LinhaDeCategoria {
+    /** Chave do Map: separa a categoria adulta da comum de mesmo nome ("🔞 FILMES" x "FILMES") */
+    id: string;
     chave: string;
     nome: string;
     onde: string;
 }
 
 const LINHAS_VISIVEIS = 7;
+const SEM_LINHAS: LinhaDeCategoria[] = [];
 
 const ROTULO: Record<EstadoDaCategoria, string> = {
     adulta: '🔞 Adulta · sempre bloqueada',
@@ -33,19 +37,22 @@ const ROTULO: Record<EstadoDaCategoria, string> = {
 
 /** Junta as categorias de canais, filmes e séries numa lista só, pelo nome. */
 function juntar(grupos: Array<{ onde: string; categorias: Category[] }>): LinhaDeCategoria[] {
-    const porChave = new Map<string, { nome: string; onde: string[] }>();
+    const porChave = new Map<string, { chave: string; nome: string; onde: string[] }>();
     for (const { onde, categorias } of grupos) {
         for (const categoria of categorias) {
             const nome = (categoria.category_name || '').trim();
             const chave = chaveDaCategoria(nome);
             if (!chave) continue;
-            const achada = porChave.get(chave);
-            if (!achada) porChave.set(chave, { nome, onde: [onde] });
+            // Adulta e comum com a mesma chave não se fundem: senão a comum some
+            // dentro da adulta e o adulto não consegue liberá-la
+            const id = `${isAdultCategoryName(nome) ? 'a' : 'n'}:${chave}`;
+            const achada = porChave.get(id);
+            if (!achada) porChave.set(id, { chave, nome, onde: [onde] });
             else if (!achada.onde.includes(onde)) achada.onde.push(onde);
         }
     }
     return [...porChave.entries()]
-        .map(([chave, v]) => ({ chave, nome: v.nome, onde: v.onde.join(' · ') }))
+        .map(([id, v]) => ({ id, chave: v.chave, nome: v.nome, onde: v.onde.join(' · ') }))
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
@@ -66,7 +73,8 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
 
     useEffect(() => {
         let vivo = true;
-        const ler = <T,>(pedido: Promise<T[]>): Promise<T[]> => pedido.catch(() => [] as T[]);
+        let falhas = 0;
+        const ler = <T,>(pedido: Promise<T[]>): Promise<T[]> => pedido.catch(() => { falhas++; return [] as T[]; });
         Promise.all([
             ler(api.getLiveCategories()), ler(api.getVodCategories()), ler(api.getSeriesCategories()),
         ]).then(([canais, filmes, series]) => {
@@ -77,7 +85,8 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                 { onde: 'Séries', categorias: series },
             ]);
             setLinhas(juntas);
-            setFalhou(juntas.length === 0);
+            // Falhou só quando os três pedidos falharam; lista sem categorias é outro caso
+            setFalhou(falhas === 3);
         });
         return () => { vivo = false; };
     }, []);
@@ -88,14 +97,19 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
         return { liberadas: new Set(g.liberadas), bloqueadas: new Set(g.bloqueadas) };
     }, [perfil, listaId, versao]);
 
-    const lista = linhas ?? [];
-    const focoSeguro = Math.min(foco, Math.max(0, lista.length - 1));
-    const liberadas = lista.filter(l => estaLiberada(estadoDaCategoria(l.nome, escolhas))).length;
+    const lista = linhas ?? SEM_LINHAS;
+    const focoSeguro = Math.max(0, Math.min(foco, lista.length - 1));
+    // Uma vez por mudança de lista ou de escolha: mover o foco não refaz as regex
+    const estados = useMemo(() => lista.map(l => estadoDaCategoria(l.nome, escolhas)), [lista, escolhas]);
+    const liberadas = useMemo(() => estados.filter(estaLiberada).length, [estados]);
+    // O aviso de lembrete assume a zona 'overlay': o OK dele não pode mexer aqui por baixo
+    const { focusZone } = useFocusZone();
 
     useTVNavigation({
+        enabled: focusZone !== 'overlay',
         onNavigate: (direcao) => {
             if (direcao === 'up') setFoco(Math.max(0, focoSeguro - 1));
-            else if (direcao === 'down') setFoco(Math.min(lista.length - 1, focoSeguro + 1));
+            else if (direcao === 'down') setFoco(Math.max(0, Math.min(lista.length - 1, focoSeguro + 1)));
             else if (perfisKids.length > 1) {
                 setPerfilIndex(prev => direcao === 'left'
                     ? Math.max(0, prev - 1)
@@ -104,11 +118,13 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
         },
         onPage: (direcao) => setFoco(direcao === 'up'
             ? Math.max(0, focoSeguro - LINHAS_VISIVEIS)
-            : Math.min(lista.length - 1, focoSeguro + LINHAS_VISIVEIS)),
+            : Math.max(0, Math.min(lista.length - 1, focoSeguro + LINHAS_VISIVEIS))),
         onEnter: () => {
+            // OK segurado (inclusive o que abriu o editor) não alterna permissão
+            if (teclaAtualRepete()) return;
             const linha = lista[focoSeguro];
             if (!linha || !perfil) return;
-            const estado = estadoDaCategoria(linha.nome, escolhas);
+            const estado = estados[focoSeguro];
             if (estado === 'adulta') {
                 setAviso('Categoria adulta: o Kids nunca mostra.');
                 return;
@@ -153,16 +169,17 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                         {linhas !== null && !falhou && (
                             <>
                                 <p className="kids-cats-sub">
-                                    {liberadas} de {lista.length} categorias liberadas
-                                    {liberadas === 0 ? ' · nenhuma foi reconhecida como infantil: libere as que quiser abaixo' : ''}
+                                    {lista.length === 0
+                                        ? 'Esta lista não trouxe nenhuma categoria.'
+                                        : `${liberadas} de ${lista.length} categorias liberadas${liberadas === 0 ? ' · nenhuma liberada para o Kids: libere as que quiser abaixo' : ''}`}
                                 </p>
                                 <ul className="kids-cats-lista">
                                     {visiveis.map((linha, i) => {
-                                        const estado = estadoDaCategoria(linha.nome, escolhas);
+                                        const estado = estados[inicio + i];
                                         const focada = inicio + i === focoSeguro;
                                         return (
                                             <li
-                                                key={linha.chave}
+                                                key={linha.id}
                                                 className={`kids-cats-linha ${focada ? 'focused' : ''} ${estaLiberada(estado) ? 'liberada' : 'bloqueada'}`}
                                             >
                                                 <span className="kids-cats-nome">{linha.nome}</span>

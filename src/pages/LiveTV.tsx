@@ -1246,9 +1246,10 @@ export function LiveTV() {
                         {/* O texto vem do filtro que esvaziou a grade: "tente
                             buscar" pra quem não digitou nada fazia o 📅 ligado
                             parecer o provedor perdendo os canais (T128) */}
-                        <p>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0]}</p>
-                        <span>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1]}</span>
-                        <KidsSemCategoriaAviso tipo="live" />
+                        <KidsSemCategoriaAviso tipo="live">
+                            <p>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0]}</p>
+                            <span>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1]}</span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
                     <div className="channels-grid" ref={janela.gradeRef}>

@@ -47,7 +47,7 @@ describe('nomes adultos que escapavam da lista (item 17)', () => {
 describe('Kids só mostra o que é de criança (item 53)', () => {
     const categorias = [
         cat('1', 'INFANTIS'), cat('2', 'FILMES | TERROR'), cat('3', 'Cartoon Network'),
-        cat('4', 'ANIMAÇÃO ADULTA'), cat('5', 'LANÇAMENTOS 2024'), cat('6', 'Disney+'),
+        cat('4', 'ANIMAÇÃO ADULTA'), cat('5', 'LANÇAMENTOS 2024'), cat('6', 'Disney Junior'),
     ];
     const itens = categorias.map((c, i) => ({ category_id: c.category_id, name: `item${i + 1}` }));
 
@@ -55,7 +55,7 @@ describe('Kids só mostra o que é de criança (item 53)', () => {
         kids();
         const saida = kidsFilter.apply(itens, categorias);
         expect(saida.items.map(i => i.name)).toEqual(['item1', 'item3', 'item6']);
-        expect(saida.categories.map(c => c.category_name)).toEqual(['INFANTIS', 'Cartoon Network', 'Disney+']);
+        expect(saida.categories.map(c => c.category_name)).toEqual(['INFANTIS', 'Cartoon Network', 'Disney Junior']);
     });
 
     it('perfil normal passa reto', () => {
@@ -88,7 +88,7 @@ describe('Kids só mostra o que é de criança (item 53)', () => {
 
     it('o adulto bloqueia uma categoria que era liberada por padrão', () => {
         kids();
-        parentalService.setKidsEscolha('k1', 'lista-1', chaveDaCategoria('Disney+'), 'bloquear');
+        parentalService.setKidsEscolha('k1', 'lista-1', chaveDaCategoria('Disney Junior'), 'bloquear');
         expect(kidsFilter.apply(itens, categorias).items.map(i => i.name)).toEqual(['item1', 'item3']);
     });
 
@@ -148,7 +148,7 @@ describe('selo is_adult e category_ids (item 17)', () => {
 
     it('a poda do cache em disco guarda is_adult e category_ids quando o provedor manda', () => {
         const live = trimLive({ num: 1, name: 'c', stream_id: 1, stream_icon: '', category_id: '1', epg_channel_id: '', tv_archive: 0, is_adult: 1, category_ids: [1, 2] });
-        expect(live).toMatchObject({ is_adult: 1, category_ids: [1, 2] });
+        expect(live).toMatchObject({ is_adult: 1, category_ids: [2] });
         const vod = trimVod({ num: 1, name: 'f', stream_id: 1, stream_icon: '', category_id: '1', rating: '', rating_5based: 0, added: '', container_extension: 'mp4', is_adult: '1' });
         expect(vod).toMatchObject({ is_adult: '1' });
         const serie = trimSeries({ num: 1, name: 's', series_id: 1, cover: '', category_id: '1', rating: '', rating_5based: 0, last_modified: '', category_ids: ['2'] });

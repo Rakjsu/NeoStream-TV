@@ -24,6 +24,7 @@ beforeEach(() => {
     clearSearchCatalogCache();
     kidsAgora = false;
     vi.spyOn(kidsFilter, 'isKidsActive').mockImplementation(() => kidsAgora);
+    vi.spyOn(kidsFilter, 'assinatura').mockImplementation(() => (kidsAgora ? 'k1|lista|{}' : ''));
     vi.spyOn(kidsFilter, 'getEscolhas').mockReturnValue({ liberadas: new Set(), bloqueadas: new Set() });
     vi.spyOn(api, 'getLiveStreams').mockResolvedValue([]);
     vi.spyOn(api, 'getSeries').mockResolvedValue([]);

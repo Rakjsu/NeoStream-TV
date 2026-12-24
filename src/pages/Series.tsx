@@ -789,13 +789,14 @@ export function Series() {
                 {filteredSeries.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">🍿</div>
-                        <p>Nenhuma série encontrada</p>
-                        <span>
-                            {filtrosLigados.length > 0
-                                ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
-                                : 'Tente buscar por outro termo'}
-                        </span>
-                        <KidsSemCategoriaAviso tipo="series" />
+                        <KidsSemCategoriaAviso tipo="series">
+                            <p>Nenhuma série encontrada</p>
+                            <span>
+                                {filtrosLigados.length > 0
+                                    ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
+                                    : 'Tente buscar por outro termo'}
+                            </span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
                     <div className="series-grid" ref={janela.gradeRef}>

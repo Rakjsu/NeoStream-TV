@@ -36,8 +36,11 @@ describe('Kids sem nenhuma categoria infantil reconhecida', () => {
     it('Filmes explica que nenhuma categoria infantil foi achada e onde o adulto libera', async () => {
         vi.spyOn(api, 'getVodCategories').mockResolvedValue([cat('1', 'FILMES | TERROR'), cat('2', 'LANÇAMENTOS')]);
         render(<Movies />);
-        expect(await screen.findByText(/Nenhuma categoria infantil de filmes foi encontrada/)).toBeTruthy();
-        expect(screen.getByText(/Controle parental/)).toBeTruthy();
+        expect(await screen.findByText(/Nenhuma categoria de filmes liberada para o Kids/)).toBeTruthy();
+        expect(screen.getByText(/Categorias que o Kids pode ver/)).toBeTruthy();
+        // A causa genérica seria falsa aqui: ninguém buscou nada
+        expect(document.body.textContent).not.toContain('Tente buscar por outro termo');
+        expect(document.body.textContent).not.toContain('Nenhum filme encontrado');
         expect(document.body.textContent).not.toContain('Filme de Terror');
     });
 
@@ -46,6 +49,6 @@ describe('Kids sem nenhuma categoria infantil reconhecida', () => {
         render(<Movies />);
         expect(await screen.findByText('Lançamento')).toBeTruthy();
         expect(document.body.textContent).not.toContain('Filme de Terror');
-        expect(screen.queryByText(/Nenhuma categoria infantil/)).toBeNull();
+        expect(screen.queryByText(/liberada para o Kids/)).toBeNull();
     });
 });

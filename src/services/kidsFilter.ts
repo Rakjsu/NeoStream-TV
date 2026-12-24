@@ -10,17 +10,21 @@
 import { profileService } from './profileService';
 import { parentalService } from './parentalService';
 import { playlistService } from './playlistService';
-import { generoDaCategoria } from './catalogGenres';
+import { normalizarUrlDoServidor } from './api';
 import type { Category } from '../types';
 
 /** Minúsculas, sem acento, pontuação e '_' viram espaço: "XXX_HD" → "xxx hd". */
 export function chaveDaCategoria(name: string): string {
-    return (name || '')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[̀-ͯ]/g, '')
+    // NFKD também converte letra estilizada ("𝐈𝐍𝐅𝐀𝐍𝐓𝐈𝐋") e largura cheia em letra
+    // comum, e vem ANTES do toLowerCase: a maiúscula estilizada não tem minúscula.
+    const bruto = (name || '').normalize('NFKD').toLowerCase().trim();
+    const chave = bruto
+        .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, ' ')
         .trim();
+    // Cirílico, árabe, só emoji: nada sobra em a-z0-9 e a categoria sumiria da
+    // lista do adulto. Sem letra latina, vale o próprio nome aparado.
+    return chave || bruto.replace(/\s+/g, ' ');
 }
 
 // Cuidado com falsos positivos: /sex/ solto casaria "Sexta"/"Essex", "18" solto
@@ -32,12 +36,13 @@ const ADULT_PATTERNS = [
     /(^| )xxx/,
     /(^| )x ?rated( |$)/,
     /(^| )(sex|sexo|sexy)( |$)/,
+    /brasileirinha|sexprive|sex prive/,
     /(^| )18( |anos|$)/,
     /maiores de 18|somente maiores|so maiores|apenas maiores/,
     // "hot" só como o nome inteiro da categoria (com prefixo de seção ou
     // qualidade) ou em "canais hot"
     /^(canais |filmes |series |vod |tv )?hot( 4k| hd| fhd| uhd)?$/,
-    /(^| )canais hot( |$)/,
+    /(^| )cana(l|is) hot( |$)/,
 ];
 
 // "A D U L T O": letras soltas viram a palavra antes de olhar os padrões.
@@ -53,11 +58,48 @@ export function isAdultCategoryName(name: string): boolean {
     return ADULT_PATTERNS.some(pattern => pattern.test(chave));
 }
 
+// Pistas de Infantil e Animação (nomes comuns de canais e coleções de listas IPTV
+// do Brasil, de Portugal, em espanhol e em inglês). Ficam AQUI e não na tabela de
+// gêneros do catálogo: esta lista decide o que uma criança vê, a outra só o chip
+// de gênero do adulto. Casam pelo nome normalizado, como palavra inteira (com até
+// duas letras de flexão: "desenhos", "infantis").
+const PISTAS_KIDS = [
+    'infantil', 'infantis', 'infantiles', 'infantojuvenil', 'infanto juvenil', 'kids', 'kid', 'crianca', 'ninos',
+    'children', 'miudos', 'baby', 'bebe',
+    'animacao', 'animacoes', 'animation', 'animated', 'animado', 'animacion', 'desenho', 'dibujos', 'cartoon', 'toon', 'toons',
+    'disney', 'pixar', 'dreamworks', 'nickelodeon', 'nick', 'nick jr', 'cartoonito', 'cartoon network', 'discovery kids', 'gloob',
+    'gloobinho', 'boomerang', 'zoo moo', 'zoomoo', 'tooncast', 'clan', 'baby tv', 'babytv', 'panda', 'biggs', 'ra tim bum', 'ratimbum',
+    'mundo bita', 'turma da monica', 'galinha pintadinha', 'peppa', 'patrulha canina', 'paw patrol', 'cocomelon', 'bluey', 'masha',
+    'pocoyo', 'bob esponja', 'spongebob', 'familia', 'family',
+];
+// Se qualquer uma destas aparece, a categoria NÃO entra sozinha, mesmo com pista
+// infantil em outra posição ("DISNEY+ | TERROR", "ANIMAÇÃO +16").
+const PISTAS_DE_VETO = [
+    'terror', 'horror', 'crime', 'policial', 'suspense', 'thriller', 'misterio', 'mystery', 'guerra', 'belico',
+    '16', 'maiores', 'family guy', 'south park', 'american dad',
+];
+
+const regexDePista = new Map<string, RegExp>();
+function temPista(chave: string, pista: string): boolean {
+    let regex = regexDePista.get(pista);
+    if (!regex) {
+        regex = new RegExp(`(^| )${pista}[a-z]{0,2}( |$)`);
+        regexDePista.set(pista, regex);
+    }
+    return regex.test(chave);
+}
+
+// Nome do SERVIÇO (Disney+, Star+) é o catálogo inteiro dele, com títulos 16 e 18.
+// Só entra sozinho se houver outra pista infantil ("Disney+ Kids").
+const NOME_DE_SERVICO = /disney\s*(\+|plus)|star\s*(\+|plus)/;
+
 /** A categoria entra no Kids sem o adulto fazer nada? (Infantil ou Animação) */
 export function liberadaPorPadrao(name: string): boolean {
     if (isAdultCategoryName(name)) return false;
-    const genero = generoDaCategoria(name);
-    return genero === 'infantil' || genero === 'animacao';
+    const chave = chaveDaCategoria(name);
+    if (PISTAS_DE_VETO.some(pista => temPista(chave, pista))) return false;
+    const servico = NOME_DE_SERVICO.test((name || '').toLowerCase());
+    return PISTAS_KIDS.some(pista => !(servico && pista === 'disney') && temPista(chave, pista));
 }
 
 export type EstadoDaCategoria = 'adulta' | 'liberada' | 'bloqueada' | 'padrao-liberada' | 'padrao-bloqueada';
@@ -79,9 +121,22 @@ export function estaLiberada(estado: EstadoDaCategoria): boolean {
     return estado === 'liberada' || estado === 'padrao-liberada';
 }
 
-/** Lista (playlist) ativa: a escolha do adulto vale por lista. */
+/**
+ * Lista (playlist) ativa: a escolha do adulto vale por lista. A chave sai da URL
+ * e do usuário (sem a senha, e sem gravar o usuário em claro), não do id da
+ * playlist: quem sai da conta e entra de novo ganha id novo, e o que o adulto
+ * bloqueou voltaria a aparecer no Kids sem aviso.
+ */
 export function listaAtivaId(): string {
-    return playlistService.getActiveId() || 'default';
+    const id = playlistService.getActiveId();
+    const entrada = id ? playlistService.list().find(p => p.id === id) : undefined;
+    if (!entrada) return id || 'default';
+    let url = entrada.url;
+    try { url = normalizarUrlDoServidor(entrada.url); } catch { /* fica a URL como veio */ }
+    const texto = `${url}|${entrada.username}`;
+    let h = 5381;
+    for (let i = 0; i < texto.length; i++) h = ((h * 33) ^ texto.charCodeAt(i)) >>> 0;
+    return `lista-${h.toString(36)}`;
 }
 
 function escolhasDoPerfil(perfilId: string | undefined, listaId: string): EscolhasAtivas {
@@ -104,6 +159,18 @@ export const kidsFilter = {
     /** O que o adulto escolheu para o perfil ativo nesta lista. */
     getEscolhas(): EscolhasAtivas {
         return escolhasDoPerfil(profileService.getActiveProfile()?.id, listaAtivaId());
+    },
+
+    /**
+     * Etiqueta do que este perfil enxerga: '' para quem não é Kids; para o Kids,
+     * perfil + lista + escolhas do adulto. Cache de catálogo filtrado tem de
+     * carregar isto: o filtro muda com o perfil e com a edição do adulto.
+     */
+    assinatura(): string {
+        const perfil = profileService.getActiveProfile();
+        if (!perfil?.isKids) return '';
+        const listaId = listaAtivaId();
+        return `${perfil.id}|${listaId}|${JSON.stringify(parentalService.getKidsEscolhas(perfil.id, listaId))}`;
     },
 
     /** Ids das categorias ADULTAS (sempre calculável; só APLICAR quando kids). */

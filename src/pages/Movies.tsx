@@ -864,13 +864,14 @@ export function Movies() {
                 {filteredStreams.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">🎬</div>
-                        <p>Nenhum filme encontrado</p>
-                        <span>
-                            {filtrosLigados.length > 0
-                                ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
-                                : 'Tente buscar por outro termo'}
-                        </span>
-                        <KidsSemCategoriaAviso tipo="vod" />
+                        <KidsSemCategoriaAviso tipo="vod">
+                            <p>Nenhum filme encontrado</p>
+                            <span>
+                                {filtrosLigados.length > 0
+                                    ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
+                                    : 'Tente buscar por outro termo'}
+                            </span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
                     <div className="movies-grid" ref={janela.gradeRef}>
