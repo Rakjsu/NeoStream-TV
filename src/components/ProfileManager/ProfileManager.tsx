@@ -567,6 +567,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
                     <button
                         className={`pm-close-btn ${closeButtonFocused ? 'focused' : ''}`}
                         onClick={onClose}
+                        aria-label="Fechar"
                     >
                         X
                     </button>
