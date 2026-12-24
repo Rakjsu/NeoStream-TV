@@ -77,6 +77,16 @@ describe('Guia de Voz', () => {
         expect(regiao()?.textContent).toBe('Filmes recentes');
     });
 
+    it('GUIA e INFO levam o foco a outra camada: o guia de voz fala também', () => {
+        guiaDeVoz('on');
+        render(<Tela />);
+
+        tecla('Guide', 0);
+        act(() => { vi.advanceTimersByTime(200); });
+
+        expect(regiao()?.textContent).toBe('Canal Globo, ao vivo');
+    });
+
     it('desligado: nenhuma região, nenhum timer', () => {
         guiaDeVoz('off');
         render(<Tela />);

@@ -32,7 +32,7 @@ import { accountService } from './services/accountService';
 import { bootLastChannel } from './services/liveExtras';
 import { reminderService, type Reminder } from './services/reminderService';
 import { FocusContext, type FocusZone } from './contexts/FocusContext';
-import { useTVNavigation } from './hooks/useTVNavigation';
+import { useTVNavigation, aprenderCodigoDaTecla } from './hooks/useTVNavigation';
 import { useExitPrompt } from './hooks/useExitPrompt';
 import { themeService } from './services/themeService';
 import { a11yService } from './services/a11yService';
@@ -64,16 +64,29 @@ const TIZEN_KEYS = [
   // O player trata estas no seek/troca de episódio (item 38) — sem registrar
   // aqui, o pressionamento nunca chega ao web app na TV real
   'MediaRewind', 'MediaFastForward', 'MediaTrackPrevious', 'MediaTrackNext',
+  // GUIA e INFO: abrem o guia e a agenda do canal na TV ao vivo
+  'Guide', 'Info',
 ];
 
 function registerTizenKeys() {
-  const tizen = (window as unknown as { tizen?: { tvinputdevice?: { registerKey: (key: string) => void } } }).tizen;
+  const tizen = (window as unknown as {
+    tizen?: { tvinputdevice?: { registerKey: (key: string) => void; getKey?: (key: string) => { code?: number } | null } };
+  }).tizen;
   if (!tizen?.tvinputdevice) return;
   for (const key of TIZEN_KEYS) {
     try {
       tizen.tvinputdevice.registerKey(key);
     } catch {
       // Tecla não suportada nesse modelo — segue o baile
+      continue;
+    }
+    // O código de GUIA/INFO é a TV quem diz: o número muda de modelo para modelo
+    if (key === 'Guide' || key === 'Info') {
+      try {
+        aprenderCodigoDaTecla(key, tizen.tvinputdevice.getKey?.(key)?.code);
+      } catch {
+        // Sem getKey: resta o nome da tecla (event.key)
+      }
     }
   }
 }

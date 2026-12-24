@@ -155,6 +155,7 @@ export function ChannelAgendaOverlay({ channel, onClose, onPlay, onPlayArchive, 
             }
         },
         onBack: onClose,
+        onAction: (acao) => { if (acao === 'info') onClose(); },
         // O aviso de lembrete assume a zona 'overlay': o OK dele não pode
         // agir, por baixo, na agenda
         enabled: focusZone === 'content',
