@@ -594,6 +594,9 @@ export function MyList({ onNavigate }: MyListProps) {
                         key={`${item.type}-${item.id}`}
                         className={`card ${removingId === item.id ? 'removing' : ''} ${noConteudo && focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
                         style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
+                        // O Guia de Voz lê o card em foco (os botões nunca recebem foco):
+                        // sem o nome, falava os emojis do overlay junto do título
+                        aria-label={`${item.title}${item.year ? `, ${item.year}` : ''}, ${item.type === 'movie' ? 'filme' : 'série'}`}
                         onClick={() => openItem(item)}
                     >
                         {/* A capa só existe com o card perto da tela: `loading="lazy"`

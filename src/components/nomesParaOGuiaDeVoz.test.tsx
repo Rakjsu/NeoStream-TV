@@ -6,7 +6,7 @@
 // O nome é o que o leitor de tela calcula, não o texto do arquivo.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
+import { render, cleanup, screen, act, waitFor } from '@testing-library/react';
 import { installFakeStorage } from '../testing/fakeStorage';
 import { storage } from '../services/storage';
 import { FocusContext } from '../contexts/FocusContext';
@@ -66,5 +66,44 @@ describe('nomes dos botões de ícone para o Guia de Voz', () => {
         render(<FocusContext.Provider value={foco}><MyList /></FocusContext.Provider>);
         expect(screen.getByRole('button', { name: 'Remover Duna da lista', hidden: true })).not.toBeNull();
         expect(screen.getByRole('button', { name: 'Assistir Duna', hidden: true })).not.toBeNull();
+    });
+});
+
+// O que a TV FALA não é o nome calculado pelo jsdom: o Guia de Voz lê o
+// aria-label do elemento em foco ou, na falta, o texto visível dele.
+describe('o que o Guia de Voz fala', () => {
+    const fala = () => document.getElementById('ns-guia-de-voz')?.textContent ?? '';
+    const tecla = (keyCode: number) => act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '', keyCode, bubbles: true, cancelable: true }));
+    });
+
+    beforeEach(() => {
+        (window as unknown as { webapis: unknown }).webapis = {
+            tvinfo: { TvInfoMenuKey: { VOICE_GUIDE_KEY: 'vg' }, getMenuValue: () => 'on' },
+        };
+    });
+    afterEach(() => {
+        delete (window as unknown as { webapis?: unknown }).webapis;
+        document.getElementById('ns-guia-de-voz')?.remove();
+    });
+
+    it('ficha: no "Assistir Depois" não lê o + do ícone', async () => {
+        render(
+            <ContentDetailModal
+                isOpen onClose={() => { /* */ }} contentId="5" contentType="movie"
+                contentData={{ name: 'F', cover: '' }} onPlay={() => { /* */ }}
+            />
+        );
+        tecla(39); // → do Assistir para o Assistir Depois
+        await waitFor(() => expect(fala()).not.toBe(''));
+        expect(fala()).toBe('Assistir Depois');
+    });
+
+    it('Minha Lista: o card em foco fala título, ano e tipo, sem os emojis do overlay', async () => {
+        storage.addWatchLater({ id: '9', type: 'movie', title: 'Duna', year: '2021' });
+        render(<FocusContext.Provider value={foco}><MyList /></FocusContext.Provider>);
+        tecla(40); // ↓ da barra de ações para o primeiro card
+        await waitFor(() => expect(fala()).not.toBe(''));
+        expect(fala()).toBe('Duna, 2021, filme');
     });
 });
