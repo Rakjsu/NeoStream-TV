@@ -260,7 +260,7 @@ function adotar(c: Ctx): void {
     // lugar certo; buscar a posição guardada na falha desfaria o pulo da pessoa.
     if (deAberta) e.posRetomar = null;
     const alvo = e.posRetomar;
-    if (deAberta && e.vigia) e.vigia = { ...e.vigia, paradoMs: 0, ticks: 0 };
+    if (deAberta && e.vigia) { medirNoEvento(e, c.s); e.vigia = { ...e.vigia!, paradoMs: 0, ticks: 0 }; }
     else novoVigia(c, alvo ?? undefined);
     if (alvo != null) {
         c.fx.push({ tipo: 'buscar', pos: alvo });
@@ -312,6 +312,35 @@ function standby(c: Ctx): void {
     c.fx.push({ tipo: 'soltar', tudo: true });
 }
 
+/** Conta a imagem andada e parada desde a última medida. O tick e toda falha/adoção passam por aqui. */
+function medir(e: Estado, s: Instante): void {
+    const v = e.vigia;
+    if (!v) return;
+    const dt = Math.max(0, s.t - v.t);
+    let parado = v.paradoMs;
+    let andando = v.andandoMs;
+    if (s.paused || s.fim) {
+        // O play() que a TV recusou não vira laço de recarga: a pessoa destrava com OK
+        parado = 0;
+        andando = 0;
+    } else if (Math.abs(s.pos - v.pos) > 0.1) {
+        // Salto para trás (a pessoa procurando uma cena) não é imagem contínua, nem travamento
+        // só conta a imagem que de fato andou: um tick com 0,2 s de imagem não vale 4 s
+        andando = s.pos > v.pos ? andando + Math.min(dt, (s.pos - v.pos) * 1000) : 0;
+        parado = 0;
+    } else {
+        // O 1º tick da carga só registra a posição: o primeiro quadro pode demorar
+        if (v.ticks > 0) parado += dt;
+        andando = 0;
+    }
+    e.vigia = { t: s.t, pos: s.pos, paradoMs: parado, andandoMs: andando, ticks: v.ticks + 1 };
+}
+
+/** Fora do tick: só mede com 1 s de intervalo, para o passo ser maior que o ruído do relógio. */
+function medirNoEvento(e: Estado, s: Instante): void {
+    if (e.vigia && s.t - e.vigia.t >= 1000) medir(e, s);
+}
+
 /** Única porta de entrada de falha. Só é chamada com fase 'carregando' ou 'aberta'. */
 function falhar(c: Ctx, causa: Causa, origem: 'timer' | 'pipeline', hls = false): void {
     const { e, s } = c;
@@ -325,9 +354,12 @@ function falhar(c: Ctx, causa: Causa, origem: 'timer' | 'pipeline', hls = false)
     // Primeira falha de rede do hls.js com o vídeo aberto: o buffer ainda segura
     // a imagem e uma oscilação curta se resolve religando a carga, sem recarga.
     // (não com a imagem já parada há STALL_MS: aí a falha conta, senão o laço religar/trecho não tem fim)
-    const v = e.vigia;
-    const imagemParada = !!v && !s.paused && !s.fim && Math.abs(s.pos - v.pos) <= 0.1
-        && v.paradoMs + (s.t - v.t) >= STALL_MS;
+    // O religar troca o timer do vigia pelo dele: sem medir aqui, falhas seguidas nunca o deixariam olhar
+    if (e.fase === 'aberta' && e.vigia) {
+        medirNoEvento(e, s);
+        if (saudavel(e, s)) zerarCiclo(e);
+    }
+    const imagemParada = !!e.vigia && e.vigia.paradoMs >= STALL_MS;
     if (causa === 'network' && hls && e.fase === 'aberta' && !e.religou && !imagemParada) {
         e.religou = true;
         armar(c, 'religar', RELIGAR_MS);
@@ -395,24 +427,8 @@ function tick(c: Ctx): void {
     // Erro de decodificação com o vídeo já pausado pelo navegador: o hls.js só o
     // percebe ao anexar o próximo trecho, que não vem com o buffer cheio.
     if (s.erro) { falhar(c, 'media', 'timer'); return; }
-    const dt = Math.max(0, s.t - v.t);
-    let parado = v.paradoMs;
-    let andando = v.andandoMs;
-    if (s.paused || s.fim) {
-        // O play() que a TV recusou não vira laço de recarga: a pessoa destrava com OK
-        parado = 0;
-        andando = 0;
-    } else if (Math.abs(s.pos - v.pos) > 0.1) {
-        // Salto para trás (a pessoa procurando uma cena) não é imagem contínua, nem travamento
-        // só conta a imagem que de fato andou: um tick com 0,2 s de imagem não vale 4 s
-        andando = s.pos > v.pos ? andando + Math.min(dt, (s.pos - v.pos) * 1000) : 0;
-        parado = 0;
-    } else {
-        // O 1º tick da carga só registra a posição: o primeiro quadro pode demorar
-        if (v.ticks > 0) parado += dt;
-        andando = 0;
-    }
-    e.vigia = { t: s.t, pos: s.pos, paradoMs: parado, andandoMs: andando, ticks: v.ticks + 1 };
+    medir(e, s);
+    const parado = e.vigia!.paradoMs;
 
     const canalAoVivo = e.vivo && e.fonte === 'principal';
     // Arquivo e replay com byte chegando (conexão lenta, não travada) ganham prazo

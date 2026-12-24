@@ -1245,4 +1245,52 @@ describe('ajustes da 6ª revisão (cada achado, uma sequência)', () => {
         sim.enviar({ tipo: 'pessoa_pulou', pos: 1832 });
         expect(sim.e.posRetomar).toBe(1832);
     });
+
+    it('canal saudável com a imagem sempre andando: falha a cada 10 s e trecho 6,5 s depois nunca o derruba', () => {
+        const sim = new Sim({ vivo: true });
+        sim.abrir();
+        for (let i = 0; i < 40; i++) {
+            sim.lista = i;
+            sim.falha('network', true); // religar leve (5 s)
+            sim.avancar(6500, true); // o religar vence, a espera 1/4 nasce com o vídeo aberto
+            sim.lista = i + 0.5; // a lista andou
+            sim.enviar({ tipo: 'byte', trecho: true }); // trecho tardio: adota
+            sim.avancar(3500, true);
+            expect(sim.e.fase).toBe('aberta');
+        }
+        expect(sim.foi('recarregar')).toBe(false);
+        expect(sim.foi('desistir')).toBe(false);
+    });
+
+    it('a imagem anda 1,5 s depois do último tick e para: recusas a cada 3 s com trecho no meio contam falha', () => {
+        const sim = new Sim({ vivo: false });
+        sim.abrir();
+        sim.avancar(VIGIA_MS, true); // tick com a imagem andando
+        sim.avancar(1500, true); // anda mais um pouco sem tick e então congela
+        sim.paused = false;
+        for (let i = 0; i < 60 && sim.e.tentativa === 0; i++) {
+            sim.falha('network', true);
+            sim.enviar({ tipo: 'byte', trecho: true });
+            sim.avancar(3000); // imagem parada
+        }
+        expect(sim.e.tentativa).toBeGreaterThan(0);
+    });
+
+    it('10 s de imagem, congela 6 s e 1 s de imagem depois do trecho tardio: a imagem andada antes da falha não vale como saúde', () => {
+        const sim = new Sim({ vivo: true });
+        sim.abrir();
+        let desistiu = false;
+        for (let i = 0; i < 12 && !desistiu; i++) {
+            sim.avancar(10000, true); // imagem andando (menos que SAUDE_MS)
+            sim.lista = i;
+            sim.falha('network', true);
+            sim.avancar(6000); // a imagem congela no religar (o buffer acabou)
+            sim.lista = i + 0.5;
+            sim.enviar({ tipo: 'byte', trecho: true }); // trecho tardio: adota
+            sim.avancar(1000, true); // 1 s de imagem
+            sim.avancar(1000);
+            desistiu = sim.foi('desistir');
+        }
+        expect(sim.e.tentativa + (desistiu ? 99 : 0)).toBeGreaterThan(1);
+    });
 });

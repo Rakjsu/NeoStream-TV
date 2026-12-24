@@ -395,6 +395,11 @@ export function VideoPlayer({
     useEffect(() => {
         resumeAppliedRef.current = false;
         setIsBehindLive(false);
+        // Pulo ainda não confirmado (450 ms) é do conteúdo que saiu
+        if (seekCommitRef.current) clearTimeout(seekCommitRef.current);
+        seekCommitRef.current = null;
+        seekTargetRef.current = null;
+        setSeekDisplay(null);
     }, [src]);
 
     // Atrás do vivo? (pausou/atrasou num canal ao vivo → botão AO VIVO)

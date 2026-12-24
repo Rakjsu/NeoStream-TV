@@ -318,3 +318,28 @@ describe('trocar de canal zera os contadores de fora da máquina', () => {
         expect((ultimo() as unknown as { recuperacoes: number }).recuperacoes).toBe(0);
     });
 });
+
+describe('trocar de episódio zera o pulo ainda não confirmado', () => {
+    it('⏩ pressionado e episódio trocado dentro dos 450 ms: o episódio novo abre no começo', () => {
+        const EP1 = 'http://provedor.invalid/series/u/s/1.mp4';
+        const EP2 = 'http://provedor.invalid/series/u/s/2.mp4';
+        const props = { title: 'Ep', isLive: false, autoPlay: true, contentType: 'series' as const, onClose: () => {} };
+        const { rerender } = render(<VideoPlayer src={EP1} {...props} />);
+        const video = document.querySelector('video')!;
+        Object.defineProperty(video, 'paused', { configurable: true, get: () => pausado });
+        let posicao = 0;
+        Object.defineProperty(video, 'currentTime', { configurable: true, get: () => posicao, set: (v: number) => { posicao = v; } });
+        comDuracao(video, 3000);
+        posicao = 2000;
+        evento(video, 'loadedmetadata');
+        evento(video, 'playing');
+        tecla('ArrowUp', 38);
+        for (let i = 0; i < 3; i++) tecla('ArrowRight', 39);
+        passar(200);
+        rerender(<VideoPlayer src={EP2} {...props} />);
+        posicao = 0;
+        passar(600);
+        evento(video, 'loadedmetadata');
+        expect(posicao, 'o episódio novo herdou o pulo do anterior').toBe(0);
+    });
+});

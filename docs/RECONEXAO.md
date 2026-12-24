@@ -93,3 +93,13 @@ o executor tem fila (evento que chega durante a execução, como o `loadedmetada
 - **Primeira carga** vale também para recargas sem falha de canal que já tocou (`!recuperou`): VOLTAR AO VIVO,
   volta do standby e "Tentar de novo". A tecla MediaPause pausa também em `carregando` com `quer = tocar`.
 - **`pessoa_pulou` na fase `erro`** atualiza `posRetomar`: o OK reabre no ponto novo.
+
+## Ajustes da 7ª revisão
+
+- **A imagem é medida também nos eventos**, não só no tick de 4 s (`medir`/`medirNoEvento`, passo mínimo de 1 s).
+  O religar troca o timer do vigia pelo dele, então falhas a cada poucos segundos nunca deixavam o tick rodar:
+  os 15 s de saúde não eram medidos (canal saudável derrubado com falha a cada 8 a 10 s) e a imagem que parou
+  no meio não era vista (laço religar/trecho sem fim). Agora `falhar` (fase `aberta`) mede, avalia a saúde e
+  usa `vigia.paradoMs >= STALL_MS` para `imagemParada`; `adotar` mede antes de zerar `paradoMs` e `ticks`,
+  e a imagem andada antes de uma parada no meio não vale como saúde.
+- **Trocar de src** cancela o pulo (⏪/⏩) ainda não confirmado: o episódio novo não herda a posição do anterior.
