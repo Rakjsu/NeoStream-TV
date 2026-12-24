@@ -29,16 +29,17 @@ export interface ParentalGates {
 const DEFAULT_GATES: ParentalGates = { settings: true, leaveKids: true };
 
 /**
- * A escolha do adulto para as categorias de UM perfil Kids em UMA lista.
- * As chaves são o nome normalizado da categoria, não o id: o id muda de
- * provedor para provedor (e de lista para lista), o nome é o que o adulto vê.
+ * A escolha do adulto para as categorias de UM perfil Kids. Vale em todas as
+ * playlists: as chaves são o nome normalizado da categoria, não o id, porque o
+ * id muda de provedor para provedor e o nome é o que o adulto vê. Assim trocar
+ * de provedor, de conta ou de endereço não solta nada do que ele bloqueou.
  */
 export interface EscolhasKids {
     liberadas: string[];
     bloqueadas: string[];
 }
 
-type TabelaKids = Record<string, Record<string, EscolhasKids>>;
+type TabelaKids = Record<string, EscolhasKids>;
 
 function listaDeTexto(valor: unknown): string[] {
     return Array.isArray(valor) ? valor.filter((v): v is string => typeof v === 'string') : [];
@@ -49,13 +50,16 @@ function lerTabelaKids(): TabelaKids {
         const bruto: unknown = JSON.parse(localStorage.getItem(KIDS_CATS_KEY) || '{}');
         const tabela: TabelaKids = {};
         if (!bruto || typeof bruto !== 'object') return tabela;
-        for (const [perfil, listas] of Object.entries(bruto as Record<string, unknown>)) {
-            if (!listas || typeof listas !== 'object') continue;
-            tabela[perfil] = {};
-            for (const [lista, escolhas] of Object.entries(listas as Record<string, unknown>)) {
-                const e = (escolhas || {}) as Record<string, unknown>;
-                tabela[perfil][lista] = { liberadas: listaDeTexto(e.liberadas), bloqueadas: listaDeTexto(e.bloqueadas) };
-            }
+        for (const [perfil, valor] of Object.entries(bruto as Record<string, unknown>)) {
+            if (!valor || typeof valor !== 'object') continue;
+            // Formato de antes: uma escolha por lista dentro do perfil. O que foi
+            // bloqueado em qualquer uma continua bloqueado
+            const v = valor as Record<string, unknown>;
+            const porLista = !Array.isArray(v.liberadas) && !Array.isArray(v.bloqueadas);
+            const partes = (porLista ? Object.values(v) : [v]).map(e => (e || {}) as Record<string, unknown>);
+            const bloqueadas = Array.from(new Set(partes.flatMap(e => listaDeTexto(e.bloqueadas))));
+            const liberadas = Array.from(new Set(partes.flatMap(e => listaDeTexto(e.liberadas))));
+            tabela[perfil] = { liberadas: liberadas.filter(x => !bloqueadas.includes(x)), bloqueadas };
         }
         return tabela;
     } catch {
@@ -185,24 +189,24 @@ export const parentalService = {
         return writeRaw(GATES_KEY, JSON.stringify({ ...this.getGates(), ...gates })).ok;
     },
 
-    /** O que o adulto liberou/bloqueou para este perfil Kids nesta lista. */
-    getKidsEscolhas(perfilId: string, listaId: string): EscolhasKids {
-        return lerTabelaKids()[perfilId]?.[listaId] ?? { liberadas: [], bloqueadas: [] };
+    /** O que o adulto liberou/bloqueou para este perfil Kids. */
+    getKidsEscolhas(perfilId: string): EscolhasKids {
+        return lerTabelaKids()[perfilId] ?? { liberadas: [], bloqueadas: [] };
     },
 
     /**
      * Guarda a escolha de UMA categoria ('padrao' apaga a escolha e volta à
      * regra de fábrica). FALSE quando não coube: a tela mantém o estado.
      */
-    setKidsEscolha(perfilId: string, listaId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao'): boolean {
+    setKidsEscolha(perfilId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao'): boolean {
         if (!chave) return false;
         const tabela = lerTabelaKids();
-        const atual = tabela[perfilId]?.[listaId] ?? { liberadas: [], bloqueadas: [] };
+        const atual = tabela[perfilId] ?? { liberadas: [], bloqueadas: [] };
         const liberadas = atual.liberadas.filter(c => c !== chave);
         const bloqueadas = atual.bloqueadas.filter(c => c !== chave);
         if (estado === 'liberar') liberadas.push(chave);
         if (estado === 'bloquear') bloqueadas.push(chave);
-        tabela[perfilId] = { ...tabela[perfilId], [listaId]: { liberadas, bloqueadas } };
+        tabela[perfilId] = { liberadas, bloqueadas };
         return writeRaw(KIDS_CATS_KEY, JSON.stringify(tabela)).ok;
     },
 

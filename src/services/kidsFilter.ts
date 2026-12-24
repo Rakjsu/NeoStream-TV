@@ -127,10 +127,9 @@ export function estaLiberada(estado: EstadoDaCategoria): boolean {
 }
 
 /**
- * Lista (playlist) ativa: a escolha do adulto vale por lista. A chave sai da URL
+ * Lista (playlist) ativa, para a etiqueta do cache de catálogo. A chave sai da URL
  * e do usuário (sem a senha, e sem gravar o usuário em claro), não do id da
- * playlist: quem sai da conta e entra de novo ganha id novo, e o que o adulto
- * bloqueou voltaria a aparecer no Kids sem aviso.
+ * playlist: quem sai da conta e entra de novo ganha id novo.
  */
 export function listaAtivaId(): string {
     const id = playlistService.getActiveId();
@@ -144,9 +143,9 @@ export function listaAtivaId(): string {
     return `lista-${h.toString(36)}`;
 }
 
-function escolhasDoPerfil(perfilId: string | undefined, listaId: string): EscolhasAtivas {
+function escolhasDoPerfil(perfilId: string | undefined): EscolhasAtivas {
     const guardadas = perfilId
-        ? parentalService.getKidsEscolhas(perfilId, listaId)
+        ? parentalService.getKidsEscolhas(perfilId)
         : { liberadas: [], bloqueadas: [] };
     return { liberadas: new Set(guardadas.liberadas), bloqueadas: new Set(guardadas.bloqueadas) };
 }
@@ -161,9 +160,9 @@ export const kidsFilter = {
         return !!profileService.getActiveProfile()?.isKids;
     },
 
-    /** O que o adulto escolheu para o perfil ativo nesta lista. */
+    /** O que o adulto escolheu para o perfil ativo. */
     getEscolhas(): EscolhasAtivas {
-        return escolhasDoPerfil(profileService.getActiveProfile()?.id, listaAtivaId());
+        return escolhasDoPerfil(profileService.getActiveProfile()?.id);
     },
 
     /**
@@ -174,8 +173,7 @@ export const kidsFilter = {
     assinatura(): string {
         const perfil = profileService.getActiveProfile();
         if (!perfil?.isKids) return '';
-        const listaId = listaAtivaId();
-        return `${perfil.id}|${listaId}|${JSON.stringify(parentalService.getKidsEscolhas(perfil.id, listaId))}`;
+        return `${perfil.id}|${listaAtivaId()}|${JSON.stringify(parentalService.getKidsEscolhas(perfil.id))}`;
     },
 
     /** Ids das categorias ADULTAS (sempre calculável; só APLICAR quando kids). */

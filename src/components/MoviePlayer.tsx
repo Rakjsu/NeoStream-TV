@@ -27,9 +27,11 @@ interface MoviePlayerProps {
     onClose: () => void;
     /** Repassa pro VideoPlayer: aberto de dentro de um overlay (Busca Global) */
     isOverlayOwner?: boolean;
+    /** Falso = o player não ouve o controle (aviso de lembrete por cima) */
+    navEnabled?: boolean;
 }
 
-export function MoviePlayer({ movieId, title: tituloPedido, poster, container, streamId, versaoConfirmada, onClose, isOverlayOwner}: MoviePlayerProps) {
+export function MoviePlayer({ movieId, title: tituloPedido, poster, container, streamId, versaoConfirmada, onClose, isOverlayOwner, navEnabled}: MoviePlayerProps) {
     const resumeTime = progressService.getMovieResumeTime(movieId);
     // Sem versão pedida, retoma NA versão em que a pessoa parou: o minuto salvo
     // é do legendado, e tocar o dublado do grupo (ou pedir o id com a extensão
@@ -67,6 +69,7 @@ export function MoviePlayer({ movieId, title: tituloPedido, poster, container, s
     return (
         <VideoPlayer
             isOverlayOwner={isOverlayOwner}
+            navEnabled={navEnabled}
             src={api.getVodStreamUrl(streamTocado, containerTocado || 'mp4')}
             title={title}
             poster={poster}

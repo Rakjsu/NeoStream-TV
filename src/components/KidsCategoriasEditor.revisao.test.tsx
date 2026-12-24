@@ -42,7 +42,7 @@ describe('KidsCategoriasEditor (revisão)', () => {
         expect(linhas(container)).toHaveLength(2);
         expect(container.querySelectorAll('.kids-cats-linha.focused')).toHaveLength(1);
         tecla('Enter');
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toHaveLength(1);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toHaveLength(1);
     });
 
     it('OK segurado (repetição) não alterna a categoria; o toque seguinte sim', async () => {
@@ -50,9 +50,9 @@ describe('KidsCategoriasEditor (revisão)', () => {
         render(<KidsCategoriasEditor onClose={() => undefined} />);
         await assentar();
         tecla('Enter', true);
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toEqual([]);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toEqual([]);
         tecla('Enter');
-        expect(parentalService.getKidsEscolhas('k1', 'lista-1').liberadas).toEqual(['esportes']);
+        expect(parentalService.getKidsEscolhas('k1').liberadas).toEqual(['esportes']);
     });
 
     it('categorias em cirílico, árabe, emoji ou letra estilizada aparecem, e não há falsa falha de conexão', async () => {
@@ -104,6 +104,22 @@ describe('KidsCategoriasEditor (revisão)', () => {
         expect(rotulos()).toEqual(['✅ Liberada (infantil)', '✅ Liberada por você']);
         tecla('Enter');
         expect(rotulos()).toEqual(['✅ Liberada (infantil)', '⛔ Bloqueada']);
+    });
+
+    it('escolhas do formato antigo, uma por lista: o bloqueio de qualquer uma vale e o OK libera de uma vez', async () => {
+        localStorage.setItem('neostream_kids_categorias', JSON.stringify({
+            k1: { 'lista-0': { liberadas: [], bloqueadas: ['infantil'] }, 'lista-1': { liberadas: ['infantil', 'esportes'], bloqueadas: [] } },
+        }));
+        mock([cat('1', 'INFANTIL'), cat('2', 'ESPORTES')]);
+        const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        await assentar();
+        const rotulos = () => linhas(container).map(l => l.querySelector('.kids-cats-estado')?.textContent);
+        // ordem: ESPORTES, INFANTIL
+        expect(rotulos()).toEqual(['✅ Liberada por você', '⛔ Bloqueada por você']);
+        tecla('ArrowDown');
+        tecla('Enter');
+        expect(rotulos()).toEqual(['✅ Liberada por você', '✅ Liberada (infantil)']);
+        expect(parentalService.getKidsEscolhas('k1')).toEqual({ liberadas: ['esportes'], bloqueadas: [] });
     });
 
     it('um dos três pedidos falhando avisa qual faltou; lista vazia por falha não diz que a lista não tem categorias', async () => {

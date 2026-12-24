@@ -5,6 +5,9 @@ import { storage } from '../services/storage';
 import { themeService, ACCENTS, ACCENT_IDS, BACKGROUNDS, BACKGROUND_IDS, type AccentId, type BackgroundId } from '../services/themeService';
 import { usageStats, type UsageSummary } from '../services/usageStats';
 import { playlistService, type PlaylistEntry } from '../services/playlistService';
+import { origensDaHeranca } from '../services/profileScope';
+import { reminderService } from '../services/reminderService';
+import { HerancaDeProvedor } from '../components/HerancaDeProvedor';
 import { sectionVisibility, type SecoesVisiveis } from '../services/sectionVisibility';
 import { epgOffset } from '../services/epgService';
 import { bootLastChannel } from '../services/liveExtras';
@@ -177,6 +180,10 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const [accentIndex, setAccentIndex] = useState(() => Math.max(0, ACCENT_IDS.indexOf(themeService.getAccent())));
     const [langIndex, setLangIndex] = useState(() => Math.max(0, LANGUAGES.findIndex(l => l.id === storage.getSettings().language)));
     const [playlistIndex, setPlaylistIndex] = useState(0);
+    // Caminho de volta da pergunta "Trazer favoritos e progresso?": quem respondeu
+    // Não (ou escolheu a origem errada) ainda alcança o dado de outro provedor
+    const [podeTrazer, setPodeTrazer] = useState(() => origensDaHeranca().length > 0);
+    const [showHeranca, setShowHeranca] = useState(false);
 
     useEffect(() => {
         if (!message) return;
@@ -228,7 +235,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const switchPlaylist = (entry: PlaylistEntry) => {
         if (entry.id === activePlaylistId) return;
         if (playlistService.setActive(entry.id)) {
-            escolhaDePerfil.recarregar();
+            escolhaDePerfil.recarregar({ trocaDePlaylist: true });
         } else {
             setMessage(SEM_ESPACO);
         }
@@ -248,8 +255,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         }
     };
 
-    // Slots da zona de playlists: uma por entrada + "➕ Adicionar" no fim
-    const playlistSlots = playlists.length + 1;
+    // Slots da zona de playlists: uma por entrada + "➕ Adicionar" (+ "Trazer dados")
+    const playlistSlots = playlists.length + 1 + (podeTrazer ? 1 : 0);
     const safePlaylistIndex = Math.min(playlistIndex, playlistSlots - 1);
 
     // Nos 0,9 s entre restaurar/apagar e recarregar, OK segurado ou repetido
@@ -280,7 +287,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
 
     useTVNavigation({
         enabled: appFocusZone === 'content' && !editing && !showWrapped && !showKidsCats
-            && pinMode === 'none' && !showGuide && !showDiag && !showQr,
+            && pinMode === 'none' && !showGuide && !showDiag && !showQr && !showHeranca,
         onNavigate: (direction) => {
             // Qualquer movimento cancela o "OK de novo": o alvo pode ter mudado
             remocao.desarmar();
@@ -407,6 +414,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             else if (focusZone === 'lang') applyLanguage(LANGUAGES[langIndex].id);
             else if (focusZone === 'playlists') {
                 if (safePlaylistIndex === playlists.length) pedirAdicionar();
+                else if (safePlaylistIndex === playlists.length + 1) abrirHeranca();
                 else {
                     const entry = playlists[safePlaylistIndex];
                     if (entry) switchPlaylist(entry);
@@ -614,6 +622,14 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
 
     const hasSavedKey = savedKey.length > 0;
     const expiryDays = accountService.daysUntilExpiry(account);
+
+    // Relê as origens ao abrir: o perfil que guardava o dado pode ter sido apagado com esta página montada
+    const abrirHeranca = () => {
+        const ainda = origensDaHeranca().length > 0;
+        setPodeTrazer(ainda);
+        if (ainda) setShowHeranca(true);
+        else setMessage('Não há mais favoritos nem progresso de outro provedor para trazer.');
+    };
 
     // Entrar com OUTRA conta troca quem resgata o PIN (a senha da conta ativa):
     // com PIN definido e a página destravada sem ele (trava de entrada
@@ -857,6 +873,14 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         >
                             ➕ Adicionar
                         </button>
+                        {podeTrazer && (
+                            <button
+                                className={`settings-option ${focusZone === 'playlists' && safePlaylistIndex === playlists.length + 1 ? 'focused' : ''}`}
+                                onClick={() => abrirHeranca()}
+                            >
+                                📥 Trazer favoritos e progresso de outro provedor
+                            </button>
+                        )}
                     </div>
 
                     {/* Os checkboxes "Incluir" do Login, pra quem já entrou */}
@@ -1255,6 +1279,20 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 />
             )}
             {showQr && <QrBackupOverlay onClose={() => setShowQr(false)} />}
+            {showHeranca && (
+                <HerancaDeProvedor
+                    enabled={appFocusZone === 'content'}
+                    onDone={(trouxe) => {
+                        setShowHeranca(false);
+                        setPodeTrazer(origensDaHeranca().length > 0);
+                        if (trouxe) {
+                            // Os lembretes trazidos ainda não têm timer
+                            reminderService.reset();
+                            setMessage('Favoritos e progresso trazidos. Abra a Home para ver o Continuar Assistindo.');
+                        }
+                    }}
+                />
+            )}
         </div>
     );
 }

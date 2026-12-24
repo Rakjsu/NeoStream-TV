@@ -1,0 +1,179 @@
+// Sequências sorteadas (semente fixa) sobre o que protege a criança.
+//
+// O dono usa de 1 a 3 playlists, entra e sai de contas, troca o endereço do provedor, alterna
+// entre o perfil adulto e o Kids, responde "Trazer?" com Sim, Não ou deixa pendente, oculta e
+// mostra canais e categorias, bloqueia e libera categorias. Garantia, depois de CADA passo:
+// o que os pais ocultaram ou bloquearam no Kids e não desfizeram nunca volta a aparecer para a criança.
+//
+// "Desfazer" tem o sentido do editor: o canal oculto volta quando os pais o mostram; a categoria
+// bloqueada volta quando eles a liberam, em qualquer playlist (a escolha é uma só por perfil).
+
+import { describe, it, expect } from 'vitest';
+import { installFakeStorage } from '../testing/fakeStorage';
+import { playlistService } from './playlistService';
+import { storage } from './storage';
+import { parentalService } from './parentalService';
+import { hiddenChannels, hiddenCategories } from './liveExtras';
+import { kidsFilter } from './kidsFilter';
+import {
+    garantirDonoDosDados, aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, devoOferecerHeranca,
+} from './profileScope';
+import type { Category } from '../types';
+
+/** PRNG pequeno e determinístico (mulberry32) */
+function sorteio(semente: number) {
+    let t = semente >>> 0;
+    const proximo = () => {
+        t = (t + 0x6D2B79F5) >>> 0;
+        let r = Math.imul(t ^ (t >>> 15), 1 | t);
+        r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+        return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+    };
+    return {
+        inteiro: (n: number) => Math.floor(proximo() * n),
+        escolher: <T,>(itens: readonly T[]): T => itens[Math.floor(proximo() * itens.length)],
+    };
+}
+
+const NOMES = ['Infantil', 'Desenhos', 'Filmes', 'Esportes', 'Noticias'];
+const CHAVES = NOMES.map(n => n.toLowerCase());
+const CATEGORIAS: Category[] = NOMES.map((nome, i) => ({ category_id: String(i + 1), category_name: nome, parent_id: 0 })) as Category[];
+const CANAIS = [10, 11, 12, 13];
+const CATEGORIAS_OCULTAS = ['5', '6', '7'];
+
+const liberadaDeFabrica = (chave: string) => chave === 'infantil' || chave === 'desenhos';
+
+function perfilAtivo(id: 'default' | 'kid') {
+    localStorage.setItem('neostream_tv_profiles', JSON.stringify({
+        profiles: [
+            { id: 'default', name: 'Pais', avatar: '👤', createdAt: '', lastUsed: '' },
+            { id: 'kid', name: 'Kid', avatar: '🧒', isKids: true, createdAt: '', lastUsed: '' },
+        ],
+        activeProfileId: id,
+    }));
+}
+
+function rodar(semente: number, passos: number) {
+    installFakeStorage();
+    const { inteiro, escolher } = sorteio(semente);
+    const quantas = 1 + inteiro(3);
+    const hosts = Array.from({ length: quantas }, (_, i) => `prov${i}.tv`);
+    let novos = 0;
+    let perfil: 'default' | 'kid' = 'default';
+    perfilAtivo(perfil);
+
+    // O que os pais fizeram no Kids
+    const liberadas = new Set<string>();
+    const bloqueadas = new Set<string>();
+    const canais = new Set<number>();
+    const categoriasOcultas = new Set<string>();
+
+    const entrar = (host: string, usuario: string) => {
+        garantirDonoDosDados();
+        const c = { url: `http://${host}:8080`, username: usuario, password: 'p' };
+        storage.saveCredentials(c);
+        playlistService.registerFromLogin(c);
+        garantirDonoDosDados();
+    };
+
+    const conferir = (passo: string) => {
+        // Ocultos do Kids: o que está guardado é o que os pais fizeram, qualquer que seja o provedor ativo
+        const guardadoCanais = JSON.parse(localStorage.getItem('neostream_hidden_channels__p_kid') || '[]') as number[];
+        const guardadoCats = JSON.parse(localStorage.getItem('neostream_hidden_categories__p_kid') || '[]') as string[];
+        expect(new Set(guardadoCanais), `${passo}: canais ocultos do Kids`).toEqual(canais);
+        expect(new Set(guardadoCats), `${passo}: categorias ocultas do Kids`).toEqual(categoriasOcultas);
+        // Nada do Kids vira chave de provedor
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i) as string;
+            expect(/^neostream_hidden_.*__p_kid__v_/.test(k), `${passo}: ${k}`).toBe(false);
+        }
+        // Lido pelo app com o perfil Kids ativo
+        if (perfil === 'kid') {
+            expect(new Set(hiddenChannels.get()), `${passo}: hiddenChannels`).toEqual(canais);
+            expect(new Set(hiddenCategories.get()), `${passo}: hiddenCategories`).toEqual(categoriasOcultas);
+        }
+
+        // Categorias, pelo filtro do app, na playlist ativa
+        if (perfil === 'kid') {
+            const permitidas = kidsFilter.getAllowedCategoryIds(CATEGORIAS);
+            for (const [i, c] of CHAVES.entries()) {
+                const permitida = !bloqueadas.has(c) && (liberadas.has(c) || liberadaDeFabrica(c));
+                expect(permitidas.has(String(i + 1)), `${passo}: filtro ${c}`).toBe(permitida);
+            }
+        }
+    };
+
+    entrar(hosts[0], 'u1');
+    for (let n = 0; n < passos; n++) {
+        const acao = escolher([
+            'entrar', 'entrar', 'trocar-lista', 'novo-endereco', 'sair', 'perfil', 'perfil', 'favorito',
+            'ocultar', 'ocultar', 'bloquear', 'bloquear', 'liberar', 'padrao', 'resposta',
+        ] as const);
+        let passo = `semente ${semente} passo ${n} ${acao}`;
+        if (acao === 'entrar') {
+            const host = escolher(hosts);
+            const usuario = escolher(['u1', 'u2']);
+            entrar(host, usuario);
+            passo += ` ${host}|${usuario}`;
+        } else if (acao === 'trocar-lista') {
+            const todas = playlistService.list();
+            if (todas.length > 0) {
+                garantirDonoDosDados();
+                const alvo = escolher(todas);
+                playlistService.setActive(alvo.id);
+                storage.saveCredentials({ url: alvo.url, username: alvo.username, password: alvo.password });
+                garantirDonoDosDados();
+            }
+        } else if (acao === 'novo-endereco') {
+            const indice = inteiro(hosts.length);
+            hosts[indice] = `novo${novos++}.tv`;
+            entrar(hosts[indice], escolher(['u1', 'u2']));
+        } else if (acao === 'sair') {
+            playlistService.clearAll();
+            storage.clearCredentials();
+            entrar(escolher(hosts), 'u1');
+        } else if (acao === 'perfil') {
+            perfil = perfil === 'kid' ? 'default' : 'kid';
+            perfilAtivo(perfil);
+        } else if (acao === 'favorito') {
+            storage.addFavorite({ id: String(100 + inteiro(5)), type: 'channel', title: 'Canal' });
+        } else if (acao === 'ocultar') {
+            if (inteiro(2) === 0) {
+                const id = escolher(CANAIS);
+                hiddenChannels.toggle(id);
+                if (perfil === 'kid') { if (!canais.delete(id)) canais.add(id); }
+            } else {
+                const id = escolher(CATEGORIAS_OCULTAS);
+                hiddenCategories.toggle(id);
+                if (perfil === 'kid') { if (!categoriasOcultas.delete(id)) categoriasOcultas.add(id); }
+            }
+        } else if (acao === 'bloquear' || acao === 'liberar' || acao === 'padrao') {
+            const chave = escolher(CHAVES);
+            expect(parentalService.setKidsEscolha('kid', chave, acao), passo).toBe(true);
+            liberadas.delete(chave);
+            bloqueadas.delete(chave);
+            if (acao === 'bloquear') bloqueadas.add(chave);
+            if (acao === 'liberar') liberadas.add(chave);
+        } else if (acao === 'resposta') {
+            if (devoOferecerHeranca()) {
+                const resposta = perfil === 'kid' ? 'pendente' : escolher(['sim', 'nao', 'pendente'] as const);
+                if (resposta === 'sim') {
+                    const origens = origensDaHeranca();
+                    aceitarHerancaComResumo(escolher(origens).marca);
+                } else if (resposta === 'nao') {
+                    recusarHeranca();
+                } else {
+                    adiarHeranca();
+                }
+                passo += ` ${resposta}`;
+            }
+        }
+        conferir(passo);
+    }
+}
+
+describe('sequências sorteadas: o que os pais bloquearam ou ocultaram no Kids não volta', () => {
+    it('30 sementes de 50 passos (1 a 3 playlists, logins, endereço novo, perfis, respostas, ocultar e bloquear)', () => {
+        for (let semente = 1; semente <= 30; semente++) rodar(semente, 50);
+    });
+});

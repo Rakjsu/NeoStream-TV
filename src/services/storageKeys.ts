@@ -14,7 +14,7 @@ export const KEYS_CONTA = [
     'neostream_parental_pin',
     'neostream_parental_gates',
     'neostream_parental_lock',
-    // Categorias que o adulto liberou/bloqueou no Kids, por perfil e por lista
+    // Categorias que o adulto liberou/bloqueou no Kids, por perfil
     'neostream_kids_categorias',
     // Tentativas erradas do PIN de cada perfil (T048): estado do aparelho
     'neostream_profile_pin_lock',
@@ -34,6 +34,23 @@ export const KEYS_CONTA = [
 ] as const;
 
 /**
+ * Quem é dono das chaves de dado sem marca, quais provedores já ouviram a
+ * pergunta da herança e quando cada um foi usado. Ficam FORA da conta de
+ * propósito: o "Apagar conta e perfis" não leva favoritos e progresso, e sem o
+ * dono o próximo login adotaria as chaves sem marca (que são de outro
+ * provedor) como suas. Só deixam de valer quando o dado deixa de existir.
+ */
+export const KEYS_ESCOPO_PROVEDOR = [
+    'neostream_data_owner',
+    'neostream_heranca_perguntada',
+    'neostream_heranca_pendente',
+    'neostream_heranca_legado',
+    'neostream_heranca_legado_lista',
+    'neostream_heranca_legado_so_ocultos',
+    'neostream_provedores_usados',
+] as const;
+
+/**
  * Chaves que vivem em sessionStorage, não em localStorage: morrem junto com a
  * sessão e por isso NÃO entram em reset, backup nem diagnóstico. Ficam
  * listadas aqui só para o teste de contrato saber que são deliberadas.
@@ -41,6 +58,7 @@ export const KEYS_CONTA = [
 export const KEYS_SESSAO = [
     'neostream_autoplay_last',
     'neostream_reload_keep_profile',
+    'neostream_reload_switch_playlist',
 ] as const;
 
 /** Dado de QUEM assiste — vive por perfil (ver profileScope). */
@@ -110,9 +128,13 @@ export const PREFIXOS_CACHE = [
 /** Sufixo que o escopo por perfil acrescenta às chaves de dado. */
 export const SUFIXO_PERFIL = '__p_';
 
+/** Sufixo da marca do provedor, depois do de perfil (ver profileScope). */
+export const SUFIXO_PROVEDOR = '__v_';
+
 /** Toda chave conhecida — usada em conferências e no diagnóstico. */
 export const TODAS_AS_BASES: readonly string[] = [
     ...KEYS_CONTA,
+    ...KEYS_ESCOPO_PROVEDOR,
     ...KEYS_PROGRESSO,
     ...KEYS_LISTAS,
     ...KEYS_PREFERENCIAS,

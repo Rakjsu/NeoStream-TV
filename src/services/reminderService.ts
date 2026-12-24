@@ -209,6 +209,12 @@ export const reminderService = {
         reminderService.init(armados);
     },
 
+    /** Sem provedor ativo (Sair): só desarma, não há lembrete a reidratar. */
+    parar(): void {
+        for (const timer of timers.values()) clearTimeout(timer);
+        timers.clear();
+    },
+
     init(armados?: Set<string>): void {
         const now = Date.now();
         const alive = read().filter(r => r.startMs > now - KEEP_AFTER_MS);

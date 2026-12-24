@@ -39,9 +39,11 @@ const STEPS: Array<{ id: StepId; title: string; help: string }> = [
 
 interface SetupWizardProps {
     onFinish: () => void;
+    /** Falso quando outra coisa é dona das teclas (o aviso de lembrete): uma tecla, uma ação */
+    enabled?: boolean;
 }
 
-export function SetupWizard({ onFinish }: SetupWizardProps) {
+export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
     const [stepIndex, setStepIndex] = useState(0);
     const [background, setBackground] = useState<BackgroundId>(() => themeService.getBackground());
     const [accent, setAccent] = useState<AccentId>(() => themeService.getAccent());
@@ -105,6 +107,7 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
     }, [stepIndex, onFinish, indiceEscolhido]);
 
     useTVNavigation({
+        enabled,
         onNavigate: (direction) => {
             if (direction === 'left') setOptionIndex(prev => Math.max(0, prev - 1));
             else if (direction === 'right') setOptionIndex(prev => Math.min(options.length - 1, prev + 1));

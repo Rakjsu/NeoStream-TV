@@ -10,7 +10,6 @@ import type { LiveStream, Series, VODStream } from '../types';
 import { installFakeStorage } from '../testing/fakeStorage';
 import { api } from '../services/api';
 import { parentalService } from '../services/parentalService';
-import { listaAtivaId } from '../services/kidsFilter';
 import { Home } from './Home';
 
 const filmes = [
@@ -54,7 +53,7 @@ async function primeiraVisita() {
 describe('Home do Kids — retrato e escolhas do adulto', () => {
     it('categoria bloqueada depois: o retrato não abre com os títulos dela, com a lista pendente', async () => {
         await primeiraVisita();
-        expect(parentalService.setKidsEscolha('kid', listaAtivaId(), 'desenhos', 'bloquear')).toBe(true);
+        expect(parentalService.setKidsEscolha('kid', 'desenhos', 'bloquear')).toBe(true);
         vi.spyOn(api, 'getVODStreams').mockReturnValue(new Promise<never>(() => {}));
         montar();
         await espera(20);
@@ -63,7 +62,7 @@ describe('Home do Kids — retrato e escolhas do adulto', () => {
 
     it('categoria bloqueada depois: o retrato não abre com os títulos dela, com o provedor fora', async () => {
         await primeiraVisita();
-        expect(parentalService.setKidsEscolha('kid', listaAtivaId(), 'desenhos', 'bloquear')).toBe(true);
+        expect(parentalService.setKidsEscolha('kid', 'desenhos', 'bloquear')).toBe(true);
         vi.spyOn(api, 'getVODStreams').mockRejectedValue(new Error('fora'));
         vi.spyOn(console, 'error').mockImplementation(() => {});
         montar();

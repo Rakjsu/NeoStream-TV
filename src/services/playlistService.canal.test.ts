@@ -1,48 +1,63 @@
-// @vitest-environment jsdom
-//
-// Trocar de provedor apaga o último canal e o zap de TODOS os perfis: os ids se
-// repetem entre provedores, e o "Ligar e assistir" de outro perfil tocava um
-// canal errado (ou o do provedor antigo no boot seguinte a um login novo).
+// Último canal e zap valem só no provedor em que foram vistos (os ids se repetem
+// entre provedores) e vivem POR PROVEDOR, em cada perfil: trocar de provedor não
+// apaga nada, o novo não enxerga o canal do antigo (o "Ligar e assistir" não
+// toca canal errado) e voltar ao antigo reencontra o canal dele.
 import { describe, it, expect, beforeEach } from 'vitest';
+import { installFakeStorage, setPerfilAtivo } from '../testing/fakeStorage';
 import { playlistService } from './playlistService';
+import { storage } from './storage';
+import { garantirDonoDosDados } from './profileScope';
+import { zapHistory } from './liveExtras';
 
-const ANA = 'neostream_last_channel__p_ana';
-const ZAP_ANA = 'neostream_zap_history__p_ana';
+const A = { url: 'http://a.invalid', username: 'u', password: 'p' };
+const B = { url: 'http://novo.invalid', username: 'n', password: 'p' };
 
-function semear(): void {
-    localStorage.clear();
-    localStorage.setItem('neostream_playlists', JSON.stringify({
-        activeId: 'a',
-        playlists: [
-            { id: 'a', alias: 'A', url: 'http://a.invalid', username: 'u', password: 'p', addedAt: 1 },
-            { id: 'b', alias: 'B', url: 'http://b.invalid', username: 'u', password: 'p', addedAt: 2 },
-        ],
-    }));
-    localStorage.setItem('neostream_tv_profiles', JSON.stringify({ activeProfileId: 'default', profiles: [] }));
-    localStorage.setItem('neostream_last_channel', '1');
-    localStorage.setItem(ANA, '123');
-    localStorage.setItem(ZAP_ANA, '[123]');
-    localStorage.setItem('neostream_favorites__p_ana', '[1]');
+function entrar(c: { url: string; username: string; password: string }) {
+    storage.saveCredentials(c);
+    playlistService.registerFromLogin(c);
 }
 
-describe('canal e zap saem de todos os perfis ao trocar de provedor', () => {
-    beforeEach(semear);
-
-    it('setActive apaga o canal dos perfis inativos também', () => {
-        expect(playlistService.setActive('b')).toBe(true);
-        expect(localStorage.getItem('neostream_last_channel')).toBeNull();
-        expect(localStorage.getItem(ANA)).toBeNull();
-        expect(localStorage.getItem(ZAP_ANA)).toBeNull();
-        expect(localStorage.getItem('neostream_favorites__p_ana')).toBe('[1]');
+describe('canal e zap por provedor, em cada perfil', () => {
+    beforeEach(() => {
+        installFakeStorage();
+        setPerfilAtivo('ana');
     });
 
-    it('registerFromLogin de provedor novo apaga; o mesmo provedor guarda', () => {
-        playlistService.registerFromLogin({ url: 'http://a.invalid', username: 'u', password: 'novo' });
-        expect(localStorage.getItem(ANA)).toBe('123');
+    it('login em provedor novo: nenhum canal do antigo; voltar ao antigo reencontra o dele', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.setLastChannel(123);
+        zapHistory.push(123);
 
-        playlistService.registerFromLogin({ url: 'http://novo.invalid', username: 'n', password: 'p' });
-        expect(localStorage.getItem('neostream_last_channel')).toBeNull();
-        expect(localStorage.getItem(ANA)).toBeNull();
-        expect(localStorage.getItem(ZAP_ANA)).toBeNull();
+        entrar(B);
+        expect(storage.getLastChannel()).toBeNull();
+        expect(zapHistory.get()).toEqual([]);
+
+        const idA = playlistService.list().find(p => p.url.includes('a.invalid'))!.id;
+        expect(playlistService.setActive(idA)).toBe(true);
+        expect(storage.getLastChannel()).toBe(123);
+        expect(zapHistory.get()).toEqual([123]);
+    });
+
+    it('registrar de novo o mesmo provedor guarda o canal', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.setLastChannel(123);
+        entrar({ ...A, password: 'novo' });
+        expect(storage.getLastChannel()).toBe(123);
+    });
+
+    it('setActive para outro provedor não apaga o canal do anterior', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.setLastChannel(123);
+        entrar(B);
+        storage.setLastChannel(9);
+        const idA = playlistService.list().find(p => p.url.includes('a.invalid'))!.id;
+        playlistService.setActive(idA);
+        expect(storage.getLastChannel()).toBe(123);
+        const idB = playlistService.list().find(p => p.url.includes('novo.invalid'))!.id;
+        playlistService.setActive(idB);
+        expect(storage.getLastChannel()).toBe(9);
     });
 });

@@ -20,9 +20,11 @@ interface SeriesQueuePlayerProps {
     onClose: () => void;
     /** Repassa pro VideoPlayer: aberto de dentro de um overlay (Busca Global) */
     isOverlayOwner?: boolean;
+    /** Falso = o player não ouve o controle (aviso de lembrete por cima) */
+    navEnabled?: boolean;
 }
 
-export function SeriesQueuePlayer({ queue: initialQueue, onClose, isOverlayOwner }: SeriesQueuePlayerProps) {
+export function SeriesQueuePlayer({ queue: initialQueue, onClose, isOverlayOwner, navEnabled }: SeriesQueuePlayerProps) {
     const [queue, setQueue] = useState(initialQueue);
     // Vive aqui porque o VideoPlayer é remontado a cada episódio (key={ep.id});
     // dentro dele o contador voltaria a zero e o item 51 nunca dispararia
@@ -37,6 +39,7 @@ export function SeriesQueuePlayer({ queue: initialQueue, onClose, isOverlayOwner
     return (
         <VideoPlayer
             isOverlayOwner={isOverlayOwner}
+            navEnabled={navEnabled}
             key={ep.id}
             autoAdvanceCountRef={autoAdvanceCountRef}
             sleepTimer={sleepTimer}

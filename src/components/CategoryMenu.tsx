@@ -6,6 +6,7 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
 import type { Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import './CategoryMenu.css';
 
 export interface CategoryMenuHandle {
@@ -46,6 +47,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
         onToggleHideCategory,
         pausado = false,
     }, ref) {
+        const { focusZone } = useFocusZone();
         const [isOpen, setIsOpen] = useState(false);
         const [isClosing, setIsClosing] = useState(false);
         const [focusedIndex, setFocusedIndex] = useState(0);
@@ -179,7 +181,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                     }
                 }
             },
-            enabled: isOpen && !pausado,
+            enabled: isOpen && !pausado && focusZone !== 'overlay',
         });
 
         // Mantém o item focado visível
