@@ -6,7 +6,7 @@ Created by **Rakjsu**.
 
 ## Unreleased
 
-Everything below entered after the August entries further down, up to PR #139. The version number is
+Everything below entered after the August entries further down, up to PR #140. The version number is
 unchanged: cutting the release is the owner's call.
 
 ### Added
@@ -91,7 +91,8 @@ unchanged: cutting the release is the owner's call.
   seek; the sleep timer survives the next episode and the catch-up queue; a finished movie closes by
   itself; a paused or finished video lets the TV rest its screen; hours with the TV off or paused no
   longer count as watched.
-- Kids: a hidden channel only comes back with the PIN, from any path.
+- Kids: a hidden channel only comes back with the PIN, from any path, and hiding it also hides its
+  H265 copy, which the grid shows as another card.
 - The key that wakes the dimmed screen only wakes it, instead of also opening the focused item.
 - With a reminder on screen, OK and Back no longer act on the screen underneath.
 - The NEW EPISODES badge goes away when the series is opened from Favorites, My List or the search.

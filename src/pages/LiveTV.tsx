@@ -27,7 +27,7 @@ import { RemindersPanel } from '../components/RemindersPanel';
 import { quandoPorExtenso } from '../services/diaDoPrograma';
 import { reminderService } from '../services/reminderService';
 import { dentroDoArquivo } from '../services/janelaDeArquivo';
-import { favoriteOrder, isRadioChannel, isSportsCategory, umCanalPorChave, type SportsEvent } from '../services/liveDiscovery';
+import { chaveDeCanal, favoriteOrder, isRadioChannel, isSportsCategory, umCanalPorChave, type SportsEvent } from '../services/liveDiscovery';
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
 import { VideoPlayer, type SleepTimer } from '../components/VideoPlayer';
 import { COLUNAS_DA_GRADE } from './liveTvGrade';
@@ -767,9 +767,15 @@ export function LiveTV() {
         // catálogo inteiro acha o grupo sem depender do que está visível.
         // Ao ocultar também: em ⭐ Favoritos, na busca ou no 📅 a lista só tem parte
         // das qualidades, e ocultar só o que está visível deixava o canal em Todos.
-        const grupo = (groupVariantsOn ? failoverVariantsOf.get(String(stream.stream_id)) : undefined)
+        const qualidadesDoGrupo = (groupVariantsOn ? failoverVariantsOf.get(String(stream.stream_id)) : undefined)
             ?? variantsOf.get(String(representativeOf.get(stream.stream_id) ?? stream.stream_id))
             ?? [stream];
+        // "Canal FHD H265" fica fora do grupo de "Canal FHD" e é outro card. No Kids,
+        // ocultar um e deixar o outro seria não ter ocultado o canal.
+        const chave = chaveDeCanal(stream.name);
+        const grupo = kidsAtivo && groupVariantsOn
+            ? Array.from(new Set([...qualidadesDoGrupo, ...streams.filter(s => chaveDeCanal(s.name) === chave)]))
+            : qualidadesDoGrupo;
         // Mostrar devolve só o que a última ocultação deste grupo escondeu: quem já
         // tinha uma qualidade oculta antes (ex.: só a FHD ruim) não a vê voltar
         const idsDoGrupoAtual = new Set(grupo.map(v => v.stream_id));
@@ -789,7 +795,7 @@ export function LiveTV() {
         setHiddenIds(new Set(set));
         const qualidades = mudadas.length > 1 ? ` (${mudadas.length} qualidades)` : '';
         setToast(ocultar ? `🙈 ${stream.name} oculto${qualidades}` : `👁 ${stream.name} visível de novo${qualidades}`);
-    }, [variantsOf, representativeOf, failoverVariantsOf, groupVariantsOn]);
+    }, [variantsOf, representativeOf, failoverVariantsOf, groupVariantsOn, kidsAtivo, streams]);
 
     // Ocultar é livre; mostrar de novo no Kids com PIN pede o PIN
     const ocultarOuMostrar = (stream: LiveStream) => {

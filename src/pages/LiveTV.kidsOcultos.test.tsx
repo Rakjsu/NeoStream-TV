@@ -217,6 +217,22 @@ describe('Kids com PIN: ocultos só voltam com o PIN (#55)', () => {
         expect(screen.queryByTestId('player')).toBeNull();
     });
 
+    it.each([['FHD', 2], ['FHD H265', 3]])('ocultar o card %s leva junto a outra cópia (a grade mostra o H265 como outro card)', async (_card, setas) => {
+        CANAIS.push(canal(11, 'Canal Zulu FHD'), canal(12, 'Canal Zulu SD'), canal(13, 'Canal Zulu FHD H265'), canal(14, 'Canal Zulu 2 FHD'));
+        try {
+            await abrir();
+            expect(nomesNaGrade().filter(n => n?.includes('Zulu'))).toEqual(['Canal Zulu FHD', 'Canal Zulu FHD H265', 'Canal Zulu 2 FHD']);
+            for (let i = 0; i < setas; i++) tecla('ArrowRight');
+            tecla('ColorF3Blue');
+            await assentar();
+            // o 2 já estava oculto antes
+            expect([...hiddenChannels.get()].sort((a, b) => a - b)).toEqual([2, 11, 12, 13]);
+            expect(nomesNaGrade().filter(n => n?.includes('Zulu'))).toEqual(['Canal Zulu 2 FHD']);
+        } finally {
+            CANAIS.splice(3);
+        }
+    });
+
     it('ocultar a categoria aberta leva para Todos: a grade dela não fica na tela', async () => {
         await abrir();
         tecla('ArrowUp');
