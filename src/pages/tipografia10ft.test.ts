@@ -120,20 +120,23 @@ const FICHA = `
     <span class="meta-badge rating-badge"><span class="star">★</span>7.8</span>
     <span class="meta-badge">1h 58min</span>
   </div>
+  <h2 class="modal-title">Título</h2>
+  <div class="modal-actions"><button class="action-btn">Assistir Depois</button></div>
+  <div class="modal-versions"><span class="modal-versions-label">Versões</span><button class="version-btn">4K</button></div>
   <div class="modal-genres"><span class="genre-tag">Drama</span></div>
-  <div class="modal-cast"><div class="cast-row"><div class="cast-card">
+  <div class="modal-cast"><span class="modal-cast-label">Elenco</span><div class="cast-row"><div class="cast-card">
     <span class="cast-photo"></span>
     <span class="cast-name">Fulano de Tal</span>
     <span class="cast-character">Personagem</span>
   </div></div></div>
-  <div class="modal-saga"><div class="saga-row">
+  <div class="modal-saga"><span class="modal-saga-label">Saga</span><div class="saga-row">
     <button class="saga-card"><span class="saga-poster"></span><span class="saga-name">Outro Filme da Saga</span></button>
   </div></div>
   <div class="season-tabs"><button class="season-tab active">T1</button></div>
   <div class="episode-list">
     <div class="episode-item">
       <span class="episode-number default">1</span>
-      <span class="episode-text"><span class="episode-title">Piloto</span></span>
+      <span class="episode-text"><span class="episode-title">Piloto</span><span class="episode-plot">Sinopse</span></span>
     </div>
   </div>
 </div></div></div>`;
@@ -170,6 +173,12 @@ const TV_FICHA = `
     <span class="epg-label">A SEGUIR</span><span class="epg-title-next">Novela</span><span class="epg-time">20:30</span></div>
   <button class="variant-btn">FHD</button>
 </div><div class="livetv-hints"><span>OK Assistir</span></div></div>`;
+
+const PAINEIS = `
+<div class="live-panel-hints"><span>OK</span></div>
+<div class="fav-now-row"><span class="fav-now-time">20:00</span></div>
+<div class="sports-row"><span class="sports-channel">Canal</span><span class="sports-badge-live">AO VIVO</span>
+  <span class="sports-badge-bell">🔔</span><span class="sports-badge-hint">OK</span></div>`;
 
 const GUIA = `
 <div class="epgrid-overlay"><div class="epgrid-day">Hoje</div><div class="epgrid-tick">20:00</div>
@@ -209,6 +218,12 @@ const PISOS: Array<[string, string, number]> = [
     ['ficha', '.modal-content .episode-title', LEITURA],
     ['ficha', '.modal-content .saga-name', LEITURA],
     ['ficha', '.modal-content .cast-name', LEITURA],
+    ['ficha', '.modal-content .action-btn', LEITURA],
+    ['ficha', '.modal-content .modal-versions .version-btn', LEITURA],
+    ['ficha', '.modal-content .modal-versions-label', SELO],
+    ['ficha', '.modal-content .modal-saga-label', SELO],
+    ['ficha', '.modal-content .modal-cast-label', SELO],
+    ['ficha', '.modal-content .episode-plot', SELO],
     ['ficha', '.modal-content .meta-badge', SELO],
     ['ficha', '.modal-content .meta-badge.rating-badge', SELO],
     ['ficha', '.modal-content .genre-tag', SELO],
@@ -232,8 +247,16 @@ const PISOS: Array<[string, string, number]> = [
     ['ficha do canal', '.channel-preview .epg-title', LEITURA],
     ['ficha do canal', '.channel-preview .epg-title-next', LEITURA],
     ['ficha do canal', '.channel-preview .epg-time', SELO],
-    ['ficha do canal', '.channel-preview .variant-btn', SELO],
+    ['ficha do canal', '.channel-preview .variant-btn', LEITURA],
     ['ficha do canal', '.livetv-hints span', SELO],
+    ['painéis', '.live-panel-hints', SELO],
+    ['painéis', '.fav-now-row', LEITURA],
+    ['painéis', '.fav-now-time', SELO],
+    ['painéis', '.sports-row', LEITURA],
+    ['painéis', '.sports-channel', SELO],
+    ['painéis', '.sports-badge-live', SELO],
+    ['painéis', '.sports-badge-bell', SELO],
+    ['painéis', '.sports-badge-hint', SELO],
     ['guia', '.epgrid-overlay .epgrid-prog-title', LEITURA],
     ['guia', '.epgrid-overlay .epgrid-prog-time', SELO],
     ['guia', '.epgrid-overlay .epgrid-channel-name', LEITURA],
@@ -246,7 +269,7 @@ const PISOS: Array<[string, string, number]> = [
 ];
 
 const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN,
-    'boas-vindas': WELCOME, 'ficha do canal': TV_FICHA, guia: GUIA, agenda: AGENDA, 'busca global': BUSCA };
+    'boas-vindas': WELCOME, 'ficha do canal': TV_FICHA, guia: GUIA, agenda: AGENDA, 'busca global': BUSCA, 'painéis': PAINEIS };
 
 let estilos: HTMLStyleElement[] = [];
 
@@ -343,6 +366,14 @@ describe.each(ORDENS)('piso de 10-foot nas telas de leitura (%s)', (_nome, ordem
         montar('ficha');
         const ficha = getComputedStyle(elemento('.modal-container'));
         expect(px(ficha.maxWidth)).toBeGreaterThanOrEqual(1200);
+    });
+
+    // O X da ficha (absolute, 44px) entra 26px no miolo: título de uma linha
+    // numa ficha larga passava por baixo dele.
+    it('ficha: o título deixa o espaço do X', () => {
+        montar('ficha');
+        const titulo = getComputedStyle(elemento('.modal-content .modal-title'));
+        expect(px(titulo.paddingRight)).toBeGreaterThanOrEqual(26);
     });
 
     // A caixa corta no padding, não no conteúdo: sem o clamp a terceira linha

@@ -308,6 +308,14 @@ describe('item 43 — a ficha usa o que o provedor tem', () => {
         expect(document.querySelector('.cast-name')?.textContent).toBe('Ana Souza');
     });
 
+    it('série com dez atores: a faixa mostra os oito que cabem na ficha larga', async () => {
+        const nomes = Array.from({ length: 10 }, (_, i) => `Ator ${i + 1}`).join(', ');
+        vi.spyOn(api, 'getSeriesInfo').mockResolvedValue(serie({ '1': [1] }, { plot: 'p', cast: nomes }));
+        abrir();
+
+        await waitFor(() => expect(document.querySelectorAll('.cast-name').length).toBe(8));
+    });
+
     it('série com info em lista vazia (painel sem dados) não quebra a ficha', async () => {
         vi.spyOn(api, 'getSeriesInfo').mockResolvedValue(serie({ '1': [1] }, []));
         abrir();

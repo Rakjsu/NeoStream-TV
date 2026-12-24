@@ -339,6 +339,8 @@
 
 /* Title */
 .modal-title {
+    /* O X (absolute, 44px) entra 26px no miolo: sem o recuo, título de uma linha passa por baixo dele. */
+    padding-right: 40px;
     font-size: 30px;
     font-weight: 700;
     color: white;
@@ -867,7 +869,7 @@
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.25);
     color: #fff;
-    font-size: 16px;
+    font-size: 18px;
     font-weight: 700;
     padding: 6px 14px;
     border-radius: 8px;
