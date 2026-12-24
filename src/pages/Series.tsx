@@ -1,33 +1,48 @@
 // Series Page - Matching NeoStream Desktop Style
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from 'react';
 import { api } from '../services/api';
 import type { Series as SeriesType, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useJanelaDaGrade } from '../hooks/useJanelaDaGrade';
+import { useTranslation } from '../hooks/useTranslation';
+import { tt } from '../i18n';
 import { useFocusZone } from '../contexts/FocusContext';
 import { mapaDeGeneros, generosDisponiveis, rotuloDoGenero } from '../services/catalogGenres';
 import { CategoryMenu, type CategoryMenuHandle } from '../components/CategoryMenu';
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
-import { buildEpisodeQueue, type EpisodeQueue } from '../services/seriesPlayback';
+import { montarFilaOuAviso, type EpisodeQueue } from '../services/seriesPlayback';
 import {
     catalogSort, sortCatalog, hideWatched, isRecentlyAdded, newEpisodes, SORT_LABELS, type CatalogSort,
-    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, DECADES, MIN_RATINGS,
+    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf, letraDe, DECADES, MIN_RATINGS,
     type CatalogFilters,
 } from '../services/catalogExtras';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
+import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
 import { progressService } from '../services/progressService';
 import { storage } from '../services/storage';
+import { readCatalog, writeCatalog, dropCatalog, trimSeries, trimCategory, type CachedSeries } from '../services/catalogCache';
 import './Series.css';
 import { ErrorScreen } from '../components/ErrorScreen';
+import { CardDePoster } from '../components/catalogo/CardDePoster';
+import { BarraDoCatalogo } from '../components/catalogo/BarraDoCatalogo';
+import { COLUNAS_DOS_POSTERES, setaNaGrade, paginaDaGrade, useRolarAoFoco } from '../components/catalogo/gradeDoCatalogo';
+import { MenuDeContexto } from '../components/catalogo/MenuDeContexto';
 
 export function Series() {
+    const { t } = useTranslation();
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [series, setSeries] = useState<SeriesType[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
+    // true enquanto a grade mostra a lista de ontem (catalogCache, T118)
+    const [doCache, setDoCache] = useState(false);
     // Gênero (item 31): extraído do NOME da categoria — ver catalogGenres.ts
     const [genero, setGenero] = useState<string | null>(null);
     const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -36,7 +51,6 @@ export function Series() {
     const [showModal, setShowModal] = useState(false);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
     const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
-    const [visibleCount, setVisibleCount] = useState(24); // Start with reasonable default
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
     // Ordenação / esconder assistidos / selo NOVO / novos episódios (Fase 3)
@@ -46,62 +60,88 @@ export function Series() {
     // R3: filtros, menu de contexto, toast
     const [filters, setFilters] = useState<CatalogFilters>(() => catalogFilters.get('series'));
     const [contextItem, setContextItem] = useState<SeriesType | null>(null);
-    const [contextIndex, setContextIndex] = useState(0);
     const [toast, setToast] = useState<string | null>(null);
     // Congelado no mount: Date.now() no render viola a pureza do react-hooks
     const [nowMs] = useState(() => Date.now());
 
     // Focus states for TV navigation
     // 'categories' = zona do header: índice 0 é a busca, 1 é o menu de categorias
-    const [focusArea, setFocusArea] = useState<'categories' | 'series'>('series');
+    const [focusArea, setFocusArea] = useState<'categories' | 'series' | 'alphabet'>('series');
+    const [alphabetIndexFocus, setAlphabetIndexFocus] = useState(0);
+    // Letra escolhida na barra A-Z (null = todas) — mesma ferramenta de Filmes
+    const [letterFilter, setLetterFilter] = useState<string | null>(null);
     const [focusedCategoryIndex, setFocusedCategoryIndex] = useState(0);
     const [focusedSeriesIndex, setFocusedSeriesIndex] = useState(0);
     const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
-
-    // Calculate initial visible count based on screen size
-    useEffect(() => {
-        const calculateVisibleItems = () => {
-            const container = scrollContainerRef.current;
-            if (!container) return;
-
-            // Card dimensions (160px min width + 20px gap)
-            const cardWidth = 180;
-            const cardHeight = 290; // 2:3 aspect ratio (~240px) + title (~50px)
-
-            const containerWidth = container.clientWidth - 32; // minus padding
-            const containerHeight = window.innerHeight;
-
-            // Calculate columns and rows that fit on screen + 1 extra row
-            const cols = Math.floor(containerWidth / cardWidth);
-            const rows = Math.ceil(containerHeight / cardHeight) + 1; // +1 extra row
-
-            const initialCount = cols * rows;
-            setVisibleCount(Math.max(initialCount, 12)); // Minimum 12 items
-        };
-
-        calculateVisibleItems();
-        window.addEventListener('resize', calculateVisibleItems);
-
-        return () => window.removeEventListener('resize', calculateVisibleItems);
-    }, [loading]); // Recalculate when loading finishes
+    // Id da série em foco, para o fetch (efeito de deps vazias, que não enxerga o
+    // foco atual) saber quem acompanhar quando a lista de hoje trocar a de ontem
+    const focoIdRef = useRef<number | null>(null);
+    const [ancoraId, setAncoraId] = useState<number | null>(null);
 
     // Fetch data
     useEffect(() => {
         async function fetchData() {
+            // Stale-while-revalidate (T118), o mesmo da TV ao vivo: a lista de
+            // ontem entra na hora e a de hoje troca por baixo quando chega.
+            const cachedSeries = readCatalog<CachedSeries>('series');
+            const cachedCategories = readCatalog<Category>('series-cats');
+            let servedFromCache = false;
+            if (cachedSeries && cachedCategories) {
+                // Podado: completa o que o tipo exige e a grade não usa. Sinopse,
+                // elenco etc. chegam com o fetch logo atrás.
+                const restored = cachedSeries.map(item => ({
+                    ...item,
+                    plot: '',
+                    cast: '',
+                    director: '',
+                    genre: '',
+                    backdrop_path: [],
+                    youtube_trailer: '',
+                    episode_run_time: '',
+                } satisfies SeriesType));
+                const gatedCache = kidsFilter.apply(restored, cachedCategories);
+                setSeries(gatedCache.items);
+                setCategories(gatedCache.categories);
+                setDoCache(true);
+                setLoading(false);
+                servedFromCache = true;
+            }
+
             try {
-                setLoading(true);
+                if (!servedFromCache) setLoading(true);
                 const [seriesData, categoriesData] = await Promise.all([
                     api.getSeries(),
                     api.getSeriesCategories()
                 ]);
+                // Os dois andam juntos: sem as categorias o cache nunca é
+                // servido, e a lista sozinha só ocuparia a quota
+                if (writeCatalog('series', seriesData, trimSeries)) {
+                    if (!writeCatalog('series-cats', categoriesData, trimCategory)) dropCatalog('series');
+                } else {
+                    dropCatalog('series-cats');
+                }
                 // Gate do perfil Kids (remove categorias adultas e suas séries)
                 const gated = kidsFilter.apply(seriesData, categoriesData);
                 setSeries(gated.items);
                 setCategories(gated.categories);
+                setDoCache(false);
+                // O foco é um número: com título novo no topo da lista de hoje, o
+                // mesmo número passaria a apontar para OUTRA série. Anota quem
+                // estava em foco; a posição dela na lista nova sai no render.
+                if (servedFromCache) setAncoraId(focoIdRef.current);
+                // Ficha aberta sobre um item do cache: troca pelo completo, senão
+                // ela ficaria sem sinopse, elenco e trailer
+                if (servedFromCache) {
+                    const porId = new Map(gated.items.map(item => [item.series_id, item]));
+                    setSelectedSeries(atual => (atual && porId.get(atual.series_id)) || atual);
+                }
             } catch (err: unknown) {
-                setError(err instanceof Error ? err.message : 'Erro ao carregar s�ries');
+                // Com o cache na tela, cair a rede não apaga o que o usuário já
+                // está navegando
+                if (servedFromCache) return;
+                setError(err instanceof Error ? err.message : tt('series_error_load'));
             } finally {
                 setLoading(false);
             }
@@ -120,15 +160,34 @@ export function Series() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [newEpisodesTick]);
 
+    // A marca pode mudar por fora (ficha ou busca aberta por cima desta página)
+    useEffect(() => newEpisodes.subscribe(() => setNewEpisodesTick(n => n + 1)), []);
+
+    // Quem tem episódio novo, calculado UMA vez por lista: o selo era perguntado
+    // por card a cada seta do D-pad, e cada pergunta relia o localStorage (T022)
+    const comNovosEpisodios = useMemo(() => {
+        const novos = new Set<number>();
+        for (const s of series) {
+            const id = String(s.series_id);
+            if (followedSeriesIds.has(id) && newEpisodes.has(id, s.last_modified || '0')) novos.add(s.series_id);
+        }
+        return novos;
+        // newEpisodesTick: markSeen muda o baseline sem mudar a lista nem as seguidas
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [series, followedSeriesIds, newEpisodesTick]);
+
     // Semeia o baseline de last_modified das séries seguidas (1x por carga)
     useEffect(() => {
-        if (series.length === 0) return;
+        // Só com a lista FRESCA: semear com o last_modified de ontem faria a
+        // série recém-seguida ganhar selo de "episódio novo" assim que a de
+        // hoje chegasse, sem episódio novo nenhum
+        if (series.length === 0 || doCache) return;
         newEpisodes.seed(
             series
                 .filter(s => followedSeriesIds.has(String(s.series_id)))
                 .map(s => ({ seriesId: String(s.series_id), lastModified: s.last_modified || '0' }))
         );
-    }, [series, followedSeriesIds]);
+    }, [series, followedSeriesIds, doCache]);
 
     useEffect(() => {
         if (!toast) return;
@@ -158,16 +217,15 @@ export function Series() {
         'nota',
     ] as const;
     const HEADER_BASE = 2; // 0 = busca, 1 = menu de categorias
-    const toolbarFocusIndex = (item: string) =>
-        HEADER_BASE + toolbarItems.indexOf(item as typeof toolbarItems[number]);
     const maxHeaderIndex = HEADER_BASE + toolbarItems.length - 1;
 
     // Filter series (memoizado — recalcular a cada tecla do D-pad trava TVs antigas)
-    const filteredSeries = useMemo(() => {
+    // Lista SEM o filtro de letra: é dela que a barra A-Z tira as letras
+    const seriesSemLetra = useMemo(() => {
         const query = normalizeSearch(searchQuery);
         const hasFilters = filters.decade > 0 || filters.minRating > 0;
         let list = sortedSeries.filter((s) => {
-            const matchesSearch = !query || fuzzyMatches(s.name || '', query);
+            const matchesSearch = !query || fuzzyMatches(searchNameOf(s), query);
             const matchesCategory = selectedCategory === 'all' || s.category_id === selectedCategory;
             if (!matchesSearch || !matchesCategory) return false;
             if (hasFilters && !matchesFilters(s, filters)) return false;
@@ -185,55 +243,144 @@ export function Series() {
         return list;
     }, [sortedSeries, searchQuery, selectedCategory, finishedSeriesIds, filters, genero, generoPorCategoria]);
 
+    // O filtro de letra é uma lente sobre a lista ATUAL: qualquer filtro que
+    // muda a lista debaixo dele solta a letra — senão a grade ficava vazia com
+    // a letra presa e nada na tela explicando por quê (lição de Filmes).
+    // A chave cita TODOS os filtros; ajuste durante o render, porque effect
+    // com setState é proibido pela regra react-hooks/set-state-in-effect.
+    // O 🙈 entra pelo tamanho das terminadas: a lista só existe com ele ligado
+    // (-1 = desligado) e o tamanho muda quando uma série termina no player.
+    const chaveDosFiltros = [
+        searchQuery, selectedCategory, sortMode,
+        filters.decade, filters.minRating, genero,
+        finishedSeriesIds?.size ?? -1,
+    ].join('|');
+    const [lastFilterKey, setLastFilterKey] = useState(chaveDosFiltros);
+    if (chaveDosFiltros !== lastFilterKey) {
+        setLastFilterKey(chaveDosFiltros);
+        if (letterFilter !== null) setLetterFilter(null);
+    }
+
+    const filteredSeries = useMemo(() => {
+        if (!letterFilter) return seriesSemLetra;
+        return seriesSemLetra.filter(item => letraDe(item) === letterFilter);
+    }, [seriesSemLetra, letterFilter]);
+
+    // Barra A-Z: só com ordenação por nome (em outra ordem a letra não leva a
+    // lugar nenhum) e sobre a lista SEM a letra — ao escolher "S" a barra
+    // continua com todas, senão não haveria como voltar às outras
+    const letrasDaBarra = useMemo(() => {
+        if (sortMode !== 'name') return null;
+        const letras = Array.from(new Set(seriesSemLetra.map(letraDe)));
+        // Com uma letra só a barra não ajuda em nada: nem aparece nem recebe foco
+        return letras.length > 1 ? letras : null;
+    }, [sortMode, seriesSemLetra]);
+
     // Grade vazia numa TV e indistinguivel de defeito: dizer QUAIS filtros
     // estao ligados e o que fecha a duvida
     const filtrosLigados = [
-        searchQuery ? `busca "${searchQuery}"` : '',
-        selectedCategory !== 'all' ? 'categoria' : '',
-        genero ? `genero ${rotuloDoGenero(genero)}` : '',
+        searchQuery ? t('filter_search', { q: searchQuery }) : '',
+        selectedCategory !== 'all' ? t('filter_category') : '',
+        genero ? t('filter_genre', { g: rotuloDoGenero(genero) }) : '',
+        letterFilter ? t('filter_letter', { l: letterFilter }) : '',
         filters.decade > 0 ? `${filters.decade}s` : '',
-        filters.minRating > 0 ? `nota ${filters.minRating}+` : '',
-        hideWatchedOn ? 'esconder assistidos' : '',
+        filters.minRating > 0 ? t('filter_rating', { n: filters.minRating }) : '',
+        hideWatchedOn ? t('filter_hidewatched') : '',
     ].filter(Boolean);
 
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeSeriesIndex = Math.min(focusedSeriesIndex, Math.max(0, filteredSeries.length - 1));
 
-    // Lazy loading scroll - load one more row when scrolling near bottom
-    useEffect(() => {
-        const container = scrollContainerRef.current;
-        if (!container) return;
+    // Escolher uma categoria no menu leva o foco à primeira série — mas só se
+    // houver série nela: com a grade vazia o anel sumiria da tela, então o foco
+    // fica no botão do menu (item 39). Ajuste durante o render, como o resto.
+    const [focarGradeAoEscolher, setFocarGradeAoEscolher] = useState(false);
+    if (focarGradeAoEscolher) {
+        setFocarGradeAoEscolher(false);
+        // Pela lista SEM a letra: trocar de categoria solta a letra, mas o
+        // setLetterFilter(null) só vale no render seguinte.
+        if (seriesSemLetra.length > 0) {
+            setFocusArea('series');
+            setFocusedSeriesIndex(0);
+        } else {
+            setFocusArea('categories');
+            setFocusedCategoryIndex(1);
+        }
+    }
+    const escolherCategoria = (id: string) => {
+        if (id !== selectedCategory) setFocarGradeAoEscolher(true);
+        setSelectedCategory(id);
+    };
+    const nomeDaCategoria = selectedCategory === 'all' ? ''
+        : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
 
-        const handleScroll = () => {
-            const { scrollTop, scrollHeight, clientHeight } = container;
-            // Load more when user scrolls to 80% of the content
-            if (scrollTop + clientHeight >= scrollHeight * 0.8 && visibleCount < filteredSeries.length) {
-                setVisibleCount(prev => Math.min(prev + 12, filteredSeries.length));
+    // A categoria aberta pela lista guardada sumiu da lista de hoje: volta para
+    // Todos, em vez de uma grade vazia sem foco. Ajuste durante o render. Com a
+    // ficha aberta espera: trocar a categoria limpa a ficha sem o onClose e o
+    // controle ficaria desligado; o ajuste vale quando ela fechar.
+    const categoriaSumiu = selectedCategory !== 'all' && categories.length > 0
+        && !categories.some(c => c.category_id === selectedCategory);
+    if (categoriaSumiu && !showModal) {
+        setSelectedCategory('all');
+    }
+    // Grade vazia com o foco nela (categoria sem título, filtro que esvaziou):
+    // não há card para o anel e OK/↓ ficariam mudos. O foco vai para o botão do
+    // menu de categorias, que sempre existe.
+    const [gradeTirouOFoco, setGradeTirouOFoco] = useState(false);
+    if (!loading && !categoriaSumiu && filteredSeries.length === 0 && focusArea === 'series') {
+        setGradeTirouOFoco(true);
+        setFocusArea('categories');
+        setFocusedCategoryIndex(1);
+    }
+    // Foi o ajuste acima que tirou o foco e a pessoa não mexeu desde então: a
+    // grade voltou a ter título (busca limpa), o anel volta ao card.
+    if (gradeTirouOFoco && filteredSeries.length > 0) {
+        setGradeTirouOFoco(false);
+        if (focusArea === 'categories' && focusedCategoryIndex === 1) setFocusArea('series');
+    }
+
+    // A lista de hoje chegou por baixo do foco: procura a série que estava em
+    // foco NA LISTA JÁ FILTRADA. Sumiu: a posição antiga fica, limitada ao fim
+    // pelo safeSeriesIndex. Ajuste durante o render (como o lastFilterKey acima):
+    // setState em effect é proibido pelo lint.
+    // Só reancora quem já andou na grade: com o foco nos filtros ou no 1º card
+    // a grade fica onde está (senão os títulos novos do topo somem para cima).
+    if (ancoraId !== null) {
+        setAncoraId(null);
+        const naGrade = focusArea === 'series' && focusZone === 'content' && focusedSeriesIndex > 0;
+        const pos = filteredSeries.findIndex(item => item.series_id === ancoraId);
+        if (naGrade) {
+            if (pos >= 0) {
+                if (pos !== focusedSeriesIndex) setFocusedSeriesIndex(pos);
+            } else if (safeSeriesIndex !== focusedSeriesIndex) {
+                setFocusedSeriesIndex(safeSeriesIndex);
             }
-        };
+        }
+    }
 
-        container.addEventListener('scroll', handleScroll);
-        return () => container.removeEventListener('scroll', handleScroll);
-    }, [filteredSeries.length, visibleCount]);
+    // Cards MONTADOS: a mesma janela de fileiras de Filmes (T020), que anda
+    // com o foco e com a rolagem e tem teto (T080). O `visibleCount` daqui
+    // ganhava 24 cards a cada ↓ perto do fim (e 12 na rolagem do mouse) e
+    // nunca encolhia: segurar ↓ numa categoria grande montava a lista inteira.
+    const janela = useJanelaDaGrade({
+        total: filteredSeries.length,
+        foco: safeSeriesIndex,
+        colunas: COLUNAS_DOS_POSTERES, // o CSS (--ns-colunas-grade) e o D-pad usam o mesmo
+        rolagemRef: scrollContainerRef,
+    });
 
-    // Reset on filter change - recalculate visible count
     useEffect(() => {
-        const container = scrollContainerRef.current;
-        if (!container) return;
+        focoIdRef.current = filteredSeries[safeSeriesIndex]?.series_id ?? null;
+    });
 
-        const cardWidth = 180;
-        const cardHeight = 290;
-        const containerWidth = container.clientWidth - 32;
-        const containerHeight = window.innerHeight;
-        const cols = Math.floor(containerWidth / cardWidth);
-        const rows = Math.ceil(containerHeight / cardHeight) + 1;
-
-        setVisibleCount(Math.max(cols * rows, 12));
+    // Reset on filter change
+    useEffect(() => {
         setSelectedSeries(null);
     }, [searchQuery, selectedCategory]);
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        if (gradeTirouOFoco) setGradeTirouOFoco(false);
         if (focusArea === 'categories') {
             // Header: 0 = busca, 1 = categorias, 2 = ordenar, 3 = esconder assistidos
             if (direction === 'left') {
@@ -246,69 +393,44 @@ export function Series() {
             } else if (direction === 'right') {
                 setFocusedCategoryIndex(prev => Math.min(maxHeaderIndex, prev + 1));
             } else if (direction === 'down') {
+                // Sem card, o foco fica no cabeçalho (o anel nunca some)
+                if (filteredSeries.length === 0) return;
                 setFocusArea('series');
                 setFocusedSeriesIndex(0);
             }
         } else if (focusArea === 'series') {
-            const cols = 6;
-            const totalSeries = filteredSeries.length;
-            const currentCol = focusedSeriesIndex % cols;
-
-            if (direction === 'up') {
-                if (focusedSeriesIndex < cols) {
-                    setFocusArea('categories');
-                } else {
-                    setFocusedSeriesIndex(prev => Math.max(0, prev - cols));
-                }
-            } else if (direction === 'down') {
-                setFocusedSeriesIndex(prev => {
-                    const next = Math.min(totalSeries - 1, prev + cols);
-                    // If we're getting close to the visible limit, load more
-                    if (next >= visibleCount - 10) {
-                        setVisibleCount(current => Math.min(current + cols * 4, totalSeries));
-                    }
-                    return next;
-                });
-            } else if (direction === 'left') {
-                if (currentCol === 0) {
-                    // At first column - go to sidebar
-                    setFocusZone('sidebar');
-                } else {
-                    setFocusedSeriesIndex(prev => Math.max(0, prev - 1));
-                }
-            } else if (direction === 'right') {
-                setFocusedSeriesIndex(prev => {
-                    const next = Math.min(totalSeries - 1, prev + 1);
-                    if (next >= visibleCount - 5) {
-                        setVisibleCount(current => Math.min(current + cols * 4, totalSeries));
-                    }
-                    return next;
-                });
+            const passo = setaNaGrade(direction, focusedSeriesIndex, safeSeriesIndex, filteredSeries.length, !!letrasDaBarra);
+            if (passo.tipo === 'foco') {
+                setFocusedSeriesIndex(passo.mover);
+            } else if (passo.tipo === 'cabecalho') {
+                setFocusArea('categories');
+            } else if (passo.tipo === 'sidebar') {
+                setFocusZone('sidebar');
+            } else if (letrasDaBarra) {
+                setFocusArea('alphabet');
+                // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
+                const ativa = letterFilter ? letrasDaBarra.indexOf(letterFilter) : -1;
+                setAlphabetIndexFocus(Math.max(0, ativa));
             }
+        } else if (focusArea === 'alphabet') {
+            const ultima = (letrasDaBarra?.length ?? 1) - 1;
+            if (direction === 'up') setAlphabetIndexFocus(prev => Math.max(0, prev - 1));
+            else if (direction === 'down') setAlphabetIndexFocus(prev => Math.min(ultima, prev + 1));
+            else if (direction === 'left') setFocusArea('series');
         }
     };
 
+    // CH+/CH− pulam uma página inteira da grade (3 fileiras). Vai pelo onPage
+    // do useTVNavigation: o ouvinte é o do hook (some junto com ele) e a tecla
+    // é reconhecida pelo keyCode quando a TV manda `key` 'Unidentified'.
+    const paginar = (direction: 'up' | 'down') => {
+        if (focusArea !== 'series' || filteredSeries.length === 0) return;
+        setFocusedSeriesIndex(paginaDaGrade(direction, safeSeriesIndex, filteredSeries.length));
+    };
+
     // Scroll selected item into view when navigating with TV remote
-    useEffect(() => {
-        if (focusArea === 'series' && focusZone === 'content') {
-            const container = scrollContainerRef.current;
-            const focusedItem = container?.querySelector('.series-card.tv-focused') as HTMLElement;
-            
-            if (container && focusedItem) {
-                const containerRect = container.getBoundingClientRect();
-                const itemRect = focusedItem.getBoundingClientRect();
-                
-                // If item is below the view
-                if (itemRect.bottom > containerRect.bottom) {
-                    container.scrollTop += (itemRect.bottom - containerRect.bottom) + 20;
-                }
-                // If item is above the view
-                else if (itemRect.top < containerRect.top) {
-                    container.scrollTop -= (containerRect.top - itemRect.top) + 20;
-                }
-            }
-        }
-    }, [focusedSeriesIndex, focusArea, focusZone]);
+    useRolarAoFoco(scrollContainerRef, '.series-card.tv-focused', focusArea === 'series' && focusZone === 'content',
+        safeSeriesIndex, focusedSeriesIndex);
 
     const cycleSort = () => {
         setSortMode(prev => {
@@ -353,17 +475,27 @@ export function Series() {
         });
     };
 
+    /**
+     * Pular pra uma letra FILTRA a grade em vez de rolar até ela: rolar
+     * montaria milhares de cards no mesmo frame num catálogo grande (o que
+     * já derrubou a TV em Filmes). OK na letra ativa desliga o filtro.
+     */
+    const jumpToLetter = (letter: string) => {
+        setLetterFilter(prev => (prev === letter ? null : letter));
+        setFocusArea('series');
+        setFocusedSeriesIndex(0);
+    };
+
     // Menu de contexto no card (item 24)
     const openContextMenu = () => {
         const item = filteredSeries[safeSeriesIndex];
         if (!item) return;
         setContextItem(item);
-        setContextIndex(0);
     };
 
     const contextActions = contextItem ? [
         {
-            label: storage.isFavorite(String(contextItem.series_id), 'series') ? '💔 Remover dos favoritos' : '❤️ Favoritar',
+            label: storage.isFavorite(String(contextItem.series_id), 'series') ? t('ctx_unfav') : t('ctx_fav'),
             run: () => {
                 const added = storage.toggleFavorite({
                     id: String(contextItem.series_id),
@@ -372,11 +504,11 @@ export function Series() {
                     poster: contextItem.cover,
                     rating: contextItem.rating,
                 });
-                setToast(added ? '❤️ Adicionado aos favoritos' : '💔 Removido dos favoritos');
+                setToast(added ? t('ctx_fav_added') : t('ctx_fav_removed'));
             },
         },
         {
-            label: storage.isInWatchLater(String(contextItem.series_id), 'series') ? '➖ Tirar da Minha Lista' : '➕ Minha Lista',
+            label: storage.isInWatchLater(String(contextItem.series_id), 'series') ? t('ctx_unlist') : t('ctx_list'),
             run: () => {
                 const added = storage.toggleWatchLater({
                     id: String(contextItem.series_id),
@@ -385,18 +517,19 @@ export function Series() {
                     poster: contextItem.cover,
                     rating: contextItem.rating,
                 });
-                setToast(added ? '➕ Salvo na Minha Lista' : '➖ Removido da Minha Lista');
+                setToast(added ? t('ctx_list_added') : t('ctx_list_removed'));
             },
         },
     ] : [];
 
-    const openSeriesModal = (item: SeriesType) => {
+    // Estável, para o card React.memo não re-renderizar à toa (T022)
+    const openSeriesModal = useCallback((item: SeriesType) => {
         setSelectedSeries(item);
         setShowModal(true);
         // Abrir a ficha "vê" os episódios novos — atualiza o baseline
         newEpisodes.markSeen(String(item.series_id), item.last_modified || '0');
-        setNewEpisodesTick(t => t + 1);
-    };
+        setNewEpisodesTick(n => n + 1);
+    }, []);
 
     const handleEnter = (fromInput?: boolean) => {
         // OK vindo de dentro do campo de busca já fechou o teclado; reabrir
@@ -416,6 +549,9 @@ export function Series() {
                 else if (item === 'genero') cycleGenero();
                 else if (item === 'nota') cycleNota();
             }
+        } else if (focusArea === 'alphabet') {
+            const letter = letrasDaBarra?.[alphabetIndexFocus];
+            if (letter) jumpToLetter(letter);
         } else if (focusArea === 'series') {
             const item = filteredSeries[safeSeriesIndex];
             if (item) openSeriesModal(item);
@@ -427,12 +563,22 @@ export function Series() {
     // nao fazia nada (o unico onBack estava no menu de contexto, que so liga
     // com o menu aberto).
     const handleBack = () => {
-        if (focusArea !== 'series') {
+        // Grade vazia: não há para onde devolver o foco, segue para a limpeza
+        if (focusArea !== 'series' && filteredSeries.length > 0) {
             setFocusArea('series');
             return;
         }
         // Decada/nota minima ficam: sao preferencia gravada, nao filtro do
         // momento.
+        // A letra sai SOZINHA no primeiro Voltar (era a única coisa que a pessoa
+        // tinha acabado de escolher na barra); o foco fica na mesma série.
+        if (letterFilter) {
+            const atual = filteredSeries[safeSeriesIndex];
+            const pos = atual ? seriesSemLetra.indexOf(atual) : -1;
+            setLetterFilter(null);
+            setFocusedSeriesIndex(Math.max(0, pos));
+            return;
+        }
         if (searchQuery || genero || selectedCategory !== 'all') {
             setSearchQuery('');
             setGenero(null);
@@ -447,34 +593,21 @@ export function Series() {
         onNavigate: handleNavigate,
         onEnter: handleEnter,
         onBack: handleBack,
+        onPage: paginar,
         onAction: (action) => {
             if (action === 'yellow' && focusArea === 'series') openContextMenu();
+            // 🔵 = o ✕ da busca no controle (T043), igual a Filmes
+            else if (action === 'blue' && searchQuery) {
+                searchRef.current?.clear();
+                setFocusedSeriesIndex(0);
+            }
         },
         enabled: focusZone === 'content' && !error && !showModal && !seriesQueue && !categoryMenuOpen && !contextItem,
     });
 
-    useTVNavigation({
-        enabled: !!contextItem,
-        onNavigate: (direction) => {
-            if (direction === 'up') setContextIndex(prev => Math.max(0, prev - 1));
-            else if (direction === 'down') setContextIndex(prev => Math.min(contextActions.length - 1, prev + 1));
-        },
-        onEnter: () => {
-            const action = contextActions[contextIndex];
-            if (action) {
-                action.run();
-                setContextItem(null);
-            }
-        },
-        // Este hook só existe com o menu aberto (enabled: !!contextItem), então
-        // Voltar aqui é sempre "fecha o menu". O degrau da PÁGINA está no hook
-        // principal, acima.
-        onBack: () => setContextItem(null),
-    });
-
-    const handleImageError = (seriesId: number) => {
+    const handleImageError = useCallback((seriesId: number) => {
         setBrokenImages(prev => new Set(prev).add(seriesId));
-    };
+    }, []);
 
     // Loading State
     if (loading) {
@@ -482,6 +615,15 @@ export function Series() {
             <div className="series-page">
                 <div className="series-bg-gradient" />
                 <div className="series-loading">
+                    {/* Esqueleto mudo numa TV não se distingue de tela quebrada */}
+                    <div className="catalog-loading-text" role="status">
+                        <span>{t('catalogo_series_carregando')}</span>
+                        <div className="loading-dots">
+                            {[0, 1, 2].map(i => (
+                                <span key={i} className="loading-dot" style={{ animationDelay: `${i * 0.2}s` }} />
+                            ))}
+                        </div>
+                    </div>
                     <div className="loading-grid">
                         {Array.from({ length: 15 }).map((_, i) => (
                             <div key={i} className="skeleton-card" style={{ animationDelay: `${i * 0.05}s` }}>
@@ -499,8 +641,8 @@ export function Series() {
     if (error) {
         return (
             <ErrorScreen
-                icon="📺"
-                title="Erro ao carregar séries"
+                icon="🍿"
+                title={t('series_error_load')}
                 message={error}
                 className="series-error-container"
             />
@@ -523,8 +665,8 @@ export function Series() {
                 ref={searchRef}
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder="Buscar séries..."
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                placeholder={t('series_search')}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 0}
             />
 
             {/* Category Menu (Hamburger Button) */}
@@ -532,52 +674,27 @@ export function Series() {
                 ref={categoryMenuRef}
                 categories={categories}
                 selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
+                onSelectCategory={escolherCategoria}
                 type="series"
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 1}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
 
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredSeries.length} singular={t('catalogo_unid_serie')} plural={t('catalogo_unid_series')} />
+
             {/* Toolbar: ordenar + esconder assistidos */}
-            <div className="catalog-toolbar">
-                <button
-                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
-                    onClick={cycleSort}
-                    title="Ordenar"
-                >
-                    ↕ {SORT_LABELS[sortMode]}
-                </button>
-                <button
-                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
-                    onClick={toggleHideWatched}
-                    title="Esconder assistidos"
-                >
-                    🙈
-                </button>
-                <button
-                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
-                    onClick={cycleFilters}
-                    title="Filtrar por década"
-                >
-                    {filters.decade > 0 ? `${filters.decade}s` : '📅 Década'}
-                </button>
-                {generosDoCatalogo.length > 0 && (
-                    <button
-                        className={`toolbar-btn ${genero ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
-                        onClick={cycleGenero}
-                        title="Filtrar por gênero"
-                    >
-                        {genero ? rotuloDoGenero(genero) : '🎭 Gênero'}
-                    </button>
-                )}
-                <button
-                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
-                    onClick={cycleNota}
-                    title="Nota mínima"
-                >
-                    {filters.minRating > 0 ? `⭐ ${filters.minRating}+` : '⭐ Nota'}
-                </button>
-            </div>
+            <BarraDoCatalogo
+                focadoId={noConteudo && focusArea === 'categories' ? toolbarItems[focusedCategoryIndex - HEADER_BASE] ?? null : null}
+                botoes={[
+                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: t('movies_tip_sort'), aoEscolher: cycleSort },
+                    { id: 'hidewatched', texto: hideWatchedOn ? t('catalogo_vistos_ocultos') : t('catalogo_vistos'), ativo: hideWatchedOn, titulo: t('movies_tip_hidewatched'), aoEscolher: toggleHideWatched },
+                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : t('movies_decade_btn'), ativo: filters.decade > 0, titulo: t('movies_tip_decade'), aoEscolher: cycleFilters },
+                    ...(generosDoCatalogo.length > 0 ? [
+                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : t('movies_genre_btn'), ativo: !!genero, titulo: t('movies_tip_genre'), aoEscolher: cycleGenero },
+                    ] : []),
+                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : t('movies_rating_btn'), ativo: filters.minRating > 0, titulo: t('movies_tip_rating'), aoEscolher: cycleNota },
+                ]}
+            />
 
             {/* Content Detail Modal */}
             {selectedSeries && (
@@ -603,20 +720,23 @@ export function Series() {
                         // Item 18: o campo existe no Xtream e ninguém lia
                         youtubeTrailer: selectedSeries.youtube_trailer,
                     }}
-                    onPlay={async (season, episode) => {
+                    onPlay={async (season, episode, ctx) => {
                         // Monta a fila de episódios (habilita próximo/anterior + resume)
-                        try {
-                            const queue = await buildEpisodeQueue(
-                                selectedSeries.series_id,
-                                selectedSeries.name,
-                                selectedSeries.cover,
-                                season,
-                                episode
-                            );
-                            if (queue) setSeriesQueue(queue);
-                        } catch (err) {
-                            console.error('Error getting episode info:', err);
-                        }
+                        const { fila, aviso } = await montarFilaOuAviso(
+                            selectedSeries.series_id,
+                            selectedSeries.name,
+                            selectedSeries.cover,
+                            season,
+                            episode,
+                            ctx?.info
+                        );
+                        // Ficha fechada ou trocada enquanto a lista vinha: não abre player
+                        if (ctx && !ctx.vale()) return null;
+                        // T135: a ficha só fecha quando há o que tocar. Antes
+                        // ela fechava SEMPRE — sem fila, o OK devolvia a pessoa
+                        // pra grade sem nada acontecido. O aviso vai pra ficha.
+                        if (!fila) return aviso;
+                        setSeriesQueue(fila);
                         setShowModal(false);
                     }}
                 />
@@ -631,83 +751,79 @@ export function Series() {
             )}
 
             {/* Series Grid */}
-            <div ref={scrollContainerRef} className="series-content">
+            <div ref={scrollContainerRef} className={`series-content ${letrasDaBarra ? 'com-az' : ''}`}>
                 {filteredSeries.length === 0 ? (
                     <div className="no-results">
-                        <div className="no-results-icon">📺</div>
-                        <p>Nenhuma série encontrada</p>
-                        <span>
-                            {filtrosLigados.length > 0
-                                ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
-                                : 'Tente buscar por outro termo'}
-                        </span>
+                        <div className="no-results-icon">🍿</div>
+                        <KidsSemCategoriaAviso tipo="series">
+                            <p>{t('series_none')}</p>
+                            <span>
+                                {filtrosLigados.length > 0
+                                    ? t('movies_filters_on', { list: filtrosLigados.join(' · ') })
+                                    : t('common_try_search')}
+                            </span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
-                    <div className="series-grid">
-                        {filteredSeries.slice(0, visibleCount).map((item, index) => (
-                            <div
-                                key={item.series_id}
-                                className={`series-card ${focusArea === 'series' && safeSeriesIndex === index ? 'tv-focused' : ''} ${selectedSeries?.series_id === item.series_id ? 'selected' : ''}`}
-                                onClick={() => openSeriesModal(item)}
-                                style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
-                            >
-                                <div className="series-poster">
-                                    {brokenImages.has(item.series_id) ? (
-                                        <div className="poster-placeholder">📺</div>
-                                    ) : (
-                                        <img decoding="async"
-                                            src={item.cover}
-                                            alt={item.name}
-                                            loading="lazy"
-                                            onError={() => handleImageError(item.series_id)}
-                                        />
-                                    )}
-                                    {followedSeriesIds.has(String(item.series_id)) &&
-                                        newEpisodes.has(String(item.series_id), item.last_modified || '0') ? (
-                                        <div className="new-badge new-badge-episodes">NOVOS EPS</div>
-                                    ) : isRecentlyAdded(item, nowMs) && (
-                                        <div className="new-badge">NOVO</div>
-                                    )}
-                                    {item.rating && parseFloat(item.rating) > 0 && (
-                                        <div className="series-rating">⭐ {item.rating}</div>
-                                    )}
-                                </div>
-                                <div className="series-title">{item?.name || 'Série Sem Nome'}</div>
-                            </div>
-                        ))}
+                    <div className="series-grid" ref={janela.gradeRef} style={{ '--ns-colunas-grade': COLUNAS_DOS_POSTERES } as CSSProperties}>
+                        {filteredSeries.slice(janela.inicio, janela.fim).map((item, posicao) => {
+                            // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
+                            const index = janela.inicio + posicao;
+                            return (
+                                <CardDePoster
+                                    key={item.series_id}
+                                    tipo="series"
+                                    item={item}
+                                    id={item.series_id}
+                                    indice={index}
+                                    nome={item?.name || ''}
+                                    capa={item.cover}
+                                    capaQuebrada={brokenImages.has(item.series_id)}
+                                    nota={item.rating}
+                                    novo={comNovosEpisodios.has(item.series_id) ? 'eps'
+                                        : isRecentlyAdded(item, nowMs) ? 'novo' : null}
+                                    versoes={0}
+                                    focado={noConteudo && focusArea === 'series' && safeSeriesIndex === index}
+                                    selecionado={selectedSeries?.series_id === item.series_id}
+                                    raiz={scrollContainerRef}
+                                    onAbrir={openSeriesModal}
+                                    onErroCapa={handleImageError}
+                                />
+                            );
+                        })}
                     </div>
                 )}
             </div>
 
+            {/* Barra A-Z (só com ordenação por nome) */}
+            {letrasDaBarra && (
+                <div className="alphabet-bar">
+                    {letrasDaBarra.map((letter, position) => (
+                        <button
+                            key={letter}
+                            className={`alphabet-letter ${letterFilter === letter ? 'active' : ''} ${noConteudo && focusArea === 'alphabet' && alphabetIndexFocus === position ? 'tv-focused' : ''}`}
+                            onClick={() => jumpToLetter(letter)}
+                        >
+                            {letter}
+                        </button>
+                    ))}
+                </div>
+            )}
+
             {toast && <div className="catalog-toast">{toast}</div>}
 
             {contextItem && (
-                <div className="context-overlay" onClick={() => setContextItem(null)}>
-                    <div className="context-menu" onClick={(e) => e.stopPropagation()}>
-                        <div className="context-title">{contextItem.name}</div>
-                        {contextActions.map((action, index) => (
-                            <div
-                                key={action.label}
-                                className={`context-item ${contextIndex === index ? 'tv-focused' : ''}`}
-                                onClick={() => {
-                                    action.run();
-                                    setContextItem(null);
-                                }}
-                            >
-                                {action.label}
-                            </div>
-                        ))}
-                        <div className="context-hint">↑↓ Navegar · OK Executar · ← Fechar</div>
-                    </div>
-                </div>
+                <MenuDeContexto titulo={contextItem.name} acoes={contextActions} onFechar={() => setContextItem(null)} />
             )}
 
             {/* Footer Hints */}
             <div className="series-hints">
-                <span>↑↓←→ Navegar</span>
-                <span>OK Selecionar</span>
-                <span>← Voltar</span>
-                <span>🟡 Ações</span>
+                <span>{t('hint_nav4')}</span>
+                <span>{t('hint_ok_select')}</span>
+                <span>{t('hint_back')}</span>
+                <span>{t('movies_hint_yellow')}</span>
+                <span>{t('hint_ch_page')}</span>
+                {searchQuery && <span>{t('catalogo_hint_limpar_busca')}</span>}
             </div>
         </div>
     );

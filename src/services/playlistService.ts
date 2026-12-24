@@ -4,8 +4,8 @@
 
 import { storage } from './storage';
 import { normalizarUrlDoServidor } from './api';
-import { scopedKey } from './profileScope';
-import { removeKey } from './safeStorage';
+import { garantirDonoDosDados, garantirDonoDe, provedorAnterior, limparCanalDeTodosOsPerfis, temDonoGravado } from './profileScope';
+import { removeKey, writeJson } from './safeStorage';
 import type { Credentials } from '../types';
 
 const KEY = 'neostream_playlists';
@@ -61,12 +61,12 @@ function urlComparavel(url: string): string | null {
     }
 }
 
-function write(data: PlaylistsData): void {
-    try {
-        localStorage.setItem(KEY, JSON.stringify(data));
-    } catch {
-        // Quota cheia — melhor manter só o espelho em storage.credentials
-    }
+/**
+ * Grava pelo safeStorage (poda os caches se a quota estourar) e diz se coube.
+ * Antes o catch era mudo: a playlist "trocava" ou "saía da lista" só na tela.
+ */
+function write(data: PlaylistsData): boolean {
+    return writeJson(KEY, data).ok;
 }
 
 function aliasFromUrl(url: string): string {
@@ -143,6 +143,13 @@ export const playlistService = {
 
     /** Registra (ou reaproveita) a playlist do login e a torna ativa. */
     registerFromLogin(credentials: Credentials): void {
+        // O dado de hoje fica com o provedor de hoje, antes de o ativo mudar. O
+        // Login já gravou a credencial NOVA: o "de antes" é o da lista.
+        const anterior = provedorAnterior();
+        // Sem dono nem provedor de antes (saiu da conta e entrou em outro): o último canal e o
+        // zap que sobraram eram de quem saiu
+        if (!anterior && !temDonoGravado()) limparCanalDeTodosOsPerfis();
+        garantirDonoDosDados(anterior);
         const data = read();
         // Compara pela URL NORMALIZADA dos dois lados: entradas antigas
         // guardaram o link m3u inteiro (com usuário e senha na query) e agora
@@ -173,7 +180,15 @@ export const playlistService = {
             data.playlists.push(entry);
             data.activeId = entry.id;
         }
+        // Sem espaço nem depois da poda, a credencial ativa segue no espelho
+        // do storage.credentials (gravado antes pelo Login): o app funciona,
+        // só a lista de playlists fica sem a entrada
         write(data);
+        // Sem espaço para o dono lá em cima, tenta de novo com a marca de ANTES
+        // da troca (o write acima já podou o que era descartável). Sem
+        // anterior é o primeiro login: o dado que vier é deste provedor.
+        if (!garantirDonoDe(anterior?.marca ?? null)) return;
+        garantirDonoDosDados();
     },
 
     /** Ativa outra playlist e espelha na credencial única (o caller recarrega). */
@@ -181,23 +196,40 @@ export const playlistService = {
         const data = read();
         const entry = data.playlists.find(p => p.id === id);
         if (!entry) return false;
+        // Sem o dono gravado a troca mostraria no provedor novo o dado do atual
+        if (!garantirDonoDosDados()) return false;
         data.activeId = id;
-        write(data);
+        // Sem gravar a lista, NÃO troca a credencial: a lista e o espelho
+        // apontariam para provedores diferentes depois do reload
+        if (!write(data)) return false;
         storage.saveCredentials({ url: entry.url, username: entry.username, password: entry.password });
+        // O provedor novo também conta como "usado agora" (é de onde a herança escolhe a origem)
+        garantirDonoDosDados();
         // Flags de TV/VOD acompanham a playlist
         try {
             localStorage.setItem('includeTV', String(entry.includeTV !== false));
             localStorage.setItem('includeVOD', String(entry.includeVOD !== false));
-            // Estado específico do provedor anterior (ids não valem no novo).
-            // Tem que ser a chave ESCOPADA: com um perfil próprio ativo, o
-            // dado real mora em `..__p_<id>` e apagar a base crua não fazia
-            // nada — "ligar e assistir" abria um canal do provedor anterior.
-            removeKey(scopedKey('neostream_last_channel'));
-            removeKey(scopedKey('neostream_zap_history'));
+            // Último canal e histórico de zap não são mais apagados aqui: ids
+            // não valem entre provedores, então cada provedor tem os seus
+            // (profileScope) e voltar para o A reencontra o que era dele.
         } catch {
-            // quota — segue sem limpar
+            // quota — as flags ficam como estavam
         }
         return true;
+    },
+
+    /**
+     * Grava as flags de TV/VOD na playlist ATIVA. As Configurações mudam as
+     * seções do menu depois do login; sem espelhar aqui, o `setActive` acima
+     * reaplicava as flags antigas da entrada ao voltar de outro provedor.
+     */
+    setActiveSections(includeTV: boolean, includeVOD: boolean): void {
+        const data = read();
+        const entry = data.playlists.find(p => p.id === data.activeId);
+        if (!entry) return;
+        entry.includeTV = includeTV;
+        entry.includeVOD = includeVOD;
+        write(data);
     },
 
     /** Remove uma playlist (a ativa não pode ser removida). */
@@ -207,7 +239,8 @@ export const playlistService = {
         const index = data.playlists.findIndex(p => p.id === id);
         if (index === -1) return false;
         data.playlists.splice(index, 1);
-        write(data);
+        // A playlist continua na lista gravada: o catálogo dela fica também
+        if (!write(data)) return false;
         limparOrfaos(id);
         return true;
     },

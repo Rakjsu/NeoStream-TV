@@ -60,17 +60,43 @@
     // do diagnostico. Sem esta trava, QUALQUER rejeicao solta (ex.: AbortError
     // de um play()) cobre um app que esta funcionando com a tela de erro do
     // boot — que nao tem zona de foco e nao sai com tecla nenhuma.
+    // Textos da tela de boot por idioma: esta tela aparece ANTES do bundle,
+    // então não dá pra usar o i18n do app — lê o mesmo localStorage.
+    var __BOOT_I18N__ = {
+      pt: { loading: 'Carregando NeoStream', preparing: 'Preparando o app para a TV...', errTitle: 'Erro ao carregar NeoStream', errAt: ' em ', errNotOpened: 'O app nao terminou de abrir.', errNoBundle: 'Nao foi possivel carregar ' },
+      en: { loading: 'Loading NeoStream', preparing: 'Preparing the app for TV...', errTitle: 'Failed to load NeoStream', errAt: ' at ', errNotOpened: 'The app did not finish opening.', errNoBundle: 'Could not load ' },
+      es: { loading: 'Cargando NeoStream', preparing: 'Preparando la app para la TV...', errTitle: 'Error al cargar NeoStream', errAt: ' en ', errNotOpened: 'La app no terminó de abrirse.', errNoBundle: 'No se pudo cargar ' },
+      de: { loading: 'NeoStream wird geladen', preparing: 'App wird für den TV vorbereitet...', errTitle: 'NeoStream konnte nicht geladen werden', errAt: ' bei ', errNotOpened: 'Die App wurde nicht vollständig geöffnet.', errNoBundle: 'Nicht geladen: ' }
+    };
+    window.__BOOT_LANG__ = 'pt';
+    try {
+      var __cfg = JSON.parse(localStorage.getItem('neostream_settings') || '{}');
+      if (Object.prototype.hasOwnProperty.call(__BOOT_I18N__, __cfg.language)) {
+        window.__BOOT_LANG__ = __cfg.language;
+      }
+    } catch (e) { /* sem settings: fica em pt */ }
+    window.__BOOT_TXT__ = __BOOT_I18N__[window.__BOOT_LANG__];
+
     window.__NEOSTREAM_BOOTED__ = false;
     window.__NEOSTREAM_BOOT_ERROR__ = function (message) {
       if (window.__NEOSTREAM_BOOTED__) return;
       var boot = document.getElementById('boot-status');
       if (!boot) return;
       boot.className = '';
-      boot.innerHTML = '<div><strong>Erro ao carregar NeoStream</strong><span>' + message + '</span></div>';
+      boot.innerHTML = '<div><strong>' + window.__BOOT_TXT__.errTitle + '</strong><span>' + message + '</span></div>';
+    };
+
+    // Chamado por quem SABE que renderizou (src/main.tsx, num efeito depois
+    // do primeiro commit do React) e tambem pelo laco de conferencia la
+    // embaixo. Idempotente de proposito: os dois podem chegar.
+    window.__NEOSTREAM_PRONTO__ = function () {
+      window.__NEOSTREAM_BOOTED__ = true;
+      var boot = document.getElementById('boot-status');
+      if (boot) boot.className = 'ready';
     };
 
     window.onerror = function (message, source, line, column) {
-      window.__NEOSTREAM_BOOT_ERROR__(String(message) + ' em ' + source + ':' + line + ':' + column);
+      window.__NEOSTREAM_BOOT_ERROR__(String(message) + window.__BOOT_TXT__.errAt + source + ':' + line + ':' + column);
     };
 
     window.onunhandledrejection = function (event) {
@@ -79,40 +105,76 @@
       window.__NEOSTREAM_BOOT_ERROR__(message);
     };
   </script>
+  <!-- API de produto da Samsung (webapis.appcommon: segurar o screensaver
+       durante a reproducao). Ao contrario do objeto `tizen`, a plataforma NAO
+       injeta o `webapis` sozinha: sem esta tag ele e undefined na TV e o
+       player nao segura o descanso de tela. Tem de vir antes do bundle. -->
+  <script src="$WEBAPIS/webapis/webapis.js"></script>
   <script src="./assets/polyfills.js"></script>
 </head>
 
 <body>
   <div id="boot-status">
     <div>
-      <strong>Carregando NeoStream</strong>
-      <span>Preparando o app para a TV...</span>
+      <strong id="boot-title">Carregando NeoStream</strong>
+      <span id="boot-sub">Preparando o app para a TV...</span>
     </div>
   </div>
   <div id="root"></div>
   <script>
+    // Aplica o idioma salvo na tela de boot (mesma leitura do script do <head>)
+    var __bt = document.getElementById('boot-title');
+    if (__bt) __bt.textContent = window.__BOOT_TXT__.loading;
+    var __bs = document.getElementById('boot-sub');
+    if (__bs) __bs.textContent = window.__BOOT_TXT__.preparing;
+
     var version = new Date().getTime();
     var css = document.createElement('link');
     css.rel = 'stylesheet';
     css.href = './assets/style.css?v=' + version;
     document.head.appendChild(css);
 
+    // Fora do portugues (que vai no bundle), a tabela do idioma salvo e um arquivo
+    // a parte. Pedida junto com o app, ela carrega em paralelo; com async = false
+    // os dois EXECUTAM nesta ordem, e o app ja nasce no idioma certo. Se ela
+    // falhar, o app abre assim mesmo e tenta de novo (src/i18n/carregarTabela.tizen.ts).
+    if (window.__BOOT_LANG__ !== 'pt') {
+      var textos = document.createElement('script');
+      textos.async = false;
+      textos.src = './assets/idioma-' + window.__BOOT_LANG__ + '.js?v=' + version;
+      document.body.appendChild(textos);
+    }
+
     // O bundle e um IIFE unico (vite.tizen.config.ts: format 'iife',
     // renderLegacyChunks desligado). Nao ha mais SystemJS pra importar:
     // e uma tag <script> comum, com onerror pra tela de erro do boot.
     var app = document.createElement('script');
+    app.async = false;
     app.src = './assets/index.js?v=' + version;
     app.onload = function () {
-      setTimeout(function () {
-        var boot = document.getElementById('boot-status');
-        if (boot && document.getElementById('root').children.length > 0) {
-          boot.className = 'ready';
-          window.__NEOSTREAM_BOOTED__ = true;
+      // O primeiro commit do React nao tem hora pra acontecer: numa CPU de TV
+      // de 2015, com o heap sob pressao depois de 1 MB de bundle, 300 ms e
+      // chute. E era UMA tentativa: passado o prazo, o overlay ficava por cima
+      // do app pra sempre — ele nao tem zona de foco nem tratador de tecla,
+      // entao o D-pad nao faz nada e a unica saida e matar o app.
+      var tentativas = 0;
+      var conferir = setInterval(function () {
+        tentativas += 1;
+        var root = document.getElementById('root');
+        if (window.__NEOSTREAM_BOOTED__ || (root && root.children.length > 0)) {
+          clearInterval(conferir);
+          window.__NEOSTREAM_PRONTO__();
+        } else if (tentativas >= 300) {
+          // 30 s sem um unico no dentro do #root: melhor dizer o que houve do
+          // que deixar um retangulo preto mudo. Se o app subir depois disso, o
+          // __NEOSTREAM_PRONTO__ do main.tsx ainda tira a tela da frente.
+          clearInterval(conferir);
+          window.__NEOSTREAM_BOOT_ERROR__(window.__BOOT_TXT__.errNotOpened);
         }
-      }, 300);
+      }, 100);
     };
     app.onerror = function () {
-      window.__NEOSTREAM_BOOT_ERROR__('Nao foi possivel carregar assets/index.js.');
+      window.__NEOSTREAM_BOOT_ERROR__(window.__BOOT_TXT__.errNoBundle + 'assets/index.js.');
     };
     document.body.appendChild(app);
   </script>

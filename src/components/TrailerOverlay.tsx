@@ -10,6 +10,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTranslation } from '../hooks/useTranslation';
 import './TrailerOverlay.css';
 
 interface TrailerOverlayProps {
@@ -17,13 +18,16 @@ interface TrailerOverlayProps {
     youtubeKey: string;
     title: string;
     onClose: () => void;
+    /** Falso enquanto outro aviso (lembrete) tem as teclas */
+    enabled?: boolean;
 }
 
-export function TrailerOverlay({ youtubeKey, title, onClose }: TrailerOverlayProps) {
+export function TrailerOverlay({ youtubeKey, title, onClose, enabled = true }: TrailerOverlayProps) {
+    const { t } = useTranslation();
     const painelRef = useRef<HTMLDivElement>(null);
 
     // O overlay é dono exclusivo das teclas: OK e Voltar fecham.
-    useTVNavigation({ onEnter: onClose, onBack: onClose });
+    useTVNavigation({ onEnter: onClose, onBack: onClose, enabled });
 
     // Tira o foco do iframe a cada montagem. Sem isto, um clique de mouse
     // dentro do player deixaria o foco lá e as teclas parariam de chegar —
@@ -43,12 +47,12 @@ export function TrailerOverlay({ youtubeKey, title, onClose }: TrailerOverlayPro
             <div className="trailer-painel" ref={painelRef} tabIndex={-1}>
                 <div className="trailer-topo">
                     <span className="trailer-titulo">▶ {title}</span>
-                    <span className="trailer-dica">OK ou Voltar fecha</span>
+                    <span className="trailer-dica">{t('qr_hint')}</span>
                 </div>
                 <div className="trailer-quadro">
                     <iframe
                         src={src}
-                        title={`Trailer de ${title}`}
+                        title={t('trailer_title', { title })}
                         allow="autoplay; encrypted-media"
                         allowFullScreen
                     />

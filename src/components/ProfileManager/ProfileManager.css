@@ -26,71 +26,10 @@
     }
 }
 
-/* Animated Background */
-.pm-backdrop {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    pointer-events: none;
-    overflow: hidden;
-}
-
-.pm-orb {
-    position: absolute;
-    border-radius: 50%;
-    filter: blur(80px);
-    opacity: 0.4;
-    animation: pmOrbFloat 15s ease-in-out infinite;
-}
-
-.pm-orb-1 {
-    width: 400px;
-    height: 400px;
-    background: radial-gradient(circle, var(--ns-accent) 0%, transparent 70%);
-    top: -100px;
-    left: -100px;
-}
-
-.pm-orb-2 {
-    width: 350px;
-    height: 350px;
-    background: radial-gradient(circle, #ec4899 0%, transparent 70%);
-    bottom: -50px;
-    right: -50px;
-    animation-delay: -5s;
-}
-
-.pm-orb-3 {
-    width: 300px;
-    height: 300px;
-    background: radial-gradient(circle, #3b82f6 0%, transparent 70%);
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    animation-delay: -10s;
-}
-
-@keyframes pmOrbFloat {
-
-    0%,
-    100% {
-        transform: translate(0, 0) scale(1);
-    }
-
-    25% {
-        transform: translate(30px, -30px) scale(1.1);
-    }
-
-    50% {
-        transform: translate(-20px, 20px) scale(0.9);
-    }
-
-    75% {
-        transform: translate(20px, 30px) scale(1.05);
-    }
-}
+/* Sem orbs animados atrás da lista (T051): eram três camadas de 300–400 px
+   com blur(80px) e translate/scale em laço infinito — o efeito mais caro
+   num Tizen de 1 GB, recomposto quadro a quadro enquanto a tela fica aberta.
+   O gradiente do .pm-overlay já faz o fundo sozinho. Nada aqui anima sem fim. */
 
 /* Header */
 .pm-header {
@@ -127,27 +66,6 @@
     letter-spacing: -0.02em;
 }
 
-.pm-title-icon {
-    font-size: 40px;
-    animation: pmWave 2s ease-in-out infinite;
-}
-
-@keyframes pmWave {
-
-    0%,
-    100% {
-        transform: rotate(0deg);
-    }
-
-    25% {
-        transform: rotate(15deg);
-    }
-
-    75% {
-        transform: rotate(-10deg);
-    }
-}
-
 .pm-close-btn {
     width: 48px;
     height: 48px;
@@ -170,12 +88,27 @@
     transform: rotate(90deg);
 }
 
-/* Profiles Grid */
+/* Foco do D-pad no X: o handleNavigate liga a classe ao subir da primeira
+   fileira e o OK fecha o gerenciador — sem esta regra nada acendia na tela.
+   Sem o rotate(90deg) do :hover, que a 3 m só embaralha o X. */
+.pm-close-btn.focused {
+    background: rgba(var(--ns-accent-rgb), 0.6);
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring);
+    transform: scale(1.1);
+}
+
+/* Profiles Grid — UMA fileira (T049). O handleNavigate do ProfileManager.tsx
+   anda como fileira única (↑ de qualquer cartão sobe pro X, ↓ não anda); com
+   `wrap` a folha decidia as fileiras pela largura e o código por outra conta,
+   e as duas divergiam. O teto de MAX_PROFILES = 5 cartões cabe: 5 x 200px +
+   4 x 24px = 1096px (1120px com o fallback de gap do Chromium 69) nos 1200px.
+   Cartão mais largo ou gap maior tem de caber de novo nessa conta. */
 .pm-profiles-grid {
     width: 100%;
     max-width: 1200px;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: center;
     gap: 24px;
     position: relative;
@@ -216,7 +149,7 @@
 .pm-profile-card.focused {
     transform: translateY(-8px) scale(1.02);
     border-color: var(--ns-accent);
-    box-shadow: 0 20px 40px rgba(var(--ns-accent-rgb), 0.3);
+    box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(var(--ns-accent-rgb), 0.3);
 }
 
 .pm-profile-card.active {
@@ -224,7 +157,20 @@
     background: linear-gradient(145deg, rgba(16, 185, 129, 0.15), rgba(16, 185, 129, 0.05));
 }
 
+/* Ativo E focado: o anel é o da cor de destaque, igual ao dos outros cartões;
+   o verde fica só no selo "Ativo" e no fundo. Sem isto a borda verde do ativo
+   (que vem depois) vencia a do foco e os dois estados pareciam um só. */
 .pm-profile-card.active.focused {
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(16, 185, 129, 0.3);
+}
+
+/* Foco em Editar/Excluir: o anel é do botão; o cartão fica só com borda e sombra */
+.pm-profile-card.focused.sub-foco {
+    box-shadow: 0 20px 40px rgba(var(--ns-accent-rgb), 0.3);
+}
+
+.pm-profile-card.active.focused.sub-foco {
     box-shadow: 0 20px 40px rgba(16, 185, 129, 0.3);
 }
 
@@ -239,7 +185,7 @@
     padding: 4px 10px;
     background: linear-gradient(135deg, #10b981, #059669);
     border-radius: 20px;
-    font-size: 12px;
+    font-size: 16px;
     font-weight: 600;
     color: white;
     box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
@@ -268,6 +214,7 @@
 
 /* Profile Name */
 .pm-profile-name {
+    text-align: center;
     color: white;
     font-size: 18px;
     font-weight: 600;
@@ -278,7 +225,7 @@
 }
 
 .pm-kids-badge {
-    font-size: 12px;
+    font-size: 16px;
     padding: 2px 8px;
     background: linear-gradient(135deg, #f59e0b, #d97706);
     border-radius: 8px;
@@ -287,8 +234,8 @@
 
 /* PIN Indicator */
 .pm-pin-indicator {
-    font-size: 12px;
-    color: rgba(255, 255, 255, 0.6);
+    font-size: 16px;
+    color: var(--text-secondary);
     display: flex;
     align-items: center;
     gap: 4px;
@@ -307,7 +254,7 @@
     gap: 6px;
     padding: 8px 14px;
     border-radius: 8px;
-    font-size: 13px;
+    font-size: 16px;
     font-weight: 600;
     border: none;
     cursor: pointer;
@@ -362,6 +309,10 @@
     transform: scale(1.02);
 }
 
+.pm-add-card.focused {
+    box-shadow: var(--ns-focus-ring);
+}
+
 .pm-add-icon {
     width: 60px;
     height: 60px;
@@ -382,7 +333,7 @@
 
 .pm-add-label {
     color: rgba(255, 255, 255, 0.7);
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 600;
 }
 
@@ -419,14 +370,6 @@
     margin-bottom: 24px;
 }
 
-.pm-modal-icon {
-    font-size: 32px;
-}
-
-.pm-modal-icon.danger {
-    filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.5));
-}
-
 .pm-modal-header h2 {
     color: white;
     font-size: 24px;
@@ -443,7 +386,7 @@
 
 .pm-label {
     color: rgba(255, 255, 255, 0.8);
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 600;
 }
 
@@ -465,7 +408,7 @@
 }
 
 .pm-input::placeholder {
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--text-muted);
 }
 
 /* Avatar Grid */
@@ -476,6 +419,7 @@
 }
 
 .pm-avatar-option {
+    color: #fff;
     width: 48px;
     height: 48px;
     border-radius: 12px;
@@ -496,6 +440,41 @@
     border-color: #10b981;
     background: rgba(16, 185, 129, 0.2);
     box-shadow: 0 0 12px rgba(16, 185, 129, 0.4);
+}
+
+/* Escolhido E com o foco em cima: anel da cor de destaque (o verde ficaria
+   igual ao do escolhido sem foco e esconderia onde o controle está). */
+.pm-avatar-option.selected.focused {
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring);
+}
+
+/* PIN de perfil digitado na sala: bolinhas, como no Login e no PinPrompt */
+.pm-input-secreto {
+    -webkit-text-security: disc;
+}
+
+/* "Perfil infantil": uma linha Sim/Não, ←→ ou OK alternam */
+.pm-kids-toggle {
+    width: 100%;
+    padding: 14px 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    color: white;
+    font-size: 16px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pm-kids-toggle.on {
+    background: rgba(245, 158, 11, 0.2);
+    border-color: #f59e0b;
+}
+
+.pm-kids-toggle.tv-focused {
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* Modal Buttons */
@@ -520,6 +499,12 @@
     transform: scale(1.05);
 }
 
+/* Depois do bloco com :hover de propósito: o foco do Cancelar precisa do anel
+   (OK nessa posição cancela o formulário) e não pode parecer que está no Salvar. */
+.pm-btn-cancel.focused {
+    box-shadow: var(--ns-focus-ring);
+}
+
 .pm-btn-save {
     background: linear-gradient(135deg, var(--ns-accent), #ec4899);
     color: white;
@@ -531,7 +516,7 @@
 .pm-btn-save.focused {
     filter: brightness(1.1);
     transform: translateY(-2px) scale(1.05);
-    box-shadow: 0 0 20px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring-vao);
 }
 
 .pm-btn-save:disabled {
@@ -579,12 +564,12 @@
 
 .pm-delete-warning {
     color: #f87171;
-    font-size: 14px;
+    font-size: 16px;
 }
 /* Remover PIN (fase 4) */
 .pm-pin-remove-note {
     color: #f87171;
-    font-size: 14px;
+    font-size: 16px;
     margin: 4px 0 0;
 }
 
@@ -596,13 +581,13 @@
 /* Foco de D-pad nos inputs do formulário (nome/PIN) */
 .pm-input.tv-focused {
     border-color: var(--ns-accent) !important;
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* Foco de D-pad nos botões do card e do diálogo de exclusão.
    Antes eram só-mouse: não havia como excluir um perfil pela TV. */
 .pm-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.85);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.06);
 }
 
@@ -612,7 +597,7 @@
 
 .pm-hint {
     margin: 6px 0 0;
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 14px;
+    color: var(--text-muted);
+    font-size: 16px;
     text-align: center;
 }

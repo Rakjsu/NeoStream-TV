@@ -1,0 +1,99 @@
+/* Categorias do Kids (Configurações > Controle parental). Lido a 3 metros: letra grande. */
+
+.kids-cats-overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: #05050f;
+    z-index: 5000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.kids-cats-painel {
+    width: 1100px;
+    max-width: 94%;
+    padding: 24px 32px;
+}
+
+.kids-cats-titulo {
+    font-size: 36px;
+    color: #fff;
+    margin: 0 0 12px;
+}
+
+.kids-cats-sub {
+    font-size: 24px;
+    color: rgba(255, 255, 255, 0.8);
+    margin: 0 0 10px;
+}
+
+.kids-cats-vazio {
+    font-size: 26px;
+    color: rgba(255, 255, 255, 0.85);
+    margin: 24px 0;
+}
+
+.kids-cats-lista {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 0;
+}
+
+.kids-cats-linha {
+    display: flex;
+    align-items: center;
+    height: 64px;
+    margin-bottom: 6px;
+    padding: 0 20px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 3px solid transparent;
+    font-size: 26px;
+    color: #fff;
+    box-sizing: border-box;
+}
+
+.kids-cats-linha.focused {
+    border-color: var(--ns-accent);
+    background: rgba(var(--ns-accent-rgb), 0.25);
+}
+
+.kids-cats-nome {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.kids-cats-onde {
+    margin: 0 20px;
+    font-size: 20px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.kids-cats-estado {
+    min-width: 330px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.kids-cats-linha.bloqueada .kids-cats-estado {
+    color: var(--text-secondary);
+}
+
+.kids-cats-aviso {
+    font-size: 24px;
+    color: #fbbf24;
+    margin: 12px 0 0;
+}
+
+.kids-cats-dica {
+    margin-top: 18px;
+    font-size: 20px;
+    color: var(--text-secondary);
+}

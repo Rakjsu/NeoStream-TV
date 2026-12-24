@@ -1,6 +1,7 @@
 // Storage service for TV platforms (localStorage-based)
 
 import type { Credentials } from '../types';
+import { tt, type Language } from '../i18n';
 import { scopedKey } from './profileScope';
 import { writeJson, writeRaw, removeKey } from './safeStorage';
 
@@ -37,15 +38,11 @@ const watchLaterKey = () => scopedKey(STORAGE_KEYS.WATCH_LATER);
 const lastChannelKey = () => scopedKey(STORAGE_KEYS.LAST_CHANNEL);
 
 interface Settings {
-    language: 'pt' | 'en' | 'es';
-    autoPlay: boolean;
-    preferredQuality: 'auto' | '1080p' | '720p' | '480p';
+    language: Language;
 }
 
 const DEFAULT_SETTINGS: Settings = {
     language: 'pt',
-    autoPlay: true,
-    preferredQuality: 'auto',
 };
 
 class StorageService {
@@ -81,7 +78,7 @@ class StorageService {
                     ...item,
                     id: String(item.id),
                     type: item.type as SavedContentItem['type'],
-                    title: item.title || 'Sem título',
+                    title: item.title || tt('common_untitled'),
                     addedAt: item.addedAt || 0,
                 }));
         } catch {
@@ -205,11 +202,6 @@ class StorageService {
 
     clearTmdbApiKey(): void {
         removeKey(STORAGE_KEYS.TMDB_API_KEY);
-    }
-
-    // Clear all data
-    clearAll(): void {
-        Object.values(STORAGE_KEYS).forEach(key => removeKey(key));
     }
 }
 

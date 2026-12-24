@@ -6,9 +6,14 @@
 // decorativo: bastava abrir o gerenciador e clicar no perfil Principal, que
 // nasce sem PIN nenhum.
 
+import { writeRaw, removeKey } from './safeStorage';
+import { criarTravaDePin, estaVazia, normalizarEstado, SEM_TRAVA, type EstadoTrava } from './pinLock';
+import { storage } from './storage';
+
 const PIN_KEY = 'neostream_parental_pin';
 const GATES_KEY = 'neostream_parental_gates';
 const LOCK_KEY = 'neostream_parental_lock';
+const KIDS_CATS_KEY = 'neostream_kids_categorias';
 // O hash mora em localStorage de um aparelho doméstico e o espaço é de 4
 // dígitos: o sal não torna isso forte, só impede que a mesma tabela sirva
 // para todos os aparelhos. Isto é um obstáculo para criança, não um cofre.
@@ -23,57 +28,72 @@ export interface ParentalGates {
 
 const DEFAULT_GATES: ParentalGates = { settings: true, leaveKids: true };
 
-// ---------------------------------------------------------------------------
-// Limite de tentativas.
-//
-// Sem isto o gate era uma senha de 4 dígitos SEM limite nenhum: 10.000
-// combinações, e um controle de TV faz uma tentativa por segundo. Uma tarde de
-// domingo bastava. E como o contador de tentativas precisa sobreviver a fechar
-// e reabrir o app (é o primeiro reflexo de quem está tentando), ele vive em
-// localStorage e não em memória.
-//
-// A espera cresce a cada rodada de erros: 30s, 2min, 10min, 30min. Passar de
-// 30min seria punir o adulto que esqueceu o PIN — que é o caso muito mais
-// comum que o do invasor.
-// ---------------------------------------------------------------------------
-
-/** Erros tolerados antes da primeira espera. */
-const ERROS_ATE_TRAVAR = 5;
-const ESPERAS_MS = [30_000, 120_000, 600_000, 1_800_000];
-
-interface EstadoTrava {
-    /** Erros desde o último acerto */
-    erros: number;
-    /** Instante (epoch ms) em que a espera acaba; 0 = sem espera */
-    travadoAte: number;
-    /** Quantas rodadas de espera já aconteceram (escolhe a duração) */
-    rodadas: number;
+/**
+ * A escolha do adulto para as categorias de UM perfil Kids. Vale em todas as
+ * playlists: as chaves são o nome normalizado da categoria, não o id, porque o
+ * id muda de provedor para provedor e o nome é o que o adulto vê. Assim trocar
+ * de provedor, de conta ou de endereço não solta nada do que ele bloqueou.
+ */
+export interface EscolhasKids {
+    liberadas: string[];
+    bloqueadas: string[];
 }
 
-const SEM_TRAVA: EstadoTrava = { erros: 0, travadoAte: 0, rodadas: 0 };
+type TabelaKids = Record<string, EscolhasKids>;
+
+function listaDeTexto(valor: unknown): string[] {
+    return Array.isArray(valor) ? valor.filter((v): v is string => typeof v === 'string') : [];
+}
+
+function lerTabelaKids(): TabelaKids {
+    try {
+        const bruto: unknown = JSON.parse(localStorage.getItem(KIDS_CATS_KEY) || '{}');
+        const tabela: TabelaKids = {};
+        if (!bruto || typeof bruto !== 'object') return tabela;
+        for (const [perfil, valor] of Object.entries(bruto as Record<string, unknown>)) {
+            if (!valor || typeof valor !== 'object') continue;
+            // Formato de antes: uma escolha por lista dentro do perfil. O que foi
+            // bloqueado em qualquer uma continua bloqueado
+            const v = valor as Record<string, unknown>;
+            const porLista = !Array.isArray(v.liberadas) && !Array.isArray(v.bloqueadas);
+            const partes = (porLista ? Object.values(v) : [v]).map(e => (e || {}) as Record<string, unknown>);
+            const bloqueadas = Array.from(new Set(partes.flatMap(e => listaDeTexto(e.bloqueadas))));
+            const liberadas = Array.from(new Set(partes.flatMap(e => listaDeTexto(e.liberadas))));
+            tabela[perfil] = { liberadas: liberadas.filter(x => !bloqueadas.includes(x)), bloqueadas };
+        }
+        return tabela;
+    } catch {
+        return {};
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Limite de tentativas: 5 erros e a espera cresce (30s, 2min, 10min, 30min).
+// A regra mora em pinLock (é a mesma do PIN de perfil, T048); aqui só o lugar
+// onde o estado vive — a chave de sempre, no formato de sempre, para quem já
+// estava em espera continuar em espera depois de atualizar o app.
+// ---------------------------------------------------------------------------
 
 function lerTrava(): EstadoTrava {
     try {
         const raw = localStorage.getItem(LOCK_KEY);
-        if (!raw) return SEM_TRAVA;
-        const parsed = JSON.parse(raw) as Partial<EstadoTrava>;
-        return {
-            erros: Number(parsed.erros) || 0,
-            travadoAte: Number(parsed.travadoAte) || 0,
-            rodadas: Number(parsed.rodadas) || 0,
-        };
+        return raw ? normalizarEstado(JSON.parse(raw)) : SEM_TRAVA;
     } catch {
         return SEM_TRAVA;
     }
 }
 
 function gravarTrava(estado: EstadoTrava): void {
-    if (estado.erros === 0 && estado.travadoAte === 0 && estado.rodadas === 0) {
-        safeWrite(LOCK_KEY, null);
+    if (estaVazia(estado)) {
+        removeKey(LOCK_KEY);
         return;
     }
-    safeWrite(LOCK_KEY, JSON.stringify(estado));
+    // Pelo safeStorage: com a quota cheia a gravação crua falhava muda, o
+    // contador nunca persistia e o limite de 5 erros deixava de existir.
+    writeRaw(LOCK_KEY, JSON.stringify(estado));
 }
+
+const trava = criarTravaDePin({ ler: lerTrava, gravar: gravarTrava });
 
 async function hash(pin: string): Promise<string> {
     const data = new TextEncoder().encode(SALT + pin);
@@ -83,31 +103,27 @@ async function hash(pin: string): Promise<string> {
         .join('');
 }
 
-function safeWrite(key: string, value: string | null): void {
-    try {
-        if (value === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
-    } catch {
-        // quota — a preferência se perde, o app não cai
-    }
-}
-
 export const parentalService = {
     /** Há PIN parental configurado neste aparelho? */
     isSet(): boolean {
         return !!localStorage.getItem(PIN_KEY);
     },
 
+    /**
+     * Grava o PIN. FALSE também quando não coube (quota cheia mesmo depois de
+     * podar os caches): a tela não pode anunciar "PIN criado" para um PIN que
+     * some no próximo boot — o controle parental ficaria desligado sem aviso.
+     */
     async set(pin: string): Promise<boolean> {
         if (!/^\d{4}$/.test(pin)) return false;
-        safeWrite(PIN_KEY, await hash(pin));
+        if (!writeRaw(PIN_KEY, await hash(pin)).ok) return false;
         // Quem consegue DEFINIR o PIN já provou que é o dono do aparelho
         gravarTrava(SEM_TRAVA);
         return true;
     },
 
     clear(): void {
-        safeWrite(PIN_KEY, null);
+        removeKey(PIN_KEY);
         gravarTrava(SEM_TRAVA);
     },
 
@@ -119,48 +135,44 @@ export const parentalService = {
     async verify(pin: string): Promise<boolean> {
         const stored = localStorage.getItem(PIN_KEY);
         if (!stored) return false;
-        // Em espera nem chega a comparar: cada tentativa recusada aqui é uma
-        // tentativa que não conta pro invasor
-        if (this.travaRestanteMs() > 0) return false;
+        // Em espera nem chega a comparar (a trava recusa antes do hash)
+        return trava.conferir(async () => (await hash(pin)) === stored);
+    },
 
-        const ok = (await hash(pin)) === stored;
-        const estado = lerTrava();
-        if (ok) {
-            gravarTrava(SEM_TRAVA);
+    /**
+     * Resgate do PIN esquecido (T073): a senha da conta IPTV salva no aparelho
+     * remove o PIN — e SÓ o PIN (favoritos, histórico, perfis e a conta ficam).
+     *
+     * Não é "apagar tudo sem provar nada": esse caminho lateral foi fechado de
+     * propósito no "Apagar dados → Conta e perfis". A senha do provedor é o
+     * segredo do dono do aparelho, que a criança no perfil Kids não tem — e
+     * cada senha errada conta no MESMO limite de tentativas do PIN.
+     */
+    resgatarComSenhaDaConta(senha: string): boolean {
+        if (!this.isSet()) return false;
+        if (this.travaRestanteMs() > 0) return false;
+        const esperada = storage.getCredentials()?.password || '';
+        if (esperada && senha === esperada) {
+            this.clear();
             return true;
         }
-
-        const erros = estado.erros + 1;
-        if (erros >= ERROS_ATE_TRAVAR) {
-            const espera = ESPERAS_MS[Math.min(estado.rodadas, ESPERAS_MS.length - 1)];
-            gravarTrava({ erros: 0, travadoAte: Date.now() + espera, rodadas: estado.rodadas + 1 });
-        } else {
-            gravarTrava({ ...estado, erros });
-        }
+        trava.registrarErro();
         return false;
+    },
+
+    /** Há PIN pra resgatar e senha de conta pra conferir? Sem ela, não há resgate. */
+    podeResgatar(): boolean {
+        return this.isSet() && !!storage.getCredentials()?.password;
     },
 
     /** Quanto falta da espera, em ms. 0 = pode tentar. */
     travaRestanteMs(): number {
-        const { travadoAte } = lerTrava();
-        if (!travadoAte) return 0;
-        const falta = travadoAte - Date.now();
-        // Relógio da TV pra trás (ou fuso mudando) não pode travar pra sempre
-        if (falta > ESPERAS_MS[ESPERAS_MS.length - 1]) {
-            gravarTrava(SEM_TRAVA);
-            return 0;
-        }
-        return falta > 0 ? falta : 0;
+        return trava.restanteMs();
     },
 
     /** Quantas tentativas ainda restam antes da próxima espera. */
     tentativasRestantes(): number {
-        return Math.max(0, ERROS_ATE_TRAVAR - lerTrava().erros);
-    },
-
-    /** Zera a contagem — usado ao definir ou remover o PIN. */
-    limparTrava(): void {
-        gravarTrava(SEM_TRAVA);
+        return trava.tentativasRestantes();
     },
 
     getGates(): ParentalGates {
@@ -172,8 +184,30 @@ export const parentalService = {
         }
     },
 
-    setGates(gates: Partial<ParentalGates>): void {
-        safeWrite(GATES_KEY, JSON.stringify({ ...this.getGates(), ...gates }));
+    /** FALSE quando a trava não coube: a tela mantém o estado anterior. */
+    setGates(gates: Partial<ParentalGates>): boolean {
+        return writeRaw(GATES_KEY, JSON.stringify({ ...this.getGates(), ...gates })).ok;
+    },
+
+    /** O que o adulto liberou/bloqueou para este perfil Kids. */
+    getKidsEscolhas(perfilId: string): EscolhasKids {
+        return lerTabelaKids()[perfilId] ?? { liberadas: [], bloqueadas: [] };
+    },
+
+    /**
+     * Guarda a escolha de UMA categoria ('padrao' apaga a escolha e volta à
+     * regra de fábrica). FALSE quando não coube: a tela mantém o estado.
+     */
+    setKidsEscolha(perfilId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao'): boolean {
+        if (!chave) return false;
+        const tabela = lerTabelaKids();
+        const atual = tabela[perfilId] ?? { liberadas: [], bloqueadas: [] };
+        const liberadas = atual.liberadas.filter(c => c !== chave);
+        const bloqueadas = atual.bloqueadas.filter(c => c !== chave);
+        if (estado === 'liberar') liberadas.push(chave);
+        if (estado === 'bloquear') bloqueadas.push(chave);
+        tabela[perfilId] = { liberadas, bloqueadas };
+        return writeRaw(KIDS_CATS_KEY, JSON.stringify(tabela)).ok;
     },
 
     /** O PIN é exigido pra esta porta agora? */

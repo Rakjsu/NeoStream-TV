@@ -9,6 +9,7 @@
 // medir esse download.
 
 import { api } from './api';
+import { tt } from '../i18n';
 
 const MAX_MS = 8000;
 const MAX_BYTES = 6 * 1024 * 1024;
@@ -25,6 +26,8 @@ export interface SpeedResult {
     bytes: number;
     seconds: number;
     error?: string;
+    /** Amostra rápida demais para cravar o número: a conexão é pelo menos isto. */
+    minimo?: boolean;
 }
 
 /** Primeira URI não-comentada de um manifesto, resolvida contra a URL dele. */
@@ -48,7 +51,9 @@ async function resolveSegmentUrl(playlistUrl: string, signal: AbortSignal): Prom
         const response = await fetch(url, { signal, cache: 'no-store' });
         if (!response.ok) return null;
         const text = await response.text();
-        const next = firstUri(text, url);
+        // Balanceador redireciona o manifesto para outro servidor: caminho
+        // relativo vale contra o endereço FINAL, não contra o pedido
+        const next = firstUri(text, response.url || url);
         if (!next) return null;
         // Ainda é playlist? Desce mais um nível. Senão, é o segmento.
         if (!/\.m3u8(\?|$)/i.test(next)) return next;
@@ -71,7 +76,7 @@ export async function measureProviderSpeed(
     options: SpeedTestOptions = {}
 ): Promise<SpeedResult> {
     if (!api.isAuthenticated()) {
-        return { mbps: null, bytes: 0, seconds: 0, error: 'Faça login antes de testar.' };
+        return { mbps: null, bytes: 0, seconds: 0, error: tt('st_login_first') };
     }
 
     const controller = new AbortController();
@@ -86,15 +91,23 @@ export async function measureProviderSpeed(
     let total = 0;
     let measured = 0;
     let startedAt = 0;
+    // Só o segmento que terminou de verdade vale como piso; fluxo que caiu no
+    // começo é erro de rede, não "conexão rápida".
+    let terminou = false;
 
     const finish = (): SpeedResult => {
         const seconds = startedAt ? (Date.now() - startedAt) / 1000 : 0;
+        if (terminou && measured > 0 && seconds < MIN_SECONDS) {
+            // Conexão boa baixa o segmento antes do tempo mínimo: dizer "tente
+            // de novo" dava o mesmo erro sempre. Calcula com o piso do tempo.
+            return { mbps: (measured * 8) / MIN_SECONDS / 1_000_000, bytes: total, seconds, minimo: true };
+        }
         if (seconds < MIN_SECONDS || measured <= 0) {
             return {
                 mbps: null,
                 bytes: total,
                 seconds,
-                error: 'Amostra curta demais pra medir. Tente de novo.',
+                error: tt('st_short_sample'),
             };
         }
         return { mbps: (measured * 8) / seconds / 1_000_000, bytes: total, seconds };
@@ -103,15 +116,15 @@ export async function measureProviderSpeed(
     try {
         const segmentUrl = await resolveSegmentUrl(api.getLiveStreamUrl(streamId), controller.signal);
         if (!segmentUrl) {
-            return { mbps: null, bytes: 0, seconds: 0, error: 'Não achei um segmento de vídeo pra medir.' };
+            return { mbps: null, bytes: 0, seconds: 0, error: tt('st_no_segment') };
         }
 
         const response = await fetch(segmentUrl, { signal: controller.signal, cache: 'no-store' });
         if (!response.ok) {
-            return { mbps: null, bytes: 0, seconds: 0, error: `Provedor respondeu ${response.status}.` };
+            return { mbps: null, bytes: 0, seconds: 0, error: tt('st_provider_status', { status: response.status }) };
         }
         if (!response.body) {
-            return { mbps: null, bytes: 0, seconds: 0, error: 'Streaming não suportado neste aparelho.' };
+            return { mbps: null, bytes: 0, seconds: 0, error: tt('st_unsupported') };
         }
 
         const reader = response.body.getReader();
@@ -119,14 +132,20 @@ export async function measureProviderSpeed(
         try {
             for (;;) {
                 const { done, value } = await reader.read();
-                if (done || !value) break;
+                if (done || !value) {
+                    terminou = true;
+                    break;
+                }
                 total += value.length;
                 if (startedAt === 0 && total >= WARMUP_BYTES) {
                     startedAt = Date.now(); // só agora a conexão está quente
                 } else if (startedAt !== 0) {
                     measured += value.length;
                 }
-                if (total >= MAX_BYTES) break;
+                if (total >= MAX_BYTES) {
+                    terminou = true;
+                    break;
+                }
             }
         } finally {
             clearTimeout(sampleDeadline);
@@ -141,14 +160,14 @@ export async function measureProviderSpeed(
         return finish();
     } catch (error) {
         // Abortado com amostra útil na mão = medição válida, não falha
-        if (measured > 0 && startedAt !== 0) return finish();
-        const message = error instanceof Error ? error.message : 'Falhou';
+        if (measured > 0 && startedAt !== 0 && (Date.now() - startedAt) / 1000 >= MIN_SECONDS) return finish();
+        const message = error instanceof Error ? error.message : tt('diag_failed_cap');
         const aborted = message.toLowerCase().includes('abort');
         return {
             mbps: null,
             bytes: total,
             seconds: 0,
-            error: aborted ? 'Tempo esgotado — provedor muito lento ou fora do ar.' : message,
+            error: aborted ? tt('speedtest_timeout') : message,
         };
     } finally {
         clearTimeout(deadline);
@@ -161,9 +180,17 @@ export async function measureProviderSpeed(
 
 /** Leitura humana do resultado. */
 export function speedVerdict(mbps: number): string {
-    if (mbps >= 25) return 'Folgado até pra 4K';
-    if (mbps >= 12) return 'Bom pra Full HD';
-    if (mbps >= 6) return 'Dá conta de HD';
-    if (mbps >= 3) return 'Só SD com conforto';
-    return 'Apertado — espere travadas';
+    if (mbps >= 25) return tt('st_verdict_4k');
+    if (mbps >= 12) return tt('st_verdict_fhd');
+    if (mbps >= 6) return tt('st_verdict_hd');
+    if (mbps >= 3) return tt('st_verdict_sd');
+    return tt('st_verdict_bad');
+}
+
+/** Texto do resultado na tela. Piso (`minimo`) não é medida: só ganha veredito quando já é folgado. */
+export function descreverVelocidade(result: SpeedResult): string {
+    if (result.mbps == null) return result.error || tt('diag_failed');
+    const mbps = result.mbps.toFixed(1);
+    if (!result.minimo) return `${mbps} Mbps — ${speedVerdict(result.mbps)}`;
+    return `${tt('st_more_than', { mbps })}${result.mbps >= 25 ? ` — ${speedVerdict(result.mbps)}` : ''}`;
 }

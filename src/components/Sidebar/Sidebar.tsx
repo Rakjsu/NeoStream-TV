@@ -1,7 +1,8 @@
 // Sidebar Navigation Component - Matching NeoStream Desktop Design
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useReducer } from 'react';
 import { useConfirmacaoDupla } from '../../hooks/useConfirmacaoDupla';
+import { SECOES_EVENT, sectionVisibility } from '../../services/sectionVisibility';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
 import { useFocusZone } from '../../contexts/FocusContext';
 import { useTranslation } from '../../hooks/useTranslation';
@@ -20,7 +21,6 @@ interface SidebarProps {
 
 interface MenuItem {
     id: string;
-    label: string;
     emoji: string;
     gradient: string;
     requiresTV?: boolean;
@@ -28,23 +28,29 @@ interface MenuItem {
 }
 
 const allMenuItems: MenuItem[] = [
-    { id: 'search', label: 'Buscar', emoji: '🔍', gradient: 'linear-gradient(135deg, #64748b, #475569)' },
-    { id: 'home', label: 'Início', emoji: '🏠', gradient: 'linear-gradient(135deg, #f59e0b, #d97706)' },
-    { id: 'live', label: 'TV ao Vivo', emoji: '📺', gradient: 'linear-gradient(135deg, #a855f7, #7c3aed)', requiresTV: true },
-    { id: 'movies', label: 'Filmes', emoji: '🎬', gradient: 'linear-gradient(135deg, #3b82f6, #1d4ed8)', requiresVOD: true },
-    { id: 'series', label: 'Séries', emoji: '📺', gradient: 'linear-gradient(135deg, #ec4899, #db2777)', requiresVOD: true },
-    { id: 'mylist', label: 'Minha Lista', emoji: '📑', gradient: 'linear-gradient(135deg, #14b8a6, #0891b2)' },
-    { id: 'favorites', label: 'Favoritos', emoji: '❤️', gradient: 'linear-gradient(135deg, #ef4444, #dc2626)' },
-    { id: 'settings', label: 'Configurações', emoji: '⚙️', gradient: 'linear-gradient(135deg, #6b7280, #4b5563)' },
+    { id: 'search', emoji: '🔍', gradient: 'linear-gradient(135deg, #64748b, #475569)' },
+    { id: 'home', emoji: '🏠', gradient: 'linear-gradient(135deg, #f59e0b, #d97706)' },
+    { id: 'live', emoji: '📺', gradient: 'linear-gradient(135deg, #a855f7, #7c3aed)', requiresTV: true },
+    { id: 'movies', emoji: '🎬', gradient: 'linear-gradient(135deg, #3b82f6, #1d4ed8)', requiresVOD: true },
+    { id: 'series', emoji: '🍿', gradient: 'linear-gradient(135deg, #ec4899, #db2777)', requiresVOD: true },
+    { id: 'mylist', emoji: '📑', gradient: 'linear-gradient(135deg, #14b8a6, #0891b2)' },
+    { id: 'favorites', emoji: '❤️', gradient: 'linear-gradient(135deg, #ef4444, #dc2626)' },
+    { id: 'settings', emoji: '⚙️', gradient: 'linear-gradient(135deg, #6b7280, #4b5563)' },
 ];
 
 export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, focused = false , onBack}: SidebarProps) {
     const { setFocusZone } = useFocusZone();
     const { t } = useTranslation();
 
-    // Get include preferences from localStorage
-    const includeTV = localStorage.getItem('includeTV') !== 'false';
-    const includeVOD = localStorage.getItem('includeVOD') !== 'false';
+    // Seções visíveis (TV ao vivo / Filmes e Séries). Lidas no render, como
+    // sempre foram; as Configurações mudam as chaves com a sidebar montada e
+    // avisam pelo SECOES_EVENT — sem o aviso, nada re-renderizava o menu.
+    const [, redesenhar] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+        window.addEventListener(SECOES_EVENT, redesenhar);
+        return () => window.removeEventListener(SECOES_EVENT, redesenhar);
+    }, []);
+    const { tv: includeTV, vod: includeVOD } = sectionVisibility.get();
 
     // Filter menu items based on preferences
     const menuItems = useMemo(() => {
@@ -58,6 +64,38 @@ export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, fo
     const [focusedIndex, setFocusedIndex] = useState(
         menuItems.findIndex(item => item.id === activeItem)
     );
+
+    // O foco é um ÍNDICE na lista filtrada: quando uma seção entra ou sai, o
+    // mesmo número passa a apontar pra outro item — ou pro botão de sair
+    // (Configurações é o 8º; tirar Filmes e Séries encolhe a lista em dois).
+    // Ajusta durante o render, pelo id do item que estava focado.
+    const [menuDoFoco, setMenuDoFoco] = useState(menuItems);
+    if (menuDoFoco !== menuItems) {
+        setMenuDoFoco(menuItems);
+        if (focusedIndex >= menuDoFoco.length) {
+            // Perfil e Sair ficam no mesmo lugar relativo ao fim da lista
+            setFocusedIndex(menuItems.length + (focusedIndex - menuDoFoco.length));
+        } else {
+            const id = menuDoFoco[focusedIndex]?.id;
+            const mesmo = menuItems.findIndex(item => item.id === id);
+            setFocusedIndex(mesmo >= 0 ? mesmo : Math.max(0, menuItems.findIndex(item => item.id === activeItem)));
+        }
+    }
+    // O índice acima é só o valor INICIAL: a sidebar nunca desmonta, então
+    // página trocada por fora do D-pad dela (card da Home, Voltar subindo pra
+    // Home) deixava o anel no item antigo — e um OK confiando no anel levava
+    // de volta pra página errada. Ressincroniza quando a página MUDA, não
+    // quando a sidebar ganha foco: a volta do gerenciador de perfis devolve o
+    // foco sem trocar de página, e o anel tem que continuar no botão de perfil.
+    // Página fora do menu (-1) mantém o anel onde está. Ajuste durante o
+    // render (mesmo padrão do Movies/player): effect com setState é proibido
+    // pela regra react-hooks/set-state-in-effect.
+    const [paginaDoAnel, setPaginaDoAnel] = useState(activeItem);
+    if (paginaDoAnel !== activeItem) {
+        setPaginaDoAnel(activeItem);
+        const alvo = menuItems.findIndex(item => item.id === activeItem);
+        if (alvo >= 0) setFocusedIndex(alvo);
+    }
     const [hoveredItem, setHoveredItem] = useState<string | null>(null);
 
     // Sair da conta apaga credenciais e TODAS as playlists salvas, e era um
@@ -191,6 +229,7 @@ export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, fo
                         onMouseEnter={() => setHoveredItem('profile')}
                         onMouseLeave={() => setHoveredItem(null)}
                         onFocus={() => setFocusedIndex(menuItems.length)}
+                        aria-label={t('sidebar_profile' as TranslationKey)}
                         data-focusable="true"
                     >
                         <div className="profile-ring" />
@@ -220,6 +259,7 @@ export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, fo
                         onMouseEnter={() => setHoveredItem('logout')}
                         onMouseLeave={() => setHoveredItem(null)}
                         onFocus={() => setFocusedIndex(menuItems.length + 1)}
+                        aria-label={sairArmado ? t('sidebar_logout_confirm') : t('sidebar_logout')}
                         data-focusable="true"
                     >
                         <svg className="logout-icon" viewBox="0 0 24 24" fill="none" width="22" height="22">

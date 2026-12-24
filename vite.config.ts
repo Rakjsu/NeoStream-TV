@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import pkg from './package.json'
 import react from '@vitejs/plugin-react'
+import { hlsEnxuto } from './scripts/hls-enxuto.mjs'
 
 // Modern web build used for browser preview/development.
 export default defineConfig({
@@ -10,7 +11,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
     __BUILD_TARGET__: JSON.stringify('web'),
   },
-  plugins: [react()],
+  plugins: [react(), hlsEnxuto()],
   build: {
     minify: 'terser',
     chunkSizeWarningLimit: 650,

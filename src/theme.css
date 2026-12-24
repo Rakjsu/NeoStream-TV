@@ -1,7 +1,12 @@
 /* Overrides de tema (themeService seta data-bg no <html>).
    AMOLED: fundo preto puro — ideal pra OLED e economiza energia.
    As páginas usam gradientes/glows decorativos; aqui eles somem e os
-   containers viram #000. */
+   containers viram #000.
+
+   Tela de página inteira NOVA: ponha `ns-surface` no container raiz e
+   `ns-surface-decor` em cada camada decorativa (orbs, grade, glow). AMOLED e
+   Alto contraste reagem ao marcador — sem ele a tela nasce esquecida, como
+   já nasceram idioma, boas-vindas, login, assistente e Perfis. */
 
 html[data-bg="amoled"] body,
 html[data-bg="amoled"] .app,
@@ -16,7 +21,8 @@ html[data-bg="amoled"] .series-page,
 html[data-bg="amoled"] .mylist-page,
 html[data-bg="amoled"] .favorites-page,
 html[data-bg="amoled"] .settings-page,
-html[data-bg="amoled"] .livetv-loading-container {
+html[data-bg="amoled"] .livetv-loading-container,
+html[data-bg="amoled"] .ns-surface {
     background: #000 !important;
 }
 
@@ -27,7 +33,8 @@ html[data-bg="amoled"] .livetv-bg-glow,
 html[data-bg="amoled"] .movies-bg-gradient,
 html[data-bg="amoled"] .series-bg-gradient,
 html[data-bg="amoled"] .mylist-backdrop,
-html[data-bg="amoled"] .favorites-backdrop {
+html[data-bg="amoled"] .favorites-backdrop,
+html[data-bg="amoled"] .ns-surface-decor {
     display: none !important;
 }
 
@@ -57,7 +64,8 @@ html[data-contrast="alto"] .series-page,
 html[data-contrast="alto"] .mylist-page,
 html[data-contrast="alto"] .favorites-page,
 html[data-contrast="alto"] .settings-page,
-html[data-contrast="alto"] .livetv-loading-container {
+html[data-contrast="alto"] .livetv-loading-container,
+html[data-contrast="alto"] .ns-surface {
     background: #000;
 }
 
@@ -67,11 +75,19 @@ html[data-contrast="alto"] .livetv-bg-glow,
 html[data-contrast="alto"] .movies-bg-gradient,
 html[data-contrast="alto"] .series-bg-gradient,
 html[data-contrast="alto"] .mylist-backdrop,
-html[data-contrast="alto"] .favorites-backdrop {
+html[data-contrast="alto"] .favorites-backdrop,
+html[data-contrast="alto"] .ns-surface-decor {
     display: none;
 }
 
-/* Texto secundário do app inteiro sobe pra branco quase puro */
+/* Texto secundário do app inteiro sobe pra branco quase puro: as duas
+   variáveis de texto valem em toda folha que usa var(--text-secondary) e
+   var(--text-muted). A lista abaixo cobre o que ainda crava a cor na folha. */
+html[data-contrast="alto"] {
+    --text-secondary: #f2f2f2;
+    --text-muted: #d9d9d9;
+}
+
 html[data-contrast="alto"] .settings-muted,
 html[data-contrast="alto"] .settings-label,
 html[data-contrast="alto"] .agenda-time,
@@ -93,6 +109,53 @@ html[data-contrast="alto"] .seek-focused .progress-bar {
     outline: 5px solid #ffe600 !important;
     outline-offset: 3px !important;
     box-shadow: none !important;
+}
+
+/* Linhas de largura total ficam coladas na borda do painel (que corta o que
+   passa dela): o anel de fora perderia os dois lados. Dentro cabe inteiro.
+   Seletor mais específico + !important por causa do 3px !important acima. */
+html[data-contrast="alto"] .quality-menu-item.focused,
+html[data-contrast="alto"] .zap-item.focused,
+html[data-contrast="alto"] .fav-now-row.tv-focused,
+html[data-contrast="alto"] .sports-row.tv-focused,
+html[data-contrast="alto"] .reminders-row.tv-focused,
+html[data-contrast="alto"] .agenda-item.tv-focused,
+html[data-contrast="alto"] .epgrid-prog.tv-focused,
+html[data-contrast="alto"] .gs-result.tv-focused,
+html[data-contrast="alto"] .episode-item.focused,
+html[data-contrast="alto"] .category-item.tv-focused,
+html[data-contrast="alto"] .context-item.tv-focused {
+    outline-offset: -5px !important;
+}
+
+/* A bolinha da barra focada acompanha o anel: amarela, com aro preto para
+   não sumir no preenchimento nem no contorno amarelo da barra (T006). */
+html[data-contrast="alto"] .seek-focused .progress-handle {
+    background: #ffe600;
+    box-shadow: 0 0 0 3px #000;
+}
+
+/* Botão focado com o fundo na cor de destaque: o branco sobre ela chegava a
+   3,96:1 (roxo padrão) e piorava com cores mais claras. No alto contraste o
+   fundo vira preto; o anel amarelo já diz onde está o foco. */
+html[data-contrast="alto"] .sysov-btn.tv-focused,
+html[data-contrast="alto"] .pin-key.tv-focused,
+html[data-contrast="alto"] .wizard-option.tv-focused,
+html[data-contrast="alto"] .error-screen-retry.tv-focused,
+html[data-contrast="alto"] .pin-forgot.tv-focused,
+html[data-contrast="alto"] .welcome-card-primary.focused,
+html[data-contrast="alto"] .login-btn-primary.focused,
+html[data-contrast="alto"] .settings-button.primary.focused,
+html[data-contrast="alto"] .pm-btn-save.focused,
+html[data-contrast="alto"] .play-btn.focused {
+    /* `background` inteiro: o degradê da página também sai */
+    background: #000;
+    color: #fff;
+}
+
+/* A descrição do cartão principal das Boas-vindas era branco a 80% sobre o degradê */
+html[data-contrast="alto"] .welcome-card-primary .welcome-card-desc {
+    color: #fff;
 }
 
 html[data-contrast="alto"] .settings-option.selected,
@@ -125,13 +188,19 @@ html[data-textscale="130"] body {
 
 /* --- Reduzir animações (item 65) ---
    TVs antigas engasgam em transição de escala; e há quem simplesmente passe
-   mal com movimento. Zerar a duração mantém o estado final de cada regra. */
+   mal com movimento. Zerar a duração mantém o estado final de cada regra.
+   O ATRASO também zera: as entradas escalonadas usam fill `backwards`/`both`,
+   então sem isto o elemento passava a espera inteira em `opacity: 0` — o modo
+   de acessibilidade trocava "movimento" por "tela vazia". O `!important` da
+   folha vence o `animationDelay` inline dos cards. */
 html[data-motion="reduzido"] *,
 html[data-motion="reduzido"] *::before,
 html[data-motion="reduzido"] *::after {
     animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
 }
 
@@ -159,11 +228,13 @@ html[data-motion="reduzido"] .ns-pressed {
    volta de onde parou quando o player fecha, sem pulo. O seletor universal e
    o que torna a regra completa — folha nova nao precisa lembrar de nada.
 
-   `data-playing` e posto no <html> pelo VideoPlayer enquanto ele existe (o
-   mesmo sinal que o anti burn-in ja usa pra nao escurecer o video). */
-html[data-playing] *,
-html[data-playing] *::before,
-html[data-playing] *::after {
+   `data-player` e posto no <html> pelo VideoPlayer enquanto ele existe, e
+   `data-playing` enquanto ele TOCA de verdade (o sinal que o anti burn-in usa
+   pra nao escurecer o video). Pausado ha minutos so fica o `data-player`:
+   as animacoes seguem presas e a tela pode escurecer. */
+html[data-player] *,
+html[data-player] *::before,
+html[data-player] *::after {
     animation-play-state: paused !important;
 }
 
@@ -171,9 +242,9 @@ html[data-playing] *::after {
    o brilho do botao focado, a deriva anti burn-in da tela de radio. Esta
    regra e mais especifica que a de cima (`.video-player-container` vale uma
    classe a mais), entao ela ganha independente da ordem. */
-html[data-playing] .video-player-container *,
-html[data-playing] .video-player-container *::before,
-html[data-playing] .video-player-container *::after {
+html[data-player] .video-player-container *,
+html[data-player] .video-player-container *::before,
+html[data-player] .video-player-container *::after {
     animation-play-state: running !important;
 }
 
@@ -183,13 +254,19 @@ html[data-playing] .video-player-container *::after {
 
 /* Menu parado marca painel OLED. Depois de 5 min sem tecla a interface
    escurece — mas NUNCA durante a reprodução (`data-playing` é posto pelo
-   VideoPlayer enquanto ele existe). */
-html.app-dimmed:not([data-playing]) .app {
+   VideoPlayer enquanto ele toca; sai alguns minutos depois de pausar).
+
+   O alvo é o ponto de montagem do React (`#root`, no index.html e no
+   tizen/index.html), e não o `.app`: o <div className="app"> só existe no
+   app principal. Idioma, boas-vindas, login e "sem conexão" saem do App por
+   `return` antes dele — e são as telas estáticas, de alto contraste, que
+   mais ficam esquecidas na TV. Com `.app` a classe entrava e nada escurecia. */
+html.app-dimmed:not([data-playing]) #root {
     opacity: 0.35;
     transition: opacity 1.2s ease;
 }
 
-html:not(.app-dimmed) .app {
+html:not(.app-dimmed) #root {
     transition: opacity 0.4s ease;
 }
 
@@ -216,4 +293,9 @@ html:not(.app-dimmed) .app {
 html[data-motion="reduzido"] .radio-stage {
     animation-duration: 90s !important;
     animation-iteration-count: infinite !important;
+}
+
+/* Perfis com o foco em Editar/Excluir: o anel é do botão, não do cartão */
+html[data-contrast="alto"] .pm-profile-card.sub-foco {
+    outline: none !important;
 }

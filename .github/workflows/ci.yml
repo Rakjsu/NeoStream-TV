@@ -21,9 +21,9 @@ jobs:
     name: Tipos, lint e testes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -60,9 +60,9 @@ jobs:
     name: Compatibilidade Tizen e orçamento
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -72,7 +72,7 @@ jobs:
       # CSS que o Chromium 69 ignora não quebra build nem aparece no
       # navegador: só some na TV. Esta é a única checagem que pega.
       - name: CSS contra Chromium 69
-        run: node scripts/check-tizen-css.mjs
+        run: npm run check:css
 
       # Confere duas coisas de uma vez: que tizen/index.html aponta pra assets
       # que existem (sem isso o .wgt sai com tela preta e sem erro nenhum), e
@@ -84,7 +84,7 @@ jobs:
         run: node scripts/check-bundle-budget.mjs
 
       - name: Guardar o bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tizen-assets
           path: tizen/assets

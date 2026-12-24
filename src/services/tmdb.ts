@@ -1,5 +1,16 @@
 // TMDB API Service for NeoStream TV
 import { storage } from './storage';
+import { getLanguage, metadadosDoIdioma } from '../i18n';
+
+/** Idioma do TMDB para a ficha: o do app. As buscas e a saga ficam em pt-BR, porque casam por nome. */
+function idiomaDaFicha(): string {
+    return metadadosDoIdioma[getLanguage()].tmdb;
+}
+
+/** Chave do cache da ficha: pt-BR mantém a chave antiga (o que já está gravado na TV continua valendo). */
+function chaveDaFicha(tmdbId: string, idioma: string): string {
+    return idioma === 'pt-BR' ? tmdbId : `${tmdbId}:${idioma}`;
+}
 
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
@@ -150,6 +161,27 @@ const MAX_CACHE_ENTRIES = 120;
 // Regravar a cada item aberto é o que custa caro. Agrupa as gravações.
 const SAVE_DEBOUNCE_MS = 1500;
 const saveTimers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
+const storesPorChave: Record<string, CacheStore<unknown> | undefined> = {};
+
+/** Grava AGORA o que estava esperando o agrupamento de 1,5 s (saída do app, tela oculta). */
+export function flushTmdbCache(): void {
+    for (const storageKey of Object.keys(saveTimers)) {
+        const timer = saveTimers[storageKey];
+        if (!timer) continue;
+        clearTimeout(timer);
+        saveTimers[storageKey] = undefined;
+        const store = storesPorChave[storageKey];
+        if (store) saveCacheToStorage(storageKey, store);
+    }
+}
+
+// A TV manda visibilitychange ao suspender o app: o que ainda esperava o
+// agrupamento não pode morrer junto.
+if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) flushTmdbCache();
+    });
+}
 
 function setCache<T>(store: CacheStore<T>, key: string, data: T, storageKey: string, max?: number): void {
     store[key] = { data, timestamp: Date.now() };
@@ -157,6 +189,7 @@ function setCache<T>(store: CacheStore<T>, key: string, data: T, storageKey: str
     // Gravação agrupada: navegar por 10 fichas seguidas reserializava a loja
     // inteira 10 vezes na main thread. Agora é uma vez só, no fim.
     if (saveTimers[storageKey]) clearTimeout(saveTimers[storageKey]);
+    storesPorChave[storageKey] = store as CacheStore<unknown>;
     saveTimers[storageKey] = setTimeout(() => {
         saveTimers[storageKey] = undefined;
         saveCacheToStorage(storageKey, store);
@@ -165,8 +198,45 @@ function setCache<T>(store: CacheStore<T>, key: string, data: T, storageKey: str
 
 // Normalize search query
 function normalizeSearchKey(name: string, year?: string): string {
-    const cleanName = name.toLowerCase().trim().replace(/[^a-z0-9\s]/gi, '').replace(/\s+/g, ' ');
+    // Tira acento e pontuação ASCII, mas MANTÉM letra de outro alfabeto: com
+    // só a-z0-9, títulos em japonês ou cirílico viravam todos a mesma chave
+    // vazia e um recebia a ficha do outro.
+    const cleanName = name
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[!-/:-@[-`{-~]/g, '')
+        .trim()
+        .replace(/\s+/g, ' ');
     return year ? `${cleanName}:${year}` : cleanName;
+}
+
+/** Nome sem "(2021)" e "[4K]": é o que vai pra busca E o que forma a chave do cache. */
+function limparNomeDeBusca(name: string): string {
+    return name
+        .replace(/\s*\(\d{4}\)\s*/g, ' ')
+        .replace(/\s*\[.*?\]\s*/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+/**
+ * fetch com prazo. Rede de TV que só fala com o provedor deixa o pedido ao
+ * TMDB pendurado por minutos e o spinner da ficha nunca sai; estourado o prazo
+ * o pedido aborta e cada chamador cai no catch (devolve null).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function fetchTmdb(url: string, timeoutMs = 8000): Promise<any | null> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (!response.ok) return null;
+        // O prazo vale também para o corpo: só solta depois do json()
+        return await response.json();
+    } finally {
+        clearTimeout(timeoutId);
+    }
 }
 
 function getTmdbApiKey(): string {
@@ -241,11 +311,10 @@ export interface TMDBSeriesDetails {
  * Get backdrop/poster image URL from TMDB
  */
 /**
- * Tamanhos do TMDB. Numa grade de TV o card tem ~220 px de largura: baixar
- * w780 pra exibir em 220 gasta ~4x mais banda e memória de decodificação — e
- * numa TV de 1 GB de RAM a memória é o recurso que acaba primeiro.
+ * Tamanhos do TMDB. Baixar mais pixels do que a TV mostra gasta banda e
+ * memória de decodificação — e numa TV de 1 GB de RAM a memória é o recurso
+ * que acaba primeiro.
  */
-export const IMAGE_SIZE_GRADE = 'w342';
 export const IMAGE_SIZE_FICHA = 'w500';
 export const IMAGE_SIZE_FUNDO = 'w1280';
 
@@ -381,12 +450,14 @@ function projetarSerie(data: Record<string, unknown>, certification?: string): T
 export async function fetchMovieDetails(tmdbId: string): Promise<TMDBMovieDetails | null> {
     if (!tmdbId) return null;
 
-    const cached = getCached<TMDBMovieDetails>(memoryCache.movieDetails, tmdbId);
+    const idioma = idiomaDaFicha();
+    const chave = chaveDaFicha(tmdbId, idioma);
+    const cached = getCached<TMDBMovieDetails>(memoryCache.movieDetails, chave);
     if (cached) return cached;
 
     try {
         const detailsUrl = buildTmdbUrl(`/movie/${tmdbId}`, {
-            language: 'pt-BR',
+            language: idioma,
             // credits e videos entram no MESMO pedido: append_to_response não
             // custa requisição extra, e é isso que torna elenco e trailer de
             // graça em vez de mais duas viagens por ficha aberta.
@@ -399,9 +470,8 @@ export async function fetchMovieDetails(tmdbId: string): Promise<TMDBMovieDetail
         });
         if (!detailsUrl) return null;
 
-        const response = await fetch(detailsUrl);
-        if (!response.ok) return null;
-        const data = await response.json();
+        const data = await fetchTmdb(detailsUrl);
+        if (data == null) return null;
 
         // Extract certification
         let certification: string | undefined;
@@ -416,7 +486,7 @@ export async function fetchMovieDetails(tmdbId: string): Promise<TMDBMovieDetail
         }
 
         const result = projetarFilme(data, certification);
-        setCache(memoryCache.movieDetails, tmdbId, result, CACHE_KEYS.MOVIE_DETAILS);
+        setCache(memoryCache.movieDetails, chave, result, CACHE_KEYS.MOVIE_DETAILS);
         return result;
     } catch (error) {
         console.error('Error fetching movie details:', error);
@@ -430,20 +500,21 @@ export async function fetchMovieDetails(tmdbId: string): Promise<TMDBMovieDetail
 export async function fetchSeriesDetails(tmdbId: string): Promise<TMDBSeriesDetails | null> {
     if (!tmdbId) return null;
 
-    const cached = getCached<TMDBSeriesDetails>(memoryCache.seriesDetails, tmdbId);
+    const idioma = idiomaDaFicha();
+    const chave = chaveDaFicha(tmdbId, idioma);
+    const cached = getCached<TMDBSeriesDetails>(memoryCache.seriesDetails, chave);
     if (cached) return cached;
 
     try {
         const detailsUrl = buildTmdbUrl(`/tv/${tmdbId}`, {
-            language: 'pt-BR',
+            language: idioma,
             append_to_response: 'content_ratings,external_ids,credits,videos',
             include_video_language: 'pt-BR,pt,en,null',
         });
         if (!detailsUrl) return null;
 
-        const response = await fetch(detailsUrl);
-        if (!response.ok) return null;
-        const data = await response.json();
+        const data = await fetchTmdb(detailsUrl);
+        if (data == null) return null;
 
         // Extract certification
         let certification: string | undefined;
@@ -458,7 +529,7 @@ export async function fetchSeriesDetails(tmdbId: string): Promise<TMDBSeriesDeta
         }
 
         const result = projetarSerie(data, certification);
-        setCache(memoryCache.seriesDetails, tmdbId, result, CACHE_KEYS.SERIES_DETAILS);
+        setCache(memoryCache.seriesDetails, chave, result, CACHE_KEYS.SERIES_DETAILS);
         return result;
     } catch (error) {
         console.error('Error fetching series details:', error);
@@ -486,9 +557,8 @@ export async function fetchColecao(collectionId: number | string): Promise<TMDBC
     try {
         const url = buildTmdbUrl(`/collection/${chave}`, { language: 'pt-BR' });
         if (!url) return null;
-        const response = await fetch(url);
-        if (!response.ok) return null;
-        const data = await response.json();
+        const data = await fetchTmdb(url);
+        if (data == null) return null;
 
         const partes = Array.isArray(data?.parts) ? data.parts : [];
         const resultado: TMDBColecao = {
@@ -517,7 +587,8 @@ export async function fetchColecao(collectionId: number | string): Promise<TMDBC
  * Search movie by name and get details
  */
 export async function searchMovieByName(movieName: string, year?: string): Promise<TMDBMovieDetails | null> {
-    const searchKey = normalizeSearchKey(movieName, year);
+    const cleanName = limparNomeDeBusca(movieName);
+    const searchKey = normalizeSearchKey(cleanName, year);
     if (!getTmdbApiKey()) return null;
 
     const cachedTmdbId = getCached<string | null>(memoryCache.movieSearch, searchKey);
@@ -527,10 +598,6 @@ export async function searchMovieByName(movieName: string, year?: string): Promi
     }
 
     try {
-        let cleanName = movieName.replace(/\s*\(\d{4}\)\s*/g, '').trim();
-        cleanName = cleanName.replace(/\s*\[.*?\]\s*/g, '').trim();
-        cleanName = cleanName.replace(/\s+/g, ' ').trim();
-
         const searchParams: Record<string, string> = {
             language: 'pt-BR',
             query: cleanName,
@@ -540,10 +607,8 @@ export async function searchMovieByName(movieName: string, year?: string): Promi
         const searchUrl = buildTmdbUrl('/search/movie', searchParams);
         if (!searchUrl) return null;
 
-        const response = await fetch(searchUrl);
-        if (!response.ok) return null;
-
-        const data = await response.json();
+        const data = await fetchTmdb(searchUrl);
+        if (data == null) return null;
 
         if (data.results && data.results.length > 0) {
             const tmdbId = data.results[0].id.toString();
@@ -563,7 +628,8 @@ export async function searchMovieByName(movieName: string, year?: string): Promi
  * Search series by name and get details
  */
 export async function searchSeriesByName(seriesName: string, year?: string): Promise<TMDBSeriesDetails | null> {
-    const searchKey = normalizeSearchKey(seriesName, year);
+    const cleanName = limparNomeDeBusca(seriesName);
+    const searchKey = normalizeSearchKey(cleanName, year);
     if (!getTmdbApiKey()) return null;
 
     const cachedTmdbId = getCached<string | null>(memoryCache.seriesSearch, searchKey);
@@ -573,10 +639,6 @@ export async function searchSeriesByName(seriesName: string, year?: string): Pro
     }
 
     try {
-        let cleanName = seriesName.replace(/\s*\(\d{4}\)\s*/g, '').trim();
-        cleanName = cleanName.replace(/\s*\[.*?\]\s*/g, '').trim();
-        cleanName = cleanName.replace(/\s+/g, ' ').trim();
-
         const searchParams: Record<string, string> = {
             language: 'pt-BR',
             query: cleanName,
@@ -586,10 +648,8 @@ export async function searchSeriesByName(seriesName: string, year?: string): Pro
         const searchUrl = buildTmdbUrl('/search/tv', searchParams);
         if (!searchUrl) return null;
 
-        const response = await fetch(searchUrl);
-        if (!response.ok) return null;
-
-        const data = await response.json();
+        const data = await fetchTmdb(searchUrl);
+        if (data == null) return null;
 
         if (data.results && data.results.length > 0) {
             const tmdbId = data.results[0].id.toString();

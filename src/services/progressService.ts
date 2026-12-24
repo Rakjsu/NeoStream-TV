@@ -10,6 +10,10 @@ import { writeJson, pruneToNewest } from './safeStorage';
 const MOVIE_KEY = () => scopedKey('neostream_movie_progress');
 const SERIES_KEY = () => scopedKey('neostream_series_progress');
 const MAX_ENTRIES = 50;
+// Teto da fileira "Continuar Assistindo" (T029). Era a única fileira da Home
+// sem corte: até 50 filmes + 50 séries = 100 cards para atravessar no D-pad.
+// O que fica de fora continua guardado e volta quando alguém sai da frente.
+const CONTINUE_ROW_MAX = 15;
 const COMPLETED_RATIO = 0.95;
 const MIN_SECONDS = 30; // abaixo disso não vale salvar
 // "Chegou aos créditos" conta como assistido (item 50). Exigir 95% cravado
@@ -34,9 +38,24 @@ export interface MovieProgress {
     name: string;
     poster?: string;
     container?: string;
+    /**
+     * Stream que de fato tocou, quando é outra versão do grupo (DUB/LEG/4K):
+     * `id` é a chave do GRUPO, e retomar no minuto da legendada tocando a
+     * dublada era o defeito. Ausente = tocou o próprio `id` (registro antigo).
+     */
+    streamId?: number;
+    /**
+     * Nome e container do GRUPO (versão principal), guardados junto com
+     * `streamId`: se a versão salva sumir do provedor, a queda para o grupo
+     * usa os dados dele, não os (mortos) da versão.
+     */
+    grupoName?: string;
+    grupoContainer?: string;
     time: number;
     duration: number;
     completed: boolean;
+    /** Tirado da fileira "Continuar Assistindo" pelo 🔴 (T029). */
+    hiddenFromRow?: boolean;
     updatedAt: number;
 }
 
@@ -53,6 +72,14 @@ export interface SeriesProgress {
     completed: boolean;
     /** true quando concluiu o ÚLTIMO episódio da fila (série terminada) */
     seriesCompleted?: boolean;
+    /**
+     * Episódio que vem depois, gravado quando este foi concluído e há fila
+     * adiante. Campo SEPARADO de season/episode de propósito: o retomar do
+     * player compara esses dois com o episódio que vai tocar.
+     */
+    proximo?: { season: number; episode: number };
+    /** Tirada da fileira "Continuar Assistindo" pelo 🔴 (T029). */
+    hiddenFromRow?: boolean;
     updatedAt: number;
 }
 
@@ -95,19 +122,17 @@ export const progressService = {
         return p.time;
     },
 
-    removeMovie(id: string): void {
-        const map = readMap<MovieProgress>(MOVIE_KEY());
-        delete map[id];
-        writeMap(MOVIE_KEY(), map);
-    },
-
-    saveSeries(item: Omit<SeriesProgress, 'completed' | 'seriesCompleted' | 'updatedAt'> & { isLastEpisode?: boolean }): void {
+    saveSeries(item: Omit<SeriesProgress, 'completed' | 'seriesCompleted' | 'proximo' | 'updatedAt'> & {
+        isLastEpisode?: boolean;
+        proximo?: { season: number; episode: number };
+    }): void {
         if (!item.duration || item.time < MIN_SECONDS) return;
         const map = readMap<SeriesProgress>(SERIES_KEY());
         const completed = reachedEnd(item.time, item.duration);
-        const { isLastEpisode, ...rest } = item;
+        const { isLastEpisode, proximo, ...rest } = item;
         map[item.seriesId] = {
             ...rest,
+            ...(completed && !isLastEpisode && proximo ? { proximo } : {}),
             completed,
             seriesCompleted: completed && !!isLastEpisode,
             updatedAt: Date.now(),
@@ -124,12 +149,6 @@ export const progressService = {
         if (!p || p.season !== season || p.episode !== episode) return null;
         if (p.completed || p.time < MIN_SECONDS) return null;
         return p.time;
-    },
-
-    removeSeries(seriesId: string): void {
-        const map = readMap<SeriesProgress>(SERIES_KEY());
-        delete map[seriesId];
-        writeMap(SERIES_KEY(), map);
     },
 
     /** Ids de filmes já concluídos (>=95%) — pro filtro "esconder assistidos". */
@@ -186,13 +205,36 @@ export const progressService = {
         | { kind: 'series'; progress: SeriesProgress }
     > {
         const movies = Object.values(readMap<MovieProgress>(MOVIE_KEY()))
-            .filter(p => !p.completed && p.time >= MIN_SECONDS)
+            .filter(p => !p.completed && !p.hiddenFromRow && p.time >= MIN_SECONDS)
             .map(progress => ({ kind: 'movie' as const, progress }));
-        // Série concluída no meio da temporada ainda é "continuável" (próximo ep),
-        // mas sem saber o total de episódios aqui, só mostramos as não-concluídas.
+        // Série com o episódio concluído no meio da fila continua na fileira,
+        // apontando o próximo (`proximo`, gravado pelo player que conhece a
+        // fila). Registro concluído sem `proximo` é anterior a este campo: só
+        // volta depois do próximo salvamento.
         const series = Object.values(readMap<SeriesProgress>(SERIES_KEY()))
-            .filter(p => !p.completed && p.time >= MIN_SECONDS)
+            .filter(p => (!p.completed || (!!p.proximo && !p.seriesCompleted))
+                && !p.hiddenFromRow && p.time >= MIN_SECONDS)
             .map(progress => ({ kind: 'series' as const, progress }));
-        return [...movies, ...series].sort((a, b) => b.progress.updatedAt - a.progress.updatedAt);
+        return [...movies, ...series]
+            .sort((a, b) => b.progress.updatedAt - a.progress.updatedAt)
+            .slice(0, CONTINUE_ROW_MAX);
+    },
+
+    /**
+     * Tira o título da fileira "Continuar Assistindo" (🔴 na Home, T029) SEM
+     * apagar o progresso. Apagar a entrada levaria junto o ponto de
+     * retomada, a semente de "Porque você assistiu", a afinidade das
+     * recomendações e — na série — o acompanhamento de novos episódios.
+     * O updatedAt fica como está (a ordem das sementes e a poda LRU não
+     * mudam), e o próximo save do player grava a entrada inteira de novo, sem
+     * a marca: assistir outra vez traz o card de volta.
+     */
+    hideFromContinueWatching(kind: 'movie' | 'series', id: string): void {
+        const key = kind === 'movie' ? MOVIE_KEY() : SERIES_KEY();
+        const map = readMap<MovieProgress | SeriesProgress>(key);
+        const entry = map[id];
+        if (!entry) return;
+        map[id] = { ...entry, hiddenFromRow: true };
+        writeMap(key, map);
     },
 };

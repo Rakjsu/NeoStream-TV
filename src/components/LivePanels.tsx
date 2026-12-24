@@ -7,11 +7,16 @@ import { useState, useEffect, useRef } from 'react';
 import { epgService, type EpgProgram } from '../services/epgService';
 import { collectTodaysEvents, type SportsEvent } from '../services/liveDiscovery';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
+import { useTranslation } from '../hooks/useTranslation';
+import { quando } from '../services/diaDoPrograma';
 import type { LiveStream } from '../types';
 import './LivePanels.css';
 
 const MAX_FAVORITES = 20; // teto de requisições numa TV fraca
 const MAX_SPORTS_CHANNELS = 25;
+/** Linhas puladas por CH+/CH− (o painel mostra ~14 por vez). */
+const PAGINA = 10;
 
 function formatClock(ms: number): string {
     const d = new Date(ms);
@@ -27,6 +32,8 @@ interface FavoritesNowPanelProps {
 }
 
 export function FavoritesNowPanel({ channels, onClose, onPlay, onMove }: FavoritesNowPanelProps) {
+    const { focusZone } = useFocusZone();
+    const { t } = useTranslation();
     const [epgByChannel, setEpgByChannel] = useState<Map<number, EpgProgram | null>>(new Map());
     const [focusedIndex, setFocusedIndex] = useState(0);
     const [reordering, setReordering] = useState(false);
@@ -57,6 +64,8 @@ export function FavoritesNowPanel({ channels, onClose, onPlay, onMove }: Favorit
 
     useTVNavigation({
         onNavigate: (direction) => {
+            // ← fecha (a dica diz "← Fechar"), menos no modo reordenar: lá ←→ movem o canal
+            if (direction === 'left' && !(reordering && onMove)) { onClose(); return; }
             if (visible.length === 0) return;
             if (direction === 'up') setFocusedIndex(prev => Math.max(0, prev - 1));
             else if (direction === 'down') setFocusedIndex(prev => Math.min(visible.length - 1, prev + 1));
@@ -67,6 +76,11 @@ export function FavoritesNowPanel({ channels, onClose, onPlay, onMove }: Favorit
                 setFocusedIndex(prev => Math.max(0, Math.min(visible.length - 1, prev + (direction === 'left' ? -1 : 1))));
             }
         },
+        onPage: (direction) => {
+            if (visible.length === 0) return;
+            const passo = direction === 'up' ? -PAGINA : PAGINA;
+            setFocusedIndex(prev => Math.max(0, Math.min(visible.length - 1, prev + passo)));
+        },
         onEnter: () => {
             const channel = visible[safeIndex];
             if (channel) onPlay(channel);
@@ -76,20 +90,22 @@ export function FavoritesNowPanel({ channels, onClose, onPlay, onMove }: Favorit
             // 🟡 alterna o modo reordenar (item 17)
             if (action === 'yellow' && onMove) setReordering(prev => !prev);
         },
+        // O aviso de lembrete assume a zona 'overlay': o OK dele não pode
+        // assistir, por baixo, ao canal focado aqui
+        enabled: focusZone === 'content',
     });
 
     return (
         <div className="live-panel-overlay">
             <div className="live-panel">
                 <div className="live-panel-header">
-                    <h2 className="live-panel-title">⭐ Agora nos favoritos</h2>
-                    <button className="live-panel-close" onClick={onClose}>✕</button>
+                    <h2 className="live-panel-title">{t('lp_fav_title')}</h2>
                 </div>
 
                 <div ref={listRef} className="live-panel-list">
                     {visible.length === 0 && (
                         <div className="live-panel-empty">
-                            Nenhum canal favorito ainda. Marque canais com ⭐ na TV ao vivo.
+                            {t('lp_fav_empty')}
                         </div>
                     )}
                     {visible.map((channel, index) => {
@@ -103,7 +119,7 @@ export function FavoritesNowPanel({ channels, onClose, onPlay, onMove }: Favorit
                             >
                                 <span className="fav-now-name">{channel.name}</span>
                                 <span className="fav-now-program">
-                                    {program ? program.title : (epgByChannel.has(channel.stream_id) ? 'Sem programação' : 'Carregando…')}
+                                    {program ? program.title : (epgByChannel.has(channel.stream_id) ? t('epg_none') : t('common_loading'))}
                                 </span>
                                 {program && (
                                     <>
@@ -122,10 +138,11 @@ export function FavoritesNowPanel({ channels, onClose, onPlay, onMove }: Favorit
                 </div>
 
                 <div className="live-panel-hints">
-                    <span>↑↓ Navegar</span>
-                    <span>OK Assistir</span>
-                    {onMove && <span>{reordering ? '🟡 Sair de reordenar · ←→ Mover' : '🟡 Reordenar'}</span>}
-                    <span>← Fechar</span>
+                    <span>{t('hint_nav2')}</span>
+                    <span>{t('hint_ch_page')}</span>
+                    <span>{t('hint_ok_watch')}</span>
+                    {onMove && <span>{reordering ? t('lp_hint_reorder_on') : t('lp_hint_reorder_off')}</span>}
+                    <span>{reordering && onMove ? t('lp_hint_back_close') : t('hint_close')}</span>
                 </div>
             </div>
         </div>
@@ -140,9 +157,17 @@ interface SportsPanelProps {
     isReminded: (event: SportsEvent) => boolean;
 }
 
+const chaveDe = (event: SportsEvent) => `${event.channel.stream_id}-${event.program.start}`;
+
 export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }: SportsPanelProps) {
-    const [events, setEvents] = useState<SportsEvent[] | null>(null);
-    const [focusedIndex, setFocusedIndex] = useState(0);
+    const { focusZone } = useFocusZone();
+    const { t } = useTranslation();
+    const [events, setEvents] = useState<SportsEvent[]>([]);
+    // Ainda perguntando ao guia (os jogos aparecem conforme cada canal responde)
+    const [buscando, setBuscando] = useState(true);
+    // O foco é preso ao JOGO (canal + início), não à posição: a lista se
+    // reordena a cada canal que responde e o OK abriria outro jogo
+    const [focoChave, setFocoChave] = useState<string | null>(null);
     const [remindTick, setRemindTick] = useState(0);
     const listRef = useRef<HTMLDivElement>(null);
 
@@ -154,27 +179,46 @@ export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }:
                 if (cancelled) return;
                 const epg = await epgService.getChannelEpg(channel.stream_id, 12);
                 if (cancelled) return;
-                if (epg.programs.length > 0) entries.push({ channel, programs: epg.programs });
+                if (epg.programs.length === 0) continue;
+                entries.push({ channel, programs: epg.programs });
+                const lista = collectTodaysEvents(entries, Date.now());
+                setEvents(lista);
+                // Prende o foco no jogo que está em cima já na primeira lista:
+                // sem seta, a posição 0 pularia para qualquer jogo mais cedo
+                // que chegasse de outro canal e o OK agiria em outro jogo
+                if (lista.length > 0) setFocoChave(prev => prev ?? chaveDe(lista[0]));
             }
-            if (!cancelled) setEvents(collectTodaysEvents(entries, Date.now()));
+            if (!cancelled) setBuscando(false);
         })();
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [channels.length]);
 
+    const list = events;
+    const achado = focoChave === null ? -1 : list.findIndex(event => chaveDe(event) === focoChave);
+    const safeIndex = achado >= 0 ? achado : 0;
+    const focarEm = (index: number) => {
+        const alvo = list[Math.max(0, Math.min(list.length - 1, index))];
+        if (alvo) setFocoChave(chaveDe(alvo));
+    };
+
     useEffect(() => {
         const focused = listRef.current?.querySelector('.sports-row.tv-focused');
         focused?.scrollIntoView({ block: 'nearest' });
-    }, [focusedIndex]);
-
-    const list = events || [];
-    const safeIndex = Math.min(focusedIndex, Math.max(0, list.length - 1));
+    }, [safeIndex, focoChave]);
 
     useTVNavigation({
         onNavigate: (direction) => {
+            // A dica diz "← Fechar": fecha até enquanto procura os eventos
+            if (direction === 'left') { onClose(); return; }
             if (list.length === 0) return;
-            if (direction === 'up') setFocusedIndex(prev => Math.max(0, prev - 1));
-            else if (direction === 'down') setFocusedIndex(prev => Math.min(list.length - 1, prev + 1));
+            if (direction === 'up') focarEm(safeIndex - 1);
+            else if (direction === 'down') focarEm(safeIndex + 1);
+        },
+        onPage: (direction) => {
+            if (list.length === 0) return;
+            const passo = direction === 'up' ? -PAGINA : PAGINA;
+            focarEm(safeIndex + passo);
         },
         onEnter: () => {
             const event = list[safeIndex];
@@ -183,10 +227,11 @@ export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }:
             if (event.program.start <= Date.now()) onPlay(event.channel);
             else {
                 onRemind(event);
-                setRemindTick(t => t + 1);
+                setRemindTick(n => n + 1);
             }
         },
         onBack: onClose,
+        enabled: focusZone === 'content',
     });
 
     void remindTick; // força re-render após ligar/desligar lembrete
@@ -195,15 +240,14 @@ export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }:
         <div className="live-panel-overlay">
             <div className="live-panel">
                 <div className="live-panel-header">
-                    <h2 className="live-panel-title">⚽ Jogos de hoje</h2>
-                    <button className="live-panel-close" onClick={onClose}>✕</button>
+                    <h2 className="live-panel-title">{t('lp_sports_title')}</h2>
                 </div>
 
                 <div ref={listRef} className="live-panel-list">
-                    {events === null && <div className="live-panel-empty">Procurando eventos no guia…</div>}
-                    {events !== null && list.length === 0 && (
+                    {buscando && list.length === 0 && <div className="live-panel-empty">{t('lp_sports_loading')}</div>}
+                    {!buscando && list.length === 0 && (
                         <div className="live-panel-empty">
-                            Nenhum evento encontrado hoje nos canais de esporte.
+                            {t('lp_sports_empty')}
                         </div>
                     )}
                     {list.map((event, index) => {
@@ -215,23 +259,27 @@ export function SportsPanel({ channels, onClose, onPlay, onRemind, isReminded }:
                                 className={`sports-row ${safeIndex === index ? 'tv-focused' : ''}`}
                                 onClick={() => (live ? onPlay(event.channel) : onRemind(event))}
                             >
-                                <span className="sports-time">{formatClock(event.program.start)}</span>
+                                <span className="sports-time">{quando(event.program.start, Date.now())}</span>
                                 <span className="sports-title">{event.program.title}</span>
                                 <span className="sports-channel">{event.channel.name}</span>
                                 {live
-                                    ? <span className="sports-badge-live">NO AR</span>
+                                    ? <span className="sports-badge-live">{t('agenda_live')}</span>
                                     : reminded
-                                        ? <span className="sports-badge-bell">🔔 Lembrete</span>
-                                        : <span className="sports-badge-hint">OK lembrar</span>}
+                                        ? <span className="sports-badge-bell">{t('agenda_reminder_on')}</span>
+                                        : <span className="sports-badge-hint">{t('agenda_reminder_set')}</span>}
                             </div>
                         );
                     })}
+                    {buscando && list.length > 0 && (
+                        <div className="live-panel-empty">{t('aovivo_mais_jogos')}</div>
+                    )}
                 </div>
 
                 <div className="live-panel-hints">
-                    <span>↑↓ Navegar</span>
-                    <span>OK Assistir / Lembrar</span>
-                    <span>← Fechar</span>
+                    <span>{t('hint_nav2')}</span>
+                    <span>{t('hint_ch_page')}</span>
+                    <span>{t('lp_sports_hint_ok')}</span>
+                    <span>{t('hint_close')}</span>
                 </div>
             </div>
         </div>

@@ -3,6 +3,8 @@
 // Três comportamentos que hoje eram fixos no código e que dividem opinião:
 // emendar o próximo episódio, retomar de onde parou, e quanto buffer segurar.
 
+import { tt } from '../i18n';
+
 const KEY = 'neostream_playback_prefs';
 
 export type BufferProfile = 'economico' | 'equilibrado' | 'generoso';
@@ -10,9 +12,9 @@ export type BufferProfile = 'economico' | 'equilibrado' | 'generoso';
 export const BUFFER_PROFILES: BufferProfile[] = ['economico', 'equilibrado', 'generoso'];
 
 export const BUFFER_LABELS: Record<BufferProfile, string> = {
-    economico: 'Econômico (TV com pouca RAM)',
-    equilibrado: 'Equilibrado',
-    generoso: 'Generoso (rede instável)',
+    get economico() { return tt('buffer_economico'); },
+    get equilibrado() { return tt('buffer_equilibrado'); },
+    get generoso() { return tt('buffer_generoso'); },
 };
 
 export interface PlaybackPrefs {
@@ -42,7 +44,12 @@ export const playbackPrefs = {
     get(): PlaybackPrefs {
         try {
             const raw = localStorage.getItem(KEY);
-            return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : DEFAULTS;
+            if (!raw) return DEFAULTS;
+            const lido = { ...DEFAULTS, ...JSON.parse(raw) } as PlaybackPrefs;
+            // Perfil fora da lista (armazenamento corrompido, versão antiga)
+            // deixava buffers() sem valor e derrubava o player
+            if (!BUFFER_PROFILES.includes(lido.bufferProfile)) lido.bufferProfile = DEFAULTS.bufferProfile;
+            return lido;
         } catch {
             return DEFAULTS;
         }
@@ -52,7 +59,7 @@ export const playbackPrefs = {
         try {
             localStorage.setItem(KEY, JSON.stringify({ ...this.get(), ...patch }));
         } catch {
-            // quota — segue com o valor em memória desta sessão
+            // quota — a escolha não vale nem nesta sessão: get() relê o localStorage
         }
     },
 

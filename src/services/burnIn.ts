@@ -7,7 +7,7 @@
 //
 // Só vale FORA da reprodução: escurecer o filme que a pessoa está assistendo
 // seria o oposto do que ela quer. O VideoPlayer marca `data-playing` no
-// <html> enquanto existe, e o CSS usa isso.
+// <html> enquanto TOCA (pausado há alguns minutos, a marca sai), e o CSS usa isso.
 
 const KEY = 'neostream_burnin_dimmer';
 const DIM_CLASS = 'app-dimmed';
@@ -33,6 +33,31 @@ function wake(): void {
     schedule();
 }
 
+/** A tela está escurecida de verdade (com vídeo tocando o CSS não escurece). */
+function estaEscura(): boolean {
+    const raiz = document.documentElement;
+    return raiz.classList.contains(DIM_CLASS) && !raiz.hasAttribute('data-playing');
+}
+
+// Fase de captura, antes do useTVNavigation: a tecla que acorda a tela escura
+// só acende. Sem isto o OK que a pessoa apertou para ver a TV também abria o
+// item focado (ou, na Home, armava a saída do app).
+//
+// Quem SEGURA a tecla manda repetições da mesma pressão: sem engoli-las, a
+// primeira acenderia a tela e a segunda já seria um Voltar de verdade.
+let engolindoPressao = false;
+
+function aoApertarTecla(e: Event): void {
+    const repeticao = (e as KeyboardEvent).repeat === true;
+    if (!repeticao) engolindoPressao = false;
+    if (estaEscura() || (engolindoPressao && repeticao)) {
+        engolindoPressao = true;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+    }
+    wake();
+}
+
 export const burnIn = {
     isEnabled(): boolean {
         // Ligado por padrão: quem tem OLED é quem mais sofre e não vai
@@ -51,10 +76,18 @@ export const burnIn = {
         else this.uninstall();
     },
 
+    /**
+     * Acende a tela sem tecla: o aviso de lembrete aparece dentro do #root
+     * escurecido e o primeiro OK dele seria engolido pela captura acima.
+     */
+    acordar(): void {
+        if (installed) wake();
+    },
+
     install(): void {
         if (installed || !this.isEnabled()) return;
         installed = true;
-        window.addEventListener('keydown', wake);
+        window.addEventListener('keydown', aoApertarTecla, true);
         window.addEventListener('mousemove', wake);
         schedule();
     },
@@ -62,7 +95,8 @@ export const burnIn = {
     uninstall(): void {
         if (!installed) return;
         installed = false;
-        window.removeEventListener('keydown', wake);
+        engolindoPressao = false;
+        window.removeEventListener('keydown', aoApertarTecla, true);
         window.removeEventListener('mousemove', wake);
         if (timer) clearTimeout(timer);
         timer = null;

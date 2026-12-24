@@ -4,7 +4,16 @@
     position: relative;
     height: calc(100 * var(--ns-vh));
     overflow: hidden;
-    margin-left: 80px;
+    /* Sem margin-left: o 80px do menu lateral já vem do .app-content (App.css).
+       Aqui ele somava de novo e o conteúdo começava em x=160 (item 72).
+       O padding-top é a faixa do cabeçalho flutuante (busca e hambúrguer até
+       ~64px, barra de filtros top 88 + ~38 = ~126px): a grade que rola nasce
+       ABAIXO dela e nenhuma capa passa por trás. O padding-bottom é a faixa
+       das dicas (.movies-hints, fixed, ~46px): o nome do card focado não fica
+       atrás da legenda. Mesmo padrão da TV ao vivo. Os filhos absolute não se
+       mexem: o top deles conta da borda do padding box. */
+    padding-top: 140px;
+    padding-bottom: 64px;
 }
 
 /* Background */
@@ -33,158 +42,6 @@
     z-index: 1;
 }
 
-/* Search Bar */
-.movies-search-container {
-    position: relative;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px 24px;
-    margin: 16px;
-    background: rgba(31, 41, 55, 0.8);
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.search-icon {
-    font-size: 20px;
-    opacity: 0.6;
-}
-
-.movies-search-input {
-    flex: 1;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: white;
-    font-size: 16px;
-}
-
-.movies-search-input::placeholder {
-    color: rgba(156, 163, 175, 0.6);
-}
-
-.search-clear {
-    background: rgba(255, 255, 255, 0.1);
-    border: none;
-    color: white;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    cursor: pointer;
-    font-size: 14px;
-}
-
-/* Categories */
-.movies-categories {
-    position: relative;
-    z-index: 10;
-    display: flex;
-    gap: 8px;
-    padding: 0 16px 16px;
-    overflow-x: auto;
-    scrollbar-width: none;
-}
-
-.movies-categories::-webkit-scrollbar {
-    display: none;
-}
-
-.category-btn {
-    flex-shrink: 0;
-    padding: 10px 20px;
-    background: rgba(31, 41, 55, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 24px;
-    color: rgba(156, 163, 175, 1);
-    font-size: 14px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    white-space: nowrap;
-}
-
-.category-btn:hover,
-.category-btn.tv-focused {
-    background: rgba(99, 102, 241, 0.2);
-    color: white;
-    border-color: rgba(99, 102, 241, 0.4);
-}
-
-.category-btn.active {
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-    color: white;
-    border-color: transparent;
-}
-
-.category-btn.tv-focused {
-    transform: scale(1.05);
-    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.3);
-}
-
-/* Movie Preview Panel */
-.movie-preview-panel {
-    position: relative;
-    z-index: 10;
-    display: flex;
-    gap: 24px;
-    margin: 0 16px 16px;
-    padding: 24px;
-    background: linear-gradient(135deg, rgba(15, 15, 26, 0.95) 0%, rgba(26, 26, 46, 0.9) 100%);
-    border-radius: 20px;
-    border: 1px solid rgba(99, 102, 241, 0.2);
-    backdrop-filter: blur(20px);
-    animation: slideDown 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes slideDown {
-    from {
-        opacity: 0;
-        transform: translateY(-20px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.preview-poster {
-    width: 150px;
-    height: 225px;
-    flex-shrink: 0;
-    border-radius: 12px;
-    overflow: hidden;
-    background: rgba(0, 0, 0, 0.5);
-}
-
-.preview-poster img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.preview-info {
-    flex: 1;
-    min-width: 0;
-}
-
-.preview-title {
-    font-size: 28px;
-    font-weight: 700;
-    color: white;
-    margin-bottom: 12px;
-    line-height: 1.2;
-}
-
-.preview-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 16px;
-}
-
 .meta-badge {
     padding: 6px 12px;
     border-radius: 16px;
@@ -198,78 +55,14 @@
     border: 1px solid rgba(251, 191, 36, 0.4);
 }
 
-.date-badge {
-    background: rgba(99, 102, 241, 0.2);
-    color: #a5b4fc;
-    border: 1px solid rgba(99, 102, 241, 0.3);
-}
-
-.genre-badge {
-    background: rgba(16, 185, 129, 0.2);
-    color: #6ee7b7;
-    border: 1px solid rgba(16, 185, 129, 0.3);
-}
-
-.preview-plot {
-    font-size: 14px;
-    line-height: 1.6;
-    color: rgba(255, 255, 255, 0.7);
-    margin-bottom: 20px;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-}
-
-.preview-actions {
-    display: flex;
-    gap: 12px;
-}
-
-.play-button {
-    padding: 12px 28px;
-    background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-    color: white;
-    font-weight: 600;
-    font-size: 15px;
-    border-radius: 12px;
-    border: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    transition: all 0.3s ease;
-}
-
-.play-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 40px rgba(99, 102, 241, 0.4);
-}
-
-.close-button {
-    width: 44px;
-    height: 44px;
-    background: rgba(255, 255, 255, 0.1);
-    color: white;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 50%;
-    cursor: pointer;
-    font-size: 18px;
-    transition: all 0.3s ease;
-}
-
-.close-button:hover {
-    background: rgba(239, 68, 68, 0.3);
-    border-color: rgba(239, 68, 68, 0.5);
-}
-
 /* Movies Content */
 .movies-content {
     position: relative;
     z-index: 5;
-    height: calc(100 * var(--ns-vh));
+    height: 100%;
     overflow-y: auto;
-    padding: 100px 16px 80px;
+    /* 30px de respiro no topo: o card da 1ª fileira cresce 8% no foco */
+    padding: 30px 16px 30px;
     scrollbar-width: thin;
     scrollbar-color: rgba(99, 102, 241, 0.4) transparent;
 }
@@ -290,7 +83,8 @@
 /* Movies Grid - Poster Cards */
 .movies-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    /* O número de colunas é COLUNAS_DOS_POSTERES (gradeDoCatalogo.ts), posto na grade pela página */
+    grid-template-columns: repeat(var(--ns-colunas-grade), minmax(0, 1fr));
     gap: 16px;
 }
 
@@ -319,7 +113,12 @@
 }
 
 .movie-card.tv-focused {
-    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.5);
+    /* 4px em cor cheia (~4:1): a 3m, 3px a 50% era o único sinal do cursor */
+    /* A sombra fica no card, junto do anel: na capa (position: relative) ela
+       era pintada por cima do nome e das laterais do anel, escurecendo os dois */
+    box-shadow: 0 0 0 4px rgb(var(--ns-accent-rgb)),
+        0 20px 40px rgba(0, 0, 0, 0.4),
+        0 0 40px rgba(var(--ns-accent-rgb), 0.15);
     border-radius: 12px;
 }
 
@@ -344,7 +143,7 @@
 
 .movie-card:hover .movie-poster {
     box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4),
-        0 0 40px rgba(99, 102, 241, 0.15);
+        0 0 40px rgba(var(--ns-accent-rgb), 0.15);
 }
 
 .movie-poster img {
@@ -364,6 +163,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    /* Este fundo vinha de Favorites.css (classe solta); agora cada tela traz o seu */
+    background: linear-gradient(135deg, rgba(31, 41, 55, 0.8) 0%, rgba(55, 65, 81, 0.6) 100%);
     font-size: 48px;
     opacity: 0.5;
 }
@@ -375,21 +176,29 @@
     background: rgba(0, 0, 0, 0.75);
     padding: 4px 8px;
     border-radius: 8px;
-    font-size: 12px;
+    font-size: 16px;
     font-weight: 600;
     color: #fbbf24;
     backdrop-filter: blur(8px);
 }
 
 .movie-title {
-    padding: 10px 4px;
-    font-size: 13px;
+    /* Duas linhas em altura fixa, como o título do pôster da Home: o nome
+       aparece quase inteiro e useJanelaDaGrade supõe fileiras iguais */
+    padding: 10px 14px 0;
+    font-size: 18px;
+    line-height: 1.25;
+    height: 55px;
+    margin-bottom: 10px;
     font-weight: 500;
     color: white;
     text-align: center;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
     overflow: hidden;
-    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
 }
 
 /* No Results */
@@ -406,14 +215,14 @@
 
 .no-results p {
     font-size: 20px;
-    color: rgba(156, 163, 175, 1);
+    color: var(--text-secondary);
     font-weight: 500;
     margin-bottom: 8px;
 }
 
 .no-results span {
-    font-size: 14px;
-    color: rgba(107, 114, 128, 1);
+    font-size: 16px;
+    color: var(--text-muted);
 }
 
 /* Footer Hints */
@@ -428,17 +237,31 @@
     gap: 32px;
     padding: 16px;
     background: linear-gradient(to top, rgba(15, 15, 26, 0.95), transparent);
-    color: rgba(156, 163, 175, 0.8);
-    font-size: 13px;
+    color: var(--text-secondary);
+    font-size: 16px;
     z-index: 20;
 }
 
 /* Loading State */
+/* Mesmo bloco de texto da TV ao vivo (.loading-dots/.loading-dot vêm de LiveTV.css) */
+.catalog-loading-text {
+    display: flex;
+    align-items: center;
+    padding: 0 4px 20px;
+    font-size: 20px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.catalog-loading-text .loading-dots {
+    margin-left: 10px;
+}
+
 .movies-loading {
     position: relative;
     z-index: 5;
-    height: calc(calc(100 * var(--ns-vh)) - 80px);
-    padding: 100px 16px;
+    height: 100%;
+    padding: 0 16px;
 }
 
 .loading-grid {
@@ -497,63 +320,9 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-left: 80px;
     background: linear-gradient(135deg, #0a0a0f 0%, #0d0d15 100%);
 }
 
-.error-glow {
-    position: absolute;
-    width: 400px;
-    height: 400px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(239, 68, 68, 0.2) 0%, transparent 70%);
-    filter: blur(80px);
-}
-
-.error-content {
-    position: relative;
-    z-index: 1;
-    text-align: center;
-    max-width: 400px;
-}
-
-.error-icon {
-    font-size: 72px;
-    margin-bottom: 24px;
-}
-
-.movies-error-container h2 {
-    font-size: 24px;
-    font-weight: 600;
-    color: white;
-    margin-bottom: 8px;
-}
-
-.movies-error-container p {
-    font-size: 14px;
-    color: rgba(248, 113, 113, 1);
-    margin-bottom: 32px;
-}
-
-.retry-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 14px 28px;
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-    border: none;
-    border-radius: 12px;
-    color: white;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.3s ease;
-}
-
-.retry-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 40px rgba(239, 68, 68, 0.4);
-}
 /* ===== Fase 3: toolbar de catálogo + selo NOVO ===== */
 
 .catalog-toolbar {
@@ -565,10 +334,11 @@
 }
 
 .catalog-toolbar .toolbar-btn {
-    background: rgba(255, 255, 255, 0.08);
+    /* Fundo sólido: branco translúcido sumia sobre capa clara (contraste 1,47) */
+    background: #232338;
     border: 1px solid rgba(255, 255, 255, 0.15);
     color: #fff;
-    font-size: 15px;
+    font-size: 16px;
     padding: 8px 14px;
     border-radius: 10px;
     cursor: pointer;
@@ -582,16 +352,17 @@
 }
 
 .catalog-toolbar .toolbar-btn:hover {
-    background: rgba(255, 255, 255, 0.18);
+    background: #34344f;
 }
 
 .catalog-toolbar .toolbar-btn.active {
-    background: rgba(var(--ns-accent-rgb), 0.35);
+    /* Tinge com o destaque do usuario sem perder o fundo solido */
+    background: linear-gradient(rgba(var(--ns-accent-rgb), 0.35), rgba(var(--ns-accent-rgb), 0.35)), #232338;
     border-color: rgba(var(--ns-accent-rgb), 0.8);
 }
 
 .catalog-toolbar .toolbar-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.06);
 }
 
@@ -601,17 +372,13 @@
     left: 8px;
     background: linear-gradient(135deg, var(--ns-accent), #ec4899);
     color: #fff;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
     letter-spacing: 0.5px;
     padding: 4px 10px;
     border-radius: 6px;
     z-index: 2;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-}
-
-.new-badge-episodes {
-    background: linear-gradient(135deg, #22c55e, #16a34a);
 }
 
 /* ===== R3: chips, filtros, A-Z, contexto, versões ===== */
@@ -629,10 +396,19 @@
     padding: 6px 2px;
 }
 
+/* A barra é fixa e a grade não a enxergava: a última coluna (e o selo ⭐)
+   ficava atrás das letras, e o scale(1.08) do foco a levava mais pra baixo.
+   Com a barra na tela, a grade reserva a faixa dela: ~42px da barra
+   (6px da borda + 4px + 12px de padding + glifo) + ~11px que o card focado
+   cresce pra cada lado (T024). */
+.movies-content.com-az {
+    padding-right: 56px;
+}
+
 .alphabet-letter {
     background: none;
     border: none;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 20px;
     font-weight: 700;
     padding: 2px 6px;
@@ -653,7 +429,7 @@
 .version-badge {
     position: absolute;
     /* A nota (⭐) fica no topo-direita — empilhar abaixo evita a colisão */
-    top: 42px;
+    top: 46px;
     right: 8px;
     background: rgba(10, 10, 20, 0.85);
     border: 1px solid rgba(var(--ns-accent-rgb), 0.7);
@@ -671,7 +447,7 @@
     left: 8px;
     background: rgba(10, 10, 20, 0.85);
     color: rgba(255, 255, 255, 0.9);
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
     padding: 4px 10px;
     border-radius: 6px;
@@ -741,8 +517,8 @@
 .context-hint {
     padding: 12px 22px 4px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 13px;
+    color: var(--text-muted);
+    font-size: 16px;
 }
 
 /* Letra ativa na barra A-Z (ela agora FILTRA a grade) */

@@ -5,12 +5,12 @@
 import { describe, it, expect } from 'vitest';
 import {
     classifyStreamError, isTerminalCause, reconnectDelayMs, chooseCappedLevel,
-    MAX_RECONNECT_ATTEMPTS,
+    MAX_RECONNECT_ATTEMPTS, classifyMediaElementError, ehErroDeCodec, classificarHls,
 } from './playerDecisions';
 
 describe('classifyStreamError', () => {
-    it.each([404, 403])('%d é o provedor dizendo que o canal não existe aqui', (status) => {
-        expect(classifyStreamError('network', status)).toBe('notfound');
+    it.each([[404, 'notfound'], [403, 'forbidden']] as const)('%d é o provedor dizendo que o canal não existe aqui', (status, causa) => {
+        expect(classifyStreamError('network', status)).toBe(causa);
         expect(isTerminalCause(classifyStreamError('network', status))).toBe(true);
     });
 
@@ -28,6 +28,33 @@ describe('classifyStreamError', () => {
     it('o status só decide em erro de rede', () => {
         expect(classifyStreamError('media', 404)).toBe('media');
         expect(classifyStreamError('other', 404)).toBe('fatal');
+    });
+});
+
+// Fonte direta (filme/episódio .mp4/.mkv) não passa pelo hls.js: o erro vem
+// do próprio <video>, como MediaError.code (T121)
+describe('classifyMediaElementError', () => {
+    const erro = (code: number) => ({ code });
+
+    it('rede (2) e decodificação (3) valem nova tentativa', () => {
+        expect(classifyMediaElementError(erro(2), false)).toBe('network');
+        expect(classifyMediaElementError(erro(2), true)).toBe('network');
+        expect(classifyMediaElementError(erro(3), true)).toBe('media');
+        expect(isTerminalCause('media')).toBe(false);
+    });
+
+    // O Chromium dá 4 tanto pra arquivo inexistente / formato que a TV não
+    // toca quanto pra rede fora NA ABERTURA. Quem decide é se o src já abriu.
+    it('4 antes de abrir é terminal; 4 numa reabertura do que já tocou é rede', () => {
+        expect(classifyMediaElementError(erro(4), false)).toBe('notfound');
+        expect(isTerminalCause(classifyMediaElementError(erro(4), false)!)).toBe(true);
+        expect(classifyMediaElementError(erro(4), true)).toBe('network');
+    });
+
+    it('abortar (1) ou sem erro não é falha', () => {
+        expect(classifyMediaElementError(erro(1), true)).toBeNull();
+        expect(classifyMediaElementError(erro(1), false)).toBeNull();
+        expect(classifyMediaElementError(null, true)).toBeNull();
     });
 });
 
@@ -103,5 +130,31 @@ describe('chooseCappedLevel', () => {
 
     it('lista vazia não trava nada', () => {
         expect(chooseCappedLevel([], 720)).toBeNull();
+    });
+});
+
+describe('ehErroDeCodec / classificarHls', () => {
+    const tipos = { NETWORK_ERROR: 'networkError', MEDIA_ERROR: 'mediaError' };
+
+    it('só os erros de codec dispensam recuperar', () => {
+        expect(ehErroDeCodec('manifestIncompatibleCodecsError')).toBe(true);
+        expect(ehErroDeCodec('bufferAddCodecError')).toBe(true);
+        expect(ehErroDeCodec('fragParsingError')).toBe(false);
+        expect(ehErroDeCodec(undefined)).toBe(false);
+        expect(isTerminalCause('codec')).toBe(true);
+    });
+
+    it.each([
+        [{ type: 'networkError', response: { code: 404 } }, 'notfound'],
+        [{ type: 'networkError', response: { code: 403 } }, 'forbidden'],
+        [{ type: 'networkError', response: { code: 500 } }, 'network'],
+        [{ type: 'networkError' }, 'network'],
+        [{ type: 'mediaError', details: 'fragParsingError' }, 'media'],
+        [{ type: 'mediaError', details: 'bufferIncompatibleCodecsError' }, 'codec'],
+        // 404 num erro de mídia: o trecho chegou
+        [{ type: 'mediaError', response: { code: 404 } }, 'media'],
+        [{ type: 'otherError' }, 'fatal'],
+    ] as const)('%j vira %s', (dados, causa) => {
+        expect(classificarHls(dados, tipos)).toBe(causa);
     });
 });

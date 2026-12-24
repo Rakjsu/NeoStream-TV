@@ -2,6 +2,9 @@
 // Tudo em localStorage, sempre com try/catch: numa TV com armazenamento cheio
 // uma exceção aqui derrubaria a reprodução inteira.
 
+import { chaveDoConteudo } from './profileScope';
+import { tt, type TranslationKey } from '../i18n';
+
 const QUALITY_BY_KEY = 'neostream_quality_by_content';
 const QUALITY_CAP = 'neostream_quality_cap';
 const SUBTITLE_SIZE = 'neostream_subtitle_size';
@@ -33,17 +36,18 @@ export const qualityByContent = {
     get(contentKey: string | undefined): number | null {
         if (!contentKey) return null;
         const map = readJson<Record<string, number>>(QUALITY_BY_KEY, {});
-        const height = map[contentKey];
+        const height = map[chaveDoConteudo(contentKey)];
         return typeof height === 'number' && height > 0 ? height : null;
     },
 
     set(contentKey: string | undefined, height: number | null): void {
         if (!contentKey) return;
+        const chave = chaveDoConteudo(contentKey);
         const map = readJson<Record<string, number>>(QUALITY_BY_KEY, {});
         if (height == null) {
-            delete map[contentKey];
+            delete map[chave];
         } else {
-            map[contentKey] = height;
+            map[chave] = height;
         }
         // Poda simples: o mapa cresce a cada canal visitado
         const keys = Object.keys(map);
@@ -75,7 +79,7 @@ export const qualityCap = {
         }
     },
     label(cap: QualityCap): string {
-        return cap === 0 ? 'Sem limite' : `Máx ${cap}p`;
+        return cap === 0 ? tt('quality_no_limit') : tt('quality_max', { cap });
     },
 };
 
@@ -85,10 +89,11 @@ export const qualityCap = {
 export const SUBTITLE_SIZES = ['normal', 'grande', 'enorme'] as const;
 export type SubtitleSize = (typeof SUBTITLE_SIZES)[number];
 
-export const SUBTITLE_SIZE_LABELS: Record<SubtitleSize, string> = {
-    normal: 'Normal',
-    grande: 'Grande',
-    enorme: 'Enorme',
+// Chaves da tabela de idiomas: quem mostra traduz na hora (nada fica preso ao idioma do boot)
+export const SUBTITLE_SIZE_KEYS: Record<SubtitleSize, TranslationKey> = {
+    normal: 'vp_subsize_normal',
+    grande: 'vp_subsize_grande',
+    enorme: 'vp_subsize_enorme',
 };
 
 export const subtitleSize = {

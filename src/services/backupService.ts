@@ -8,7 +8,8 @@
 // impresso numa foto de rede social entrega a conta inteira. Backup aqui é de
 // AJUSTES; a conta se recupera fazendo login de novo.
 
-import { keysOfGroup } from './dataReset';
+import { keysOfGroup, keyBelongsToGroup } from './dataReset';
+import { tt } from '../i18n';
 
 const PREFIX = 'neostream_';
 export const BACKUP_FORMAT = 'neostream-tv-prefs-1';
@@ -64,22 +65,27 @@ export interface RestoreResult {
     error?: string;
 }
 
-/** Aplica um backup colado de volta (usado se houver caminho de importação). */
+/**
+ * Aplica um backup colado de volta. Ponto de extensão ainda NÃO ligado a tela
+ * nenhuma (o pareamento com o desktop está no roadmap): por isso só grava
+ * chave do grupo 'preferencias', nunca conta, senha ou outro nome qualquer.
+ */
 export function restoreBackup(json: string): RestoreResult {
     let payload: BackupPayload;
     try {
         payload = JSON.parse(json) as BackupPayload;
     } catch {
-        return { ok: false, applied: 0, error: 'Não é um backup válido.' };
+        return { ok: false, applied: 0, error: tt('backup_invalid') };
     }
     if (payload?.f !== BACKUP_FORMAT || !payload.d || typeof payload.d !== 'object') {
-        return { ok: false, applied: 0, error: 'Formato desconhecido.' };
+        return { ok: false, applied: 0, error: tt('backup_unknown_format') };
     }
     let applied = 0;
     for (const [shortKey, value] of Object.entries(payload.d)) {
         if (typeof value !== 'string') continue;
         // Chaves sem o prefixo do app (includeTV/includeVOD) voltam como estão
         const key = shortKey === 'includeTV' || shortKey === 'includeVOD' ? shortKey : PREFIX + shortKey;
+        if (!keyBelongsToGroup(key, 'preferencias') || FORA_DO_QR.includes(key.split('__p_')[0])) continue;
         try {
             localStorage.setItem(key, value);
             applied++;

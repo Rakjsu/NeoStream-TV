@@ -19,6 +19,7 @@ interface SondaProps {
     onEnter?: (fromInput?: boolean) => void;
     onBack?: () => void;
     onAction?: (a: string) => void;
+    onPage?: (d: 'up' | 'down') => void;
     enabled?: boolean;
     comInput?: boolean;
 }
@@ -296,5 +297,230 @@ describe('retorno de toque do OK', () => {
         campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
         expect(alvo.classList.contains('ns-pressed')).toBe(false);
         alvo.remove();
+    });
+});
+
+describe('CH+/CH− (onPage)', () => {
+    // O Tizen manda o CH± como 'ChannelUp'/'ChannelDown' (ou 'Unidentified')
+    // com keyCode 427/428; teclado de PC manda PageUp/PageDown (33/34). O
+    // player e a grade de filmes usam 'MediaChannelUp'/'MediaChannelDown'.
+    it.each([
+        ['ChannelUp', 'up'], ['MediaChannelUp', 'up'], ['PageUp', 'up'], [427, 'up'], [33, 'up'],
+        ['ChannelDown', 'down'], ['MediaChannelDown', 'down'], ['PageDown', 'down'], [428, 'down'], [34, 'down'],
+    ])('%s pagina para %s e é consumida', (valor, direcao) => {
+        const onPage = vi.fn();
+        render(<Sonda onPage={onPage} />);
+        const evento = tecla(valor);
+        expect(onPage).toHaveBeenCalledTimes(1);
+        expect(onPage).toHaveBeenCalledWith(direcao);
+        expect(evento.defaultPrevented).toBe(true);
+    });
+
+    it('key "Unidentified" com o keyCode do CH− (428)', () => {
+        const onPage = vi.fn();
+        render(<Sonda onPage={onPage} />);
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'Unidentified', keyCode: 428, bubbles: true, cancelable: true,
+        }));
+        expect(onPage).toHaveBeenCalledWith('down');
+    });
+
+    // O player (troca de canal) e a grade de filmes escutam CH± por conta
+    // própria. Tela que não pediu paginação não pode engolir a tecla deles
+    // nem transformá-la em seta ou ação.
+    it.each(['ChannelUp', 427, 'PageDown', 34])('sem onPage, %s passa direto', (valor) => {
+        const onNavigate = vi.fn();
+        const onAction = vi.fn();
+        const onEnter = vi.fn();
+        const onBack = vi.fn();
+        render(<Sonda onNavigate={onNavigate} onAction={onAction} onEnter={onEnter} onBack={onBack} />);
+        expect(tecla(valor).defaultPrevented).toBe(false);
+        expect(onNavigate).not.toHaveBeenCalled();
+        expect(onAction).not.toHaveBeenCalled();
+        expect(onEnter).not.toHaveBeenCalled();
+        expect(onBack).not.toHaveBeenCalled();
+    });
+
+    it('com onPage, CH± não vira seta', () => {
+        const onNavigate = vi.fn();
+        render(<Sonda onNavigate={onNavigate} onPage={vi.fn()} />);
+        tecla(427);
+        tecla(428);
+        expect(onNavigate).not.toHaveBeenCalled();
+    });
+
+    it('desligado não pagina', () => {
+        const onPage = vi.fn();
+        render(<Sonda enabled={false} onPage={onPage} />);
+        expect(tecla(428).defaultPrevented).toBe(false);
+        expect(onPage).not.toHaveBeenCalled();
+    });
+
+    it('dentro de um campo de texto, PageDown fica com o campo', () => {
+        const onPage = vi.fn();
+        const { getByTestId } = render(<Sonda comInput onPage={onPage} />);
+        const campo = getByTestId('campo') as HTMLInputElement;
+        campo.focus();
+        expect(tecla('PageDown', campo).defaultPrevented).toBe(false);
+        expect(onPage).not.toHaveBeenCalled();
+    });
+
+    // A tela passa um onPage novo a cada render (fecha sobre a lista do
+    // momento); o hook tem que chamar o ATUAL, não o da montagem.
+    it('usa o onPage do render mais recente', () => {
+        const antigo = vi.fn();
+        const atual = vi.fn();
+        const { rerender } = render(<Sonda onPage={antigo} />);
+        rerender(<Sonda onPage={atual} />);
+        tecla(428);
+        expect(antigo).not.toHaveBeenCalled();
+        expect(atual).toHaveBeenCalledWith('down');
+    });
+
+    it('desmontar leva a escuta do CH± junto', () => {
+        const onPage = vi.fn();
+        const { unmount } = render(<Sonda onPage={onPage} />);
+        unmount();
+        expect(tecla(428).defaultPrevented).toBe(false);
+        expect(onPage).not.toHaveBeenCalled();
+    });
+});
+
+describe('Backspace dentro do campo apaga — só sai quando o campo já está vazio', () => {
+    // BUG REAL (T039): o BACK do hook inclui 'Backspace'/8 e o ramo do campo
+    // usava a lista inteira. Corrigir uma letra da URL, da senha ou da busca
+    // fechava o teclado, cancelava o apagar e disparava o onBack da tela.
+    function campoCom(valor: string, opcoes: SondaProps = {}) {
+        const { getByTestId } = render(<Sonda comInput {...opcoes} />);
+        const campo = getByTestId('campo') as HTMLInputElement;
+        campo.value = valor;
+        campo.focus();
+        return campo;
+    }
+
+    function apertar(alvo: EventTarget, init: KeyboardEventInit): KeyboardEvent {
+        const evento = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+        alvo.dispatchEvent(evento);
+        return evento;
+    }
+
+    // As três formas como o Backspace chega: teclado de PC (key + keyCode),
+    // IME que só manda o nome, controle/IME que só manda o keyCode.
+    const FORMAS_DO_BACKSPACE: [string, KeyboardEventInit][] = [
+        ['key + keyCode', { key: 'Backspace', keyCode: 8 }],
+        ['só key', { key: 'Backspace' }],
+        ['só keyCode', { key: 'Unidentified', keyCode: 8 }],
+    ];
+
+    it.each(FORMAS_DO_BACKSPACE)('com texto, Backspace (%s) fica com o campo', (_forma, init) => {
+        const onBack = vi.fn();
+        const onAction = vi.fn();
+        const campo = campoCom('ESPN', { onBack, onAction });
+
+        const evento = apertar(campo, init);
+
+        expect(evento.defaultPrevented).toBe(false);
+        expect(onBack).not.toHaveBeenCalled();
+        expect(onAction).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(campo);
+    });
+
+    it.each(FORMAS_DO_BACKSPACE)('com o campo vazio, Backspace (%s) sai do campo como o Voltar', (_forma, init) => {
+        const onBack = vi.fn();
+        const onAction = vi.fn();
+        const campo = campoCom('', { onBack, onAction });
+
+        const evento = apertar(campo, init);
+
+        expect(evento.defaultPrevented).toBe(true);
+        expect(onBack).toHaveBeenCalledTimes(1);
+        expect(onAction).toHaveBeenCalledWith('back');
+        expect(document.activeElement).not.toBe(campo);
+    });
+
+    // "Vazio" é vazio MESMO: a última letra e um espaço sozinho ainda são
+    // texto pra apagar — sair aí engoliria o apagar da letra final.
+    it.each([
+        ['a última letra', 'E'],
+        ['só um espaço', ' '],
+    ])('com %s no campo, Backspace ainda apaga e fica com o campo', (_caso, valor) => {
+        const onBack = vi.fn();
+        const campo = campoCom(valor, { onBack });
+
+        const evento = apertar(campo, { key: 'Backspace', keyCode: 8 });
+
+        expect(evento.defaultPrevented).toBe(false);
+        expect(onBack).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(campo);
+    });
+
+    // Quem SEGURA o Backspace pra limpar a URL inteira: o auto-repeat que
+    // chega depois do campo esvaziar não pode arrastar a tela junto.
+    it('Backspace segurado (auto-repeat) no campo vazio não sai', () => {
+        const onBack = vi.fn();
+        const campo = campoCom('', { onBack });
+
+        const evento = apertar(campo, { key: 'Backspace', keyCode: 8, repeat: true });
+
+        expect(evento.defaultPrevented).toBe(false);
+        expect(onBack).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(campo);
+    });
+
+    // O dígito 8 é TEXTO: nem com o campo vazio ele pode ser confundido com o
+    // keyCode 8 do Backspace e tirar o usuário do campo.
+    it('o dígito 8 no campo vazio é texto, não sai', () => {
+        const onBack = vi.fn();
+        const campo = campoCom('', { onBack });
+
+        const evento = apertar(campo, { key: '8', keyCode: 56 });
+
+        expect(evento.defaultPrevented).toBe(false);
+        expect(onBack).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(campo);
+    });
+
+    // A tecla VOLTAR de verdade não olha o conteúdo: sempre sai.
+    it.each([
+        ['10009 (Tizen)', { key: 'Unidentified', keyCode: 10009 }],
+        ['461 (webOS)', { keyCode: 461 }],
+        ['XF86Back', { key: 'XF86Back' }],
+        ['Escape', { key: 'Escape', keyCode: 27 }],
+    ])('com texto, %s sai do campo', (_tecla, init) => {
+        const onBack = vi.fn();
+        const campo = campoCom('ESPN', { onBack });
+
+        const evento = apertar(campo, init);
+
+        expect(evento.defaultPrevented).toBe(true);
+        expect(onBack).toHaveBeenCalledTimes(1);
+        expect(document.activeElement).not.toBe(campo);
+    });
+});
+
+describe('tecla segurada (auto-repeat)', () => {
+    const repetida = (key: string) => {
+        const evento = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true });
+        window.dispatchEvent(evento);
+        return evento;
+    };
+
+    it('OK e teclas coloridas repetidas não disparam de novo', () => {
+        const onEnter = vi.fn();
+        const onAction = vi.fn();
+        render(<Sonda onEnter={onEnter} onAction={onAction} />);
+        tecla('Enter');
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        onAction.mockClear();
+        for (let i = 0; i < 5; i++) { repetida('Enter'); repetida('ColorF0Red'); }
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        expect(onAction).not.toHaveBeenCalled();
+    });
+
+    it('as setas repetidas continuam andando (segurar para rolar a lista)', () => {
+        const onNavigate = vi.fn();
+        render(<Sonda onNavigate={onNavigate} />);
+        for (let i = 0; i < 3; i++) repetida('ArrowDown');
+        expect(onNavigate).toHaveBeenCalledTimes(3);
     });
 });

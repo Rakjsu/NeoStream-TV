@@ -4,7 +4,18 @@
     position: relative;
     height: calc(100 * var(--ns-vh));
     overflow: hidden;
-    margin-left: 80px;
+    /* Sem margin-left: os 80 px do menu lateral já são do .app-content (item 72) */
+    /* Coluna: ficha (quando aberta) + grade, que fica com o que SOBRA.
+       O padding-top e a faixa do cabecalho flutuante (hamburguer top 16+48,
+       busca top 24+52, barra de filtros top 88 + ~44 = ~132px). Os filhos
+       absolute nao se mexem: o top deles conta da borda do padding box.
+       O padding-bottom e a faixa .livetv-hints (fixed, ~52px): a grade termina
+       ACIMA dela, e o "rolar ate o card focado" do LiveTV.tsx, que compara com
+       a borda de baixo da grade, nao deixa card focado atras das dicas. */
+    display: flex;
+    flex-direction: column;
+    padding-top: 140px;
+    padding-bottom: 56px;
 }
 
 /* Animated Background */
@@ -29,10 +40,10 @@
         radial-gradient(ellipse at 80% 80%, rgba(147, 51, 234, 0.1) 0%, transparent 50%);
     pointer-events: none;
     z-index: 0;
-    animation: backdropPulse 8s ease-in-out infinite;
+    animation: liveBackdropPulse 8s ease-in-out infinite;
 }
 
-@keyframes backdropPulse {
+@keyframes liveBackdropPulse {
 
     0%,
     100% {
@@ -42,96 +53,6 @@
     50% {
         opacity: 0.8;
     }
-}
-
-/* Search Bar */
-.livetv-search-container {
-    position: relative;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 16px 24px;
-    margin: 16px;
-    background: rgba(31, 41, 55, 0.8);
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.search-icon {
-    font-size: 20px;
-    opacity: 0.6;
-}
-
-.livetv-search-input {
-    flex: 1;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: white;
-    font-size: 16px;
-}
-
-.livetv-search-input::placeholder {
-    color: rgba(156, 163, 175, 0.6);
-}
-
-.search-clear {
-    background: rgba(255, 255, 255, 0.1);
-    border: none;
-    color: white;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    cursor: pointer;
-    font-size: 14px;
-}
-
-/* Categories */
-.livetv-categories {
-    position: relative;
-    z-index: 10;
-    display: flex;
-    gap: 8px;
-    padding: 0 16px 16px;
-    overflow-x: auto;
-    scrollbar-width: none;
-}
-
-.livetv-categories::-webkit-scrollbar {
-    display: none;
-}
-
-.category-btn {
-    flex-shrink: 0;
-    padding: 10px 20px;
-    background: rgba(31, 41, 55, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 24px;
-    color: rgba(156, 163, 175, 1);
-    font-size: 14px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.3s ease;
-    white-space: nowrap;
-}
-
-.category-btn:hover,
-.category-btn.tv-focused {
-    background: rgba(59, 130, 246, 0.2);
-    color: white;
-    border-color: rgba(59, 130, 246, 0.4);
-}
-
-.category-btn.active {
-    background: linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%);
-    color: white;
-    border-color: transparent;
-}
-
-.category-btn.tv-focused {
-    transform: scale(1.05);
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
 }
 
 /* Channel Preview */
@@ -144,6 +65,8 @@
     border-radius: 16px;
     border: 1px solid rgba(255, 255, 255, 0.1);
     animation: slideDown 0.4s ease;
+    /* Item flex da .livetv-page: a grade encolhe, a ficha nao. */
+    flex-shrink: 0;
 }
 
 @keyframes slideDown {
@@ -165,7 +88,7 @@
     margin-bottom: 20px;
 }
 
-.preview-title {
+.channel-preview .preview-title {
     font-size: 28px;
     font-weight: 700;
     background: linear-gradient(135deg, #ffffff 0%, #94a3b8 100%);
@@ -227,14 +150,18 @@
     opacity: 0.5;
 }
 
-.live-badge {
+/* Escopados na ficha do canal: o player usa as MESMAS classes (.live-badge,
+   .live-dot) na fileira de controles e o app vai num CSS só — sem o escopo,
+   o position:absolute e a animação daqui arrancavam o selo/botão VOLTAR AO
+   VIVO da fileira do player e cobriam o anel de foco dele (T130). */
+.channel-preview .live-badge {
     position: absolute;
     top: 12px;
     right: 12px;
     background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%);
     padding: 6px 12px;
     border-radius: 20px;
-    font-size: 11px;
+    font-size: 16px;
     font-weight: 700;
     color: white;
     text-transform: uppercase;
@@ -257,7 +184,7 @@
     }
 }
 
-.live-dot {
+.channel-preview .live-dot {
     width: 6px;
     height: 6px;
     background: white;
@@ -277,17 +204,17 @@
     }
 }
 
-.preview-actions {
+.channel-preview .preview-actions {
     display: flex;
     gap: 12px;
 }
 
-.play-button {
+.channel-preview .play-button {
     padding: 14px 32px;
     background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
     color: white;
     font-weight: 700;
-    font-size: 15px;
+    font-size: 18px;
     border-radius: 12px;
     border: none;
     cursor: pointer;
@@ -297,9 +224,15 @@
     transition: all 0.3s ease;
 }
 
-.play-button:hover {
+.channel-preview .play-button:hover {
     transform: translateY(-2px);
     box-shadow: 0 12px 40px rgba(59, 130, 246, 0.4);
+}
+
+/* Fundo azul, não o da cor de destaque: o anel com vão escuro continua legível
+   em qualquer cor que a pessoa escolha */
+.channel-preview .play-button.tv-focused {
+    box-shadow: var(--ns-focus-ring-vao);
 }
 
 .info-button {
@@ -307,7 +240,7 @@
     background: rgba(255, 255, 255, 0.1);
     color: white;
     font-weight: 600;
-    font-size: 15px;
+    font-size: 18px;
     border-radius: 12px;
     border: 1px solid rgba(255, 255, 255, 0.2);
     cursor: pointer;
@@ -322,9 +255,16 @@
 .livetv-content {
     position: relative;
     z-index: 5;
-    height: calc(calc(100 * var(--ns-vh)) - 200px);
+    /* Altura = o que sobra da .livetv-page (flex), com ou sem ficha aberta.
+       Era calc(100vh - 200px): desconto de um cabecalho em fluxo que nao
+       existe mais — a 1a fileira nascia embaixo do cabecalho flutuante e, com
+       a ficha aberta, as ultimas fileiras ficavam cortadas pelo overflow da
+       pagina. min-height: 0 e o que deixa o item flex encolher e rolar.
+       O padding-top da folga ao foco (translateY -4px + sombra 3px). */
+    flex: 1 1 0px;
+    min-height: 0;
     overflow-y: auto;
-    padding: 0 16px 80px;
+    padding: 12px 16px 24px;
     scrollbar-width: thin;
     scrollbar-color: rgba(var(--ns-accent-rgb), 0.4) transparent;
 }
@@ -345,11 +285,16 @@
 /* Channels Grid - Horizontal Cards */
 .channels-grid {
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    /* minmax(0, ...): com 1fr cru a coluna cresce até caber o nome inteiro e
+       empurra a última coluna para fora da tela. O número de colunas vem de
+       COLUNAS_DA_GRADE (liveTvGrade.ts), que o LiveTV.tsx põe em
+       --ns-colunas-grade e o D-pad também usa: um lugar só. */
+    grid-template-columns: repeat(var(--ns-colunas-grade), minmax(0, 1fr));
     gap: 12px;
 }
 
 .channel-card {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 14px;
@@ -384,11 +329,13 @@
 
 .channel-card.selected {
     background: linear-gradient(135deg, rgba(59, 130, 246, 0.3) 0%, rgba(55, 65, 81, 1) 100%);
-    border-color: rgba(59, 130, 246, 0.5);
 }
 
+/* O canal escolhido sem foco só muda de fundo: borda e anel são do foco, e dois
+   realces parecidos escondem onde o cursor está */
 .channel-card.tv-focused {
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.4), 0 15px 40px -10px rgba(59, 130, 246, 0.35);
+    border-color: var(--ns-accent);
+    box-shadow: var(--ns-focus-ring), 0 15px 40px -10px rgba(0, 0, 0, 0.5);
 }
 
 .channel-logo {
@@ -426,12 +373,18 @@
 }
 
 .channel-name {
-    font-size: 14px;
+    font-size: 18px;
+    line-height: 1.25;
     font-weight: 600;
     color: white;
-    white-space: nowrap;
+    /* Até 2 linhas: com letra grande o que distingue um canal do outro
+       (FHD, H265, ⏮) ficava depois das reticências */
+    white-space: normal;
     overflow: hidden;
     text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 }
 
 .channel-live-indicator {
@@ -457,14 +410,14 @@
 
 .no-results p {
     font-size: 18px;
-    color: rgba(156, 163, 175, 1);
+    color: var(--text-secondary);
     font-weight: 500;
     margin-bottom: 8px;
 }
 
 .no-results span {
-    font-size: 14px;
-    color: rgba(107, 114, 128, 1);
+    font-size: 16px;
+    color: var(--text-muted);
 }
 
 /* Footer Hints */
@@ -479,8 +432,8 @@
     gap: 32px;
     padding: 16px;
     background: linear-gradient(to top, rgba(15, 15, 26, 0.95), transparent);
-    color: rgba(156, 163, 175, 0.8);
-    font-size: 13px;
+    color: var(--text-secondary);
+    font-size: 16px;
     z-index: 20;
 }
 
@@ -492,7 +445,6 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    margin-left: 80px;
 }
 
 .loading-icon-wrapper {
@@ -549,7 +501,8 @@
     }
 }
 
-.loading-text {
+/* Escopado: o "Carregando..." do player também é .loading-text (T130) */
+.livetv-loading-container .loading-text {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -557,6 +510,9 @@
     font-weight: 600;
     color: rgba(255, 255, 255, 0.9);
     margin-bottom: 60px;
+    /* O fundo fixo (z-index 0) pintava por cima do texto, sem posição própria */
+    position: relative;
+    z-index: 1;
 }
 
 .loading-dots {
@@ -569,10 +525,10 @@
     height: 6px;
     border-radius: 50%;
     background: #3b82f6;
-    animation: dotPulse 1.4s ease-in-out infinite;
+    animation: liveLoadingDotPulse 1.4s ease-in-out infinite;
 }
 
-@keyframes dotPulse {
+@keyframes liveLoadingDotPulse {
 
     0%,
     80%,
@@ -594,7 +550,10 @@
     opacity: 0.5;
 }
 
-.skeleton-card {
+/* Nome próprio: o CSS vai para a TV num arquivo só, e Filmes/Séries têm um
+   .skeleton-card deles (célula de pôster). Com o mesmo nome as regras se
+   somavam e o esqueleto das grades virava esta pílula flex (T129). */
+.livetv-skeleton-card {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -653,46 +612,7 @@
     align-items: center;
     justify-content: center;
     text-align: center;
-    margin-left: 80px;
     background: linear-gradient(135deg, #0a0a0f 0%, #0d0d15 100%);
-}
-
-.error-icon {
-    font-size: 64px;
-    margin-bottom: 24px;
-}
-
-.livetv-error-container h2 {
-    font-size: 24px;
-    font-weight: 600;
-    color: white;
-    margin-bottom: 8px;
-}
-
-.livetv-error-container p {
-    font-size: 14px;
-    color: rgba(248, 113, 113, 1);
-    margin-bottom: 32px;
-}
-
-.retry-button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 14px 28px;
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-    border: none;
-    border-radius: 12px;
-    color: white;
-    font-size: 15px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.3s ease;
-}
-
-.retry-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 12px 40px rgba(239, 68, 68, 0.4);
 }
 /* ===== Live TV pro (paridade com o desktop) ===== */
 
@@ -753,8 +673,8 @@
 }
 
 .preview-epg-empty {
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 14px;
+    color: var(--text-muted);
+    font-size: 16px;
 }
 
 .preview-epg-now,
@@ -770,7 +690,7 @@
 }
 
 .epg-label {
-    font-size: 11px;
+    font-size: 16px;
     font-weight: 700;
     letter-spacing: 1px;
     color: var(--ns-accent);
@@ -778,7 +698,7 @@
 }
 
 .epg-title {
-    font-size: 17px;
+    font-size: 22px;
     font-weight: 600;
     color: #fff;
     overflow: hidden;
@@ -787,7 +707,7 @@
 }
 
 .epg-title-next {
-    font-size: 14px;
+    font-size: 18px;
     color: rgba(255, 255, 255, 0.75);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -795,8 +715,8 @@
 }
 
 .epg-time {
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.5);
+    font-size: 16px;
+    color: var(--text-secondary);
     white-space: nowrap;
 }
 
@@ -826,7 +746,7 @@
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.25);
     color: #fff;
-    font-size: 13px;
+    font-size: 18px;
     font-weight: 700;
     padding: 6px 14px;
     border-radius: 8px;
@@ -863,7 +783,7 @@
     background: rgba(10, 10, 20, 0.92);
     border: 1px solid rgba(var(--ns-accent-rgb), 0.6);
     color: #fff;
-    font-size: 17px;
+    font-size: 18px;
     padding: 12px 24px;
     border-radius: 12px;
     z-index: 10000;
@@ -876,11 +796,23 @@
 /* Selo de catch-up no card (item 11) */
 .channel-catchup {
     color: var(--ns-accent);
-    font-size: 13px;
+    font-size: 16px;
 }
 
 /* Foco de D-pad na toolbar (R4: painéis eram só-mouse) */
 .livetv-toolbar .toolbar-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.85);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.06);
+}
+
+/* Nome do botão focado da barra, na faixa vazia à esquerda dela (altura 88 px) */
+.livetv-toolbar-etiqueta {
+    position: absolute;
+    top: 88px;
+    left: 16px;
+    z-index: 20;
+    line-height: 44px;
+    font-size: 20px;
+    color: rgba(255, 255, 255, 0.9);
+    white-space: nowrap;
 }

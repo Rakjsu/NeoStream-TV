@@ -6,7 +6,8 @@
     right: 0;
     bottom: 0;
     left: 0;
-    background: linear-gradient(135deg, rgba(var(--ns-accent-rgb), 0.35), rgba(5, 5, 15, 0.97) 60%);
+    /* Cor sólida por baixo: sem ela o degradê (35% no canto) deixava a página de trás aparecer */
+    background: linear-gradient(135deg, rgba(var(--ns-accent-rgb), 0.35), #05050f 60%), #05050f;
     z-index: 5000;
     display: flex;
     align-items: center;
@@ -23,7 +24,7 @@
     font-size: 16px;
     font-weight: 700;
     letter-spacing: 2px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     text-transform: uppercase;
 }
 
@@ -67,6 +68,6 @@
 
 .wrapped-hint {
     margin-top: 28px;
-    font-size: 13px;
-    color: rgba(255, 255, 255, 0.4);
+    font-size: 18px;
+    color: rgba(255, 255, 255, 0.7);
 }

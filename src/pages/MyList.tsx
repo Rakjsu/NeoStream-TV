@@ -1,15 +1,21 @@
 // MyList Page - Watch Later List - Matching NeoStream Desktop Style
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { storage, type WatchLaterItem } from '../services/storage';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTranslation } from '../hooks/useTranslation';
+import { useRolarAteOFocado } from '../hooks/useRolarAteOFocado';
 import { useFocusZone } from '../contexts/FocusContext';
 import { kidsFilter } from '../services/kidsFilter';
+import { useCatalogoDoKids, soOQueOKidsEnxerga } from '../hooks/useCatalogoDoKids';
+import { useAbrirFilme } from '../hooks/useAbrirFilme';
+import type { AberturaDoFilme } from '../services/versaoDoFilme';
 import { listsService, NOMES_SUGERIDOS, MAX_LISTAS, type ListaNomeada } from '../services/listsService';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
-import { buildEpisodeQueue, type EpisodeQueue } from '../services/seriesPlayback';
+import { PosterPreguicoso } from '../components/PosterPreguicoso';
+import { montarFilaOuAviso, marcarSerieVista, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './MyList.css';
 
 interface MyListProps {
@@ -17,12 +23,20 @@ interface MyListProps {
 }
 
 export function MyList({ onNavigate }: MyListProps) {
-    const [items, setItems] = useState<WatchLaterItem[]>(() => storage.getWatchLater());
+    const { t } = useTranslation();
+    const [guardados, setItems] = useState<WatchLaterItem[]>(() => storage.getWatchLater());
+    // No Kids só aparece o que o catálogo já filtrado pelo adulto tem
+    const catalogoKids = useCatalogoDoKids();
+    const items = useMemo(() => soOQueOKidsEnxerga(guardados, catalogoKids), [guardados, catalogoKids]);
     // Abas: os três filtros de tipo E as listas nomeadas (item 30). É UMA
     // dimensão só — "o que mostrar" —, então cabe numa fileira de abas sem
     // inventar uma segunda zona de foco.
     const [activeTab, setActiveTab] = useState<string>('all');
-    const [listas, setListas] = useState<ListaNomeada[]>(() => listsService.list());
+    const [listasGuardadas, setListas] = useState<ListaNomeada[]>(() => listsService.list());
+    const listas = useMemo(() => catalogoKids.estado === 'livre'
+        ? listasGuardadas
+        : listasGuardadas.map(lista => ({ ...lista, itens: soOQueOKidsEnxerga(lista.itens, catalogoKids) })),
+    [listasGuardadas, catalogoKids]);
     // Overlays do D-pad: criar lista (sugestões) e "adicionar a…"
     const [criandoLista, setCriandoLista] = useState(false);
     const [sugestaoIndex, setSugestaoIndex] = useState(0);
@@ -36,13 +50,29 @@ export function MyList({ onNavigate }: MyListProps) {
     // junto, o realce sai da area visivel e o usuario navega as cegas
     const destinosRef = useRef<HTMLDivElement>(null);
     const abasRef = useRef<HTMLDivElement>(null);
+    // Quem rola é o documento: sem contêiner, a capa vigia o viewport (raiz null)
+    const raizDaRolagem = useRef<Element | null>(null);
+    const gradeRef = useRef<HTMLDivElement>(null);
+    // Capas que o provedor não entregou: cai no placeholder em vez do ícone
+    // de imagem quebrada
+    const [capasQuebradas, setCapasQuebradas] = useState<Set<string>>(() => new Set());
     const [removingId, setRemovingId] = useState<string | null>(null);
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [kidsActive] = useState(() => kidsFilter.isKidsActive());
+    // Kids sem catálogo para conferir (carregando ou falhou): não mostra nada
+    const kidsEsperando = kidsActive && catalogoKids.estado !== 'pronto';
 
     // Playback / modal
     const [modalItem, setModalItem] = useState<WatchLaterItem | null>(null);
-    const [playingMovie, setPlayingMovie] = useState<WatchLaterItem | null>(null);
+    const [playingMovie, setPlayingMovie] = useState<(AberturaDoFilme & { item: WatchLaterItem }) | null>(null);
+    const { abrir: abrirFilme, cancelar: cancelarAbertura, esperando: abrindoFilme } = useAbrirFilme<WatchLaterItem>(
+        useCallback(abertura => {
+            setPlayingMovie(abertura);
+            setModalItem(null);
+        }, [])
+    );
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
 
     // Focus states for TV navigation
@@ -57,7 +87,7 @@ export function MyList({ onNavigate }: MyListProps) {
     useEffect(() => {
         if (focusArea !== 'tabs') return;
         const aba = abasRef.current?.querySelectorAll('.tab')[focusedTabIndex] as HTMLElement | undefined;
-        aba?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        aba?.scrollIntoView({ block: 'nearest', inline: 'center' });
     }, [focusArea, focusedTabIndex]);
 
     useEffect(() => {
@@ -67,8 +97,7 @@ export function MyList({ onNavigate }: MyListProps) {
     }, [addAlvo, addIndex]);
 
     const loadItems = useCallback(() => {
-        const saved = storage.getWatchLater();
-        setItems(saved);
+        setItems(storage.getWatchLater());
     }, []);
 
     const removeItem = (item: WatchLaterItem) => {
@@ -85,8 +114,22 @@ export function MyList({ onNavigate }: MyListProps) {
     };
 
     const clearAll = () => {
-        storage.clearWatchLater();
+        // No Kids a tela esconde parte da lista: apaga só o que a pessoa vê
+        if (kidsActive) items.forEach(item => storage.removeWatchLater(item.id, item.type));
+        else storage.clearWatchLater();
         loadItems();
+    };
+
+    // "Limpar Tudo" pelo OK E pelo clique (T038): o primeiro arma, o segundo
+    // apaga. O clique chamava o clearAll direto — um toque do ponteiro
+    // apagava a lista inteira sem a confirmação que o OK sempre pediu.
+    const armarOuLimpar = () => {
+        if (clearArmed) {
+            clearAll();
+            setClearArmed(false);
+        } else {
+            setClearArmed(true);
+        }
     };
 
     const movies = items.filter(item => item.type === 'movie');
@@ -111,9 +154,15 @@ export function MyList({ onNavigate }: MyListProps) {
         ...listas.map(lista => `list:${lista.id}`),
         ...(listas.length < MAX_LISTAS ? ['new'] : []),
     ];
+    // "Limpar Tudo" apaga a lista PADRÃO (storage.clearWatchLater); as listas
+    // nomeadas vivem em outra chave. Com uma lista nomeada aberta o botão
+    // apagava a lista que não estava na tela — e, pra quem lia "limpa esta
+    // lista", apagava em silêncio a errada. Ali ele não existe: a lista nomeada
+    // já tem 🔴 (tira o item) e 🔵 (apaga a lista), como o removerDaVista.
+    const temLimparTudo = items.length > 0 && !listaAtiva;
     // Slots da faixa do cabeçalho: as abas + "Limpar Tudo" (que só existe
     // quando há algo pra limpar — slot invisível vira parada morta do D-pad)
-    const headerSlots = tabs.length + (items.length > 0 ? 1 : 0);
+    const headerSlots = tabs.length + (temLimparTudo ? 1 : 0);
 
     const recarregarListas = () => setListas(listsService.list());
 
@@ -124,32 +173,39 @@ export function MyList({ onNavigate }: MyListProps) {
     //  - uma lista nomeada VAZIA deixava focusArea='items' sem card nenhum,
     //    e a tela inteira ficava sem realce.
     if (focusedTabIndex > headerSlots - 1) setFocusedTabIndex(Math.max(0, headerSlots - 1));
-    if (focusArea === 'items' && displayItems.length === 0) setFocusArea('tabs');
+    if (!kidsEsperando && focusArea === 'items' && displayItems.length === 0) setFocusArea('tabs');
+
+    useRolarAteOFocado(gradeRef, {
+        naGrade: focusArea === 'items',
+        indice: safeItemIndex,
+        colunas: 6,
+        chave: `${activeTab}-${displayItems.length}`,
+    });
 
     // Abrir item: ambos os tipos abrem a ficha (o modal resolve episódios)
     const openItem = (item: WatchLaterItem) => {
+        cancelarAbertura();
+        if (item.type === 'series') marcarSerieVista(item.id);
         setModalItem(item);
     };
 
     // Play direto do card: filme toca na hora; série abre a ficha
     const playItem = async (item: WatchLaterItem) => {
         if (item.type === 'movie') {
-            setPlayingMovie(item);
+            await abrirFilme(item);
         } else if (item.type === 'series') {
             openItem(item);
         }
     };
 
-    const playSeriesEpisode = async (item: WatchLaterItem, season?: number, episode?: number) => {
-        try {
-            const queue = await buildEpisodeQueue(item.id, item.title, item.poster, season, episode);
-            if (queue) {
-                setSeriesQueue(queue);
-                setModalItem(null);
-            }
-        } catch (err) {
-            console.error('Error building episode queue:', err);
-        }
+    // Sem fila, devolve o aviso — a ficha continua aberta e o mostra (T135)
+    const playSeriesEpisode = async (item: WatchLaterItem, season?: number, episode?: number, ctx?: ContextoDoPlay) => {
+        const { fila, aviso } = await montarFilaOuAviso(item.id, item.title, item.poster, season, episode, ctx?.info);
+        if (ctx && !ctx.vale()) return null;
+        if (!fila) return aviso;
+        setSeriesQueue(fila);
+        setModalItem(null);
+        return null;
     };
 
     // Remove o item da VISTA atual: dentro de uma lista nomeada, 🔴 tira dali
@@ -166,6 +222,9 @@ export function MyList({ onNavigate }: MyListProps) {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        // Esperando o filme abrir só o Voltar vale: ← abriria o menu lateral e,
+        // quando o player surgisse, as setas mexeriam nos dois
+        if (abrindoFilme) return;
         setAviso('');
         setExcluirArmado(null); // mover o foco cancela a confirmacao
         // Overlays são donos exclusivos das teclas enquanto estão na tela
@@ -180,7 +239,7 @@ export function MyList({ onNavigate }: MyListProps) {
             return;
         }
         setClearArmed(false); // sair da linha cancela a confirmação
-        if (kidsActive) {
+        if (kidsEsperando) {
             if (direction === 'left') setFocusZone('sidebar');
             return;
         }
@@ -211,39 +270,39 @@ export function MyList({ onNavigate }: MyListProps) {
             const total = displayItems.length;
 
             if (direction === 'up') {
-                if (focusedItemIndex < cols) {
+                if (safeItemIndex < cols) {
                     setFocusArea('tabs');
                 } else {
-                    setFocusedItemIndex(prev => Math.max(0, prev - cols));
+                    setFocusedItemIndex(safeItemIndex - cols);
                 }
             } else if (direction === 'down') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + cols));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + cols));
             } else if (direction === 'left') {
-                if (focusedItemIndex % cols === 0) setFocusZone('sidebar');
-                else setFocusedItemIndex(prev => Math.max(0, prev - 1));
+                if (safeItemIndex % cols === 0) setFocusZone('sidebar');
+                else setFocusedItemIndex(safeItemIndex - 1);
             } else if (direction === 'right') {
-                setFocusedItemIndex(prev => Math.min(total - 1, prev + 1));
+                setFocusedItemIndex(Math.min(total - 1, safeItemIndex + 1));
             }
         }
     };
 
     const handleEnter = () => {
-        if (kidsActive) return;
+        if (kidsEsperando || abrindoFilme) return;
         if (items.length === 0 && listas.length === 0) {
             onNavigate?.(emptyFocusIndex === 0 ? 'movies' : 'series');
             return;
         }
 
         if (criandoLista) {
-            const criada = listsService.create(NOMES_SUGERIDOS[sugestaoIndex]);
+            const criada = listsService.create(t(NOMES_SUGERIDOS[sugestaoIndex]));
             setCriandoLista(false);
             if (!criada) {
-                setAviso('Você já tem o máximo de listas.');
+                setAviso(t('ml_max_lists'));
                 return;
             }
             recarregarListas();
             setActiveTab(`list:${criada.id}`);
-            setAviso(`Lista "${criada.nome}" criada.`);
+            setAviso(t('ml_list_created', { name: criada.nome }));
             return;
         }
         if (addAlvo) {
@@ -252,8 +311,8 @@ export function MyList({ onNavigate }: MyListProps) {
                 const dentro = listsService.toggleItem(destino.id, addAlvo);
                 recarregarListas();
                 setAviso(dentro
-                    ? `Adicionado a "${destino.nome}".`
-                    : `Removido de "${destino.nome}".`);
+                    ? t('ml_added_to', { name: destino.nome })
+                    : t('ml_removed_from', { name: destino.nome }));
             }
             setAddAlvo(null);
             return;
@@ -262,12 +321,7 @@ export function MyList({ onNavigate }: MyListProps) {
         if (focusArea === 'tabs') {
             if (focusedTabIndex >= tabs.length) {
                 // Apagar tudo é irreversível: o primeiro OK arma, o segundo faz
-                if (clearArmed) {
-                    clearAll();
-                    setClearArmed(false);
-                } else {
-                    setClearArmed(true);
-                }
+                armarOuLimpar();
                 return;
             }
             const aba = tabs[focusedTabIndex];
@@ -287,6 +341,7 @@ export function MyList({ onNavigate }: MyListProps) {
         onNavigate: handleNavigate,
         onEnter: handleEnter,
         onBack: () => {
+            if (abrindoFilme) { cancelarAbertura(); return; }
             // Voltar fecha primeiro o que está por cima
             if (criandoLista) { setCriandoLista(false); return; }
             if (addAlvo) { setAddAlvo(null); return; }
@@ -295,7 +350,7 @@ export function MyList({ onNavigate }: MyListProps) {
             setFocusZone('sidebar');
         },
         onAction: (action) => {
-            if (criandoLista || addAlvo) return;
+            if (kidsEsperando || abrindoFilme || criandoLista || addAlvo) return;
             // 🔵 na aba de uma lista nomeada: exclui a lista (dois toques).
             // Sem isto, lista criada nunca mais saia — e uma lista criada por
             // engano ficava ocupando uma aba pra sempre.
@@ -307,7 +362,7 @@ export function MyList({ onNavigate }: MyListProps) {
                 if (!alvo) return;
                 if (excluirArmado !== id) {
                     setExcluirArmado(id);
-                    setAviso('🔵 de novo apaga a lista "' + alvo.nome + '".');
+                    setAviso(t('ml_blue_armed', { name: alvo.nome }));
                     return;
                 }
                 listsService.remove(id);
@@ -315,7 +370,7 @@ export function MyList({ onNavigate }: MyListProps) {
                 recarregarListas();
                 setActiveTab('all');
                 setFocusedTabIndex(0);
-                setAviso('Lista "' + alvo.nome + '" apagada.');
+                setAviso(t('ml_list_deleted', { name: alvo.nome }));
                 return;
             }
             if (focusArea !== 'items') return;
@@ -324,10 +379,15 @@ export function MyList({ onNavigate }: MyListProps) {
             // 🔴 remove o item em foco — mesma convenção do resto do app
             if (action === 'red') {
                 removerDaVista(item);
+            } else if (action === 'green') {
+                // 🟢 assiste sem passar pela ficha (T035): o ▶ do card só
+                // existia no hover, e controle remoto não tem hover. Filme toca
+                // na hora; série abre a ficha pra escolher o episódio.
+                void playItem(item);
             } else if (action === 'yellow') {
                 // 🟡 adicionar a uma lista nomeada (item 30)
                 if (listas.length === 0) {
-                    setAviso('Crie uma lista primeiro no botão ＋.');
+                    setAviso(t('ml_create_first'));
                     return;
                 }
                 setAddIndex(0);
@@ -337,9 +397,10 @@ export function MyList({ onNavigate }: MyListProps) {
         enabled: focusZone === 'content' && !modalItem && !playingMovie && !seriesQueue,
     });
 
-    // Perfil Kids: listas sao globais do aparelho e podem conter conteudo
-    // adulto salvo por outros perfis — bloqueadas no modo Kids
-    if (kidsActive) {
+    // Perfil Kids: a lista é do perfil, mas pode ter ids de antes da migração de
+    // escopo (de outro perfil). Só aparece o que o catálogo do Kids tem; sem
+    // catálogo para conferir, nada.
+    if (kidsEsperando) {
         return (
             <div className="mylist-page">
                 <div className="mylist-backdrop" />
@@ -348,10 +409,14 @@ export function MyList({ onNavigate }: MyListProps) {
                         <div className="empty-icon">👶</div>
                         <div className="empty-icon-glow" />
                     </div>
-                    <h2 className="empty-title">Indisponível no perfil Kids</h2>
-                    <p className="empty-text">
-                        Troque para um perfil adulto para acessar esta página.
-                    </p>
+                    <h2 className="empty-title">
+                        {catalogoKids.estado === 'falhou' ? t('ml_kids_failed') : t('ml_kids_loading')}
+                    </h2>
+                    {catalogoKids.estado === 'falhou' && (
+                        <p className="empty-text">
+                            {t('kids_no_catalog')}
+                        </p>
+                    )}
                 </div>
             </div>
         );
@@ -369,25 +434,24 @@ export function MyList({ onNavigate }: MyListProps) {
                         <div className="empty-icon">📑</div>
                         <div className="empty-icon-glow" />
                     </div>
-                    <h2 className="empty-title">Sua lista está vazia</h2>
+                    <h2 className="empty-title">{t('ml_empty_title')}</h2>
                     <p className="empty-text">
-                        Adicione filmes e séries para assistir depois clicando em
-                        <strong> "+ Minha Lista"</strong> no modal de detalhes.
+                        {t('ml_empty_text_a')}<strong>{t('ml_empty_text_b')}</strong>{t('ml_empty_text_c')}
                     </p>
                     <div className="empty-suggestions">
                         <button
-                            className={`suggestion-btn ${emptyFocusIndex === 0 ? 'tv-focused' : ''}`}
+                            className={`suggestion-btn ${noConteudo && emptyFocusIndex === 0 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('movies')}
                         >
                             <span>🎬</span>
-                            <span>Explorar Filmes</span>
+                            <span>{t('fav_explore_movies')}</span>
                         </button>
                         <button
-                            className={`suggestion-btn ${emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
+                            className={`suggestion-btn ${noConteudo && emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('series')}
                         >
-                            <span>📺</span>
-                            <span>Explorar Séries</span>
+                            <span>🍿</span>
+                            <span>{t('fav_explore_series')}</span>
                         </button>
                     </div>
                 </div>
@@ -404,21 +468,21 @@ export function MyList({ onNavigate }: MyListProps) {
                 <div className="header-title">
                     <div className="title-icon">📑</div>
                     <div>
-                        <h1>Minha Lista</h1>
+                        <h1>{t('ml_title')}</h1>
                         <p className="subtitle">
                             {listaAtiva
-                                ? `${listaAtiva.itens.length} em “${listaAtiva.nome}”`
-                                : `${items.length} itens para assistir`}
+                                ? t('ml_in_list', { n: listaAtiva.itens.length, name: listaAtiva.nome })
+                                : t(items.length === 1 ? 'ml_count_one' : 'ml_count', { n: items.length })}
                         </p>
                     </div>
                 </div>
-                {items.length > 0 && (
+                {temLimparTudo && (
                     <button
-                        className={`clear-btn ${focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
-                        onClick={clearAll}
+                        className={`clear-btn ${noConteudo && focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
+                        onClick={armarOuLimpar}
                     >
                         <span>🗑️</span>
-                        <span>{clearArmed ? 'OK de novo apaga' : 'Limpar Tudo'}</span>
+                        <span>{clearArmed ? t('fav_clear_armed') : t('fav_clear_all')}</span>
                     </button>
                 )}
             </header>
@@ -426,24 +490,24 @@ export function MyList({ onNavigate }: MyListProps) {
             {/* Tabs */}
             <div className="tabs-container" ref={abasRef}>
                 <button
-                    className={`tab ${activeTab === 'all' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 0 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'all' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 0 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('all')}
                 >
-                    <span>Todos</span>
+                    <span>{t('common_all')}</span>
                     <span className="tab-count">{items.length}</span>
                 </button>
                 <button
-                    className={`tab ${activeTab === 'movies' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 1 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'movies' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 1 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('movies')}
                 >
-                    <span>🎬 Filmes</span>
+                    <span>🎬 {t('common_movies')}</span>
                     <span className="tab-count">{movies.length}</span>
                 </button>
                 <button
-                    className={`tab ${activeTab === 'series' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 2 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'series' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 2 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('series')}
                 >
-                    <span>📺 Séries</span>
+                    <span>🍿 {t('common_series')}</span>
                     <span className="tab-count">{series.length}</span>
                 </button>
 
@@ -453,7 +517,7 @@ export function MyList({ onNavigate }: MyListProps) {
                     return (
                         <button
                             key={lista.id}
-                            className={`tab ${activeTab === aba ? 'active' : ''} ${focusArea === 'tabs' && tabs[focusedTabIndex] === aba ? 'tv-focused' : ''}`}
+                            className={`tab ${activeTab === aba ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && tabs[focusedTabIndex] === aba ? 'tv-focused' : ''}`}
                             onClick={() => setActiveTab(aba)}
                         >
                             <span>📌 {lista.nome}</span>
@@ -463,31 +527,33 @@ export function MyList({ onNavigate }: MyListProps) {
                 })}
                 {listas.length < MAX_LISTAS && (
                     <button
-                        className={`tab ${focusArea === 'tabs' && tabs[focusedTabIndex] === 'new' ? 'tv-focused' : ''}`}
+                        className={`tab ${noConteudo && focusArea === 'tabs' && tabs[focusedTabIndex] === 'new' ? 'tv-focused' : ''}`}
                         onClick={() => { setSugestaoIndex(0); setCriandoLista(true); }}
                     >
-                        <span>＋ Nova lista</span>
+                        <span>＋ {t('ml_new_list')}</span>
                     </button>
                 )}
             </div>
 
-            {aviso && <div className="mylist-aviso">{aviso}</div>}
+            {abrindoFilme
+                ? <div className="mylist-aviso" role="status">{t('ml_opening', { name: abrindoFilme })}</div>
+                : aviso && <div className="mylist-aviso">{aviso}</div>}
 
             {/* Criar lista: sugestões navegáveis por ←→. Sem digitação livre —
                 o IME nativo do Tizen já rendeu quatro armadilhas neste repo. */}
             {criandoLista && (
                 <div className="mylist-overlay">
                     <div className="mylist-overlay-painel">
-                        <h2 className="mylist-overlay-titulo">Nova lista</h2>
-                        <p className="mylist-overlay-dica">← → escolhe · OK cria · Voltar cancela</p>
+                        <h2 className="mylist-overlay-titulo">{t('ml_new_list')}</h2>
+                        <p className="mylist-overlay-dica">{t('ml_new_hint')}</p>
                         <div className="mylist-sugestoes">
-                            {NOMES_SUGERIDOS.map((nome, index) => (
+                            {NOMES_SUGERIDOS.map((chave, index) => (
                                 <button
-                                    key={nome}
+                                    key={chave}
                                     className={`mylist-sugestao ${index === sugestaoIndex ? 'tv-focused' : ''}`}
                                     onClick={() => setSugestaoIndex(index)}
                                 >
-                                    {nome}
+                                    {t(chave)}
                                 </button>
                             ))}
                         </div>
@@ -499,8 +565,8 @@ export function MyList({ onNavigate }: MyListProps) {
             {addAlvo && (
                 <div className="mylist-overlay">
                     <div className="mylist-overlay-painel">
-                        <h2 className="mylist-overlay-titulo">Adicionar “{addAlvo.title}” a…</h2>
-                        <p className="mylist-overlay-dica">↑ ↓ escolhe · OK liga/desliga · Voltar cancela</p>
+                        <h2 className="mylist-overlay-titulo">{t('ml_add_title', { title: addAlvo.title })}</h2>
+                        <p className="mylist-overlay-dica">{t('ml_add_hint')}</p>
                         <div className="mylist-destinos" ref={destinosRef}>
                             {listas.map((lista, index) => (
                                 <button
@@ -523,46 +589,65 @@ export function MyList({ onNavigate }: MyListProps) {
             )}
 
             {/* Cards Grid */}
-            <div className="cards-grid">
+            <div className="cards-grid" ref={gradeRef}>
                 {displayItems.map((item, index) => (
                     <div
                         key={`${item.type}-${item.id}`}
-                        className={`card ${removingId === item.id ? 'removing' : ''} ${focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
-                        style={{ animationDelay: `${index * 0.05}s` }}
+                        className={`card ${removingId === item.id ? 'removing' : ''} ${noConteudo && focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
+                        style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
+                        // O Guia de Voz lê o card em foco (os botões nunca recebem foco):
+                        // sem o nome, falava os emojis do overlay junto do título
+                        aria-label={t(item.type === 'movie' ? 'fav_card_movie' : 'fav_card_series', { nome: `${item.title}${item.year ? `, ${item.year}` : ''}` })}
                         onClick={() => openItem(item)}
                     >
-                        <div className="card-poster">
-                            {item.poster ? (
-                                <img decoding="async" src={item.poster} alt={item.title} />
-                            ) : (
+                        {/* A capa só existe com o card perto da tela: `loading="lazy"`
+                            não existe no Chromium 69 e uma lista nomeada aceita 200. */}
+                        <PosterPreguicoso
+                            className="card-poster"
+                            src={capasQuebradas.has(`${item.type}-${item.id}`) ? null : item.poster}
+                            alt={item.title}
+                            raiz={raizDaRolagem}
+                            onError={() => setCapasQuebradas(prev => new Set(prev).add(`${item.type}-${item.id}`))}
+                        >
+                            {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
-                                    {item.type === 'movie' ? '🎬' : '📺'}
+                                    {item.type === 'movie' ? '🎬' : '🍿'}
                                 </div>
                             )}
                             <div className="card-type">
-                                {item.type === 'movie' ? '🎬' : '📺'}
+                                {item.type === 'movie' ? '🎬' : '🍿'}
                             </div>
+                            {/* Na TV o overlay aparece no card em foco (T035), e
+                                os botões não recebem foco do D-pad: cada um leva
+                                a cor da tecla que faz a mesma coisa. */}
                             <div className="card-overlay">
                                 <button
                                     className="remove-btn"
+                                    aria-label={t('ml_remove_aria', { title: item.title })}
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        removeItem(item);
+                                        // O mesmo do 🔴 (T038): numa lista nomeada tira
+                                        // DELA — o removeItem apagava da lista padrão,
+                                        // que nem estava na tela
+                                        removerDaVista(item);
                                     }}
                                 >
                                     🗑️
+                                    <span className="card-overlay-tecla" aria-hidden="true">🔴</span>
                                 </button>
                                 <button
                                     className="play-btn"
+                                    aria-label={t('ml_play_aria', { title: item.title })}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         void playItem(item);
                                     }}
                                 >
                                     ▶️
+                                    <span className="card-overlay-tecla" aria-hidden="true">🟢</span>
                                 </button>
                             </div>
-                        </div>
+                        </PosterPreguicoso>
                         <div className="card-info">
                             <h3 className="card-title">{item.title}</h3>
                             <div className="card-meta">
@@ -576,19 +661,20 @@ export function MyList({ onNavigate }: MyListProps) {
 
             {/* Footer Hints */}
             <div className="mylist-hints">
-                <span>↑↓←→ Navegar</span>
-                <span>OK Selecionar</span>
-                <span className="hint-red">🔴 Remover</span>
-                <span className="hint-yellow">🟡 Adicionar a uma lista</span>
-                <span className="hint-blue">🔵 Apagar lista</span>
-                <span>← Voltar</span>
+                <span>{t('hint_nav4')}</span>
+                <span>{t('hint_ok_select')}</span>
+                <span className="hint-red">{t('fav_hint_remove')}</span>
+                <span className="hint-green">{t('ml_hint_watch')}</span>
+                <span className="hint-yellow">{t('ml_hint_add')}</span>
+                <span className="hint-blue">{t('ml_hint_delete')}</span>
+                <span>{t('hint_back')}</span>
             </div>
 
             {/* Content Detail Modal */}
             {modalItem && (
                 <ContentDetailModal
                     isOpen={true}
-                    onClose={() => { setModalItem(null); loadItems(); }}
+                    onClose={() => { cancelarAbertura(); setModalItem(null); loadItems(); }}
                     contentId={modalItem.id}
                     contentType={modalItem.type === 'series' ? 'series' : 'movie'}
                     contentData={{
@@ -597,12 +683,11 @@ export function MyList({ onNavigate }: MyListProps) {
                         rating: modalItem.rating,
                         container_extension: modalItem.container,
                     }}
-                    onPlay={(season, episode) => {
+                    onPlay={(season, episode, ctx) => {
                         if (modalItem.type === 'movie') {
-                            setPlayingMovie(modalItem);
-                            setModalItem(null);
+                            return abrirFilme(modalItem, ctx?.vale);
                         } else {
-                            void playSeriesEpisode(modalItem, season, episode);
+                            return playSeriesEpisode(modalItem, season, episode, ctx);
                         }
                     }}
                 />
@@ -611,10 +696,12 @@ export function MyList({ onNavigate }: MyListProps) {
             {/* Movie Player */}
             {playingMovie && (
                 <MoviePlayer
-                    movieId={playingMovie.id}
-                    title={playingMovie.title}
-                    poster={playingMovie.poster}
+                    movieId={playingMovie.item.id}
+                    title={playingMovie.name}
+                    poster={playingMovie.item.poster}
                     container={playingMovie.container}
+                    streamId={playingMovie.streamId}
+                    versaoConfirmada={playingMovie.versaoConfirmada}
                     onClose={() => setPlayingMovie(null)}
                 />
             )}

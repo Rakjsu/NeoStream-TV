@@ -5,20 +5,24 @@
 // - detecção de novos episódios de séries seguidas (diff de last_modified)
 // - recomendações por afinidade de categoria (local-first, zero rede)
 
+import { scopedKey } from './profileScope';
+import { tt } from '../i18n';
+
 export type CatalogSort = 'default' | 'recent' | 'name' | 'rating';
 
 export const SORT_ORDER: CatalogSort[] = ['default', 'recent', 'name', 'rating'];
 
+// Getters: o rótulo é lido na hora de desenhar, no idioma de agora
 export const SORT_LABELS: Record<CatalogSort, string> = {
-    default: 'Padrão',
-    recent: 'Recentes',
-    name: 'Nome',
-    rating: 'Nota',
+    get default() { return tt('sort_default'); },
+    get recent() { return tt('sort_recent'); },
+    get name() { return tt('sort_name'); },
+    get rating() { return tt('sort_rating'); },
 };
 
 const SORT_KEY_PREFIX = 'neostream_sort_';
 const HIDE_WATCHED_KEY = 'neostream_hide_watched';
-const NEW_EPISODES_KEY = 'neostream_series_lastmod';
+const NEW_EPISODES_KEY = () => scopedKey('neostream_series_lastmod');
 const NEW_BADGE_DAYS = 7;
 
 function safeWrite(key: string, value: string | null): void {
@@ -63,7 +67,7 @@ function parseEpoch(raw: string): number {
 }
 
 /** Epoch (segundos) do item — `added` dos filmes e `last_modified` das séries. */
-function addedEpoch(item: SortableItem): number {
+export function addedEpoch(item: SortableItem): number {
     return parseEpoch(item.added || item.last_modified || '0');
 }
 
@@ -103,13 +107,21 @@ export function isRecentlyAdded(item: SortableItem, nowMs: number): boolean {
 
 function readBaseline(): Record<string, string> {
     try {
-        return JSON.parse(localStorage.getItem(NEW_EPISODES_KEY) || '{}');
+        return JSON.parse(localStorage.getItem(NEW_EPISODES_KEY()) || '{}');
     } catch {
         return {};
     }
 }
 
+const ouvintesDaMarca = new Set<() => void>();
+
 export const newEpisodes = {
+    /** Avisa quando a marca muda: página montada atrás de uma ficha ou da busca refaz o selo. */
+    subscribe(fn: () => void): () => void {
+        ouvintesDaMarca.add(fn);
+        return () => { ouvintesDaMarca.delete(fn); };
+    },
+
     /** Semeia baselines de séries seguidas ainda não conhecidas. */
     seed(entries: Array<{ seriesId: string; lastModified: string }>): void {
         const baseline = readBaseline();
@@ -120,7 +132,7 @@ export const newEpisodes = {
                 changed = true;
             }
         }
-        if (changed) safeWrite(NEW_EPISODES_KEY, JSON.stringify(baseline));
+        if (changed) safeWrite(NEW_EPISODES_KEY(), JSON.stringify(baseline));
     },
 
     has(seriesId: string, lastModified: string): boolean {
@@ -135,8 +147,20 @@ export const newEpisodes = {
         const baseline = readBaseline();
         if (baseline[seriesId] !== lastModified) {
             baseline[seriesId] = lastModified;
-            safeWrite(NEW_EPISODES_KEY, JSON.stringify(baseline));
+            safeWrite(NEW_EPISODES_KEY(), JSON.stringify(baseline));
+            ouvintesDaMarca.forEach(fn => fn());
         }
+    },
+
+    /**
+     * Como o markSeen, mas só avança a marca. A ficha aberta pelo retrato da
+     * Home traz um last_modified velho, que não pode recuar o que já foi visto
+     * (a série voltaria a ganhar o selo).
+     */
+    markSeenAvancando(seriesId: string, lastModified: string): void {
+        const atual = readBaseline()[seriesId];
+        if (atual !== undefined && parseEpoch(lastModified) < parseEpoch(atual)) return;
+        this.markSeen(seriesId, lastModified);
     },
 };
 
@@ -256,14 +280,37 @@ export function normalizeSearch(value: string): string {
         .trim();
 }
 
+// Nome de busca por OBJETO do catálogo. O nome de um item não muda entre
+// teclas: normalizar (NFD + regex de acento) os milhares de títulos a cada
+// letra digitada era o custo dominante da busca na TV. WeakMap: preenchido sob
+// demanda (quem nunca busca não paga nada na carga) e liberado junto com o
+// catálogo antigo quando a lista é recarregada.
+const searchNames = new WeakMap<object, string>();
+
+/** `normalizeSearch(item.name)`, calculado uma vez por item. */
+export function searchNameOf(item: { name?: string | number | null }): string {
+    let normalized = searchNames.get(item);
+    if (normalized === undefined) {
+        normalized = normalizeSearch(String(item.name ?? ''));
+        searchNames.set(item, normalized);
+    }
+    return normalized;
+}
+
+/** Letra da barra A-Z: a inicial do nome sem acento, ou '#' (dígito, símbolo). */
+export function letraDe(item: { name?: string | number | null }): string {
+    const first = searchNameOf(item).charAt(0).toUpperCase();
+    return /[A-Z]/.test(first) ? first : '#';
+}
+
 /**
  * Casamento tolerante (item 26): substring direta OU todos os tokens da
  * query presentes OU distância de edição 1 numa palavra (typo simples).
- * Barato de propósito — roda sobre milhares de itens numa TV.
+ * Barato de propósito — roda sobre milhares de itens numa TV: por isso o NOME
+ * já chega normalizado (`searchNameOf(item)`) e cada tecla só paga a comparação.
  */
-export function fuzzyMatches(name: string, normalizedQuery: string): boolean {
+export function fuzzyMatches(normalizedName: string, normalizedQuery: string): boolean {
     if (!normalizedQuery) return true;
-    const normalizedName = normalizeSearch(name);
     if (normalizedName.includes(normalizedQuery)) return true;
 
     const queryTokens = normalizedQuery.split(/\s+/).filter(Boolean);

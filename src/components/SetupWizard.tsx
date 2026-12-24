@@ -1,9 +1,14 @@
 // Assistente de primeira configuração (item 60).
 //
 // O app já tinha as duas primeiras etapas: escolher idioma (LanguageSelection)
-// e entrar com a playlist (Login). Faltava o resto — tema e TMDB ficavam
-// escondidos nas Configurações e quase ninguém chegava lá. Este overlay fecha
-// o fluxo logo depois do primeiro login e nunca mais aparece.
+// e entrar com a playlist (Login). Faltava o resto — tema e tamanho da
+// interface ficavam escondidos nas Configurações e quase ninguém chegava lá.
+// Este overlay fecha o fluxo logo depois do primeiro login e nunca mais aparece.
+//
+// Toda opção aqui GRAVA a escolha (SetupWizard.opcoesGravam.test.tsx). A
+// etapa do TMDB saiu porque as duas opções dela não gravavam nada: a chave
+// fica nas Configurações (Integração TMDB), que têm o campo de verdade, e
+// digitar a chave no D-pad não cabe num passo de boas-vindas.
 //
 // A flag vive em chave PRÓPRIA de propósito: gravar no objeto
 // `neostream_settings` faria `storage.hasSettings()` virar true cedo demais e
@@ -11,6 +16,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTranslation } from '../hooks/useTranslation';
 import {
     themeService,
     ACCENTS,
@@ -21,29 +27,39 @@ import {
     type BackgroundId,
 } from '../services/themeService';
 import { a11yService, TEXT_SCALES, type TextScale } from '../services/a11yService';
-import { storage } from '../services/storage';
 import { setupWizard } from '../services/wizardState';
 import './SetupWizard.css';
 
-type StepId = 'fundo' | 'cor' | 'tamanho' | 'tmdb';
+type StepId = 'fundo' | 'cor' | 'tamanho';
 
-const STEPS: Array<{ id: StepId; title: string; help: string }> = [
-    { id: 'fundo', title: 'Fundo da tela', help: 'AMOLED deixa o preto realmente preto e economiza energia em telas OLED.' },
-    { id: 'cor', title: 'Cor de destaque', help: 'É a cor do foco: o que mostra onde você está na tela.' },
-    { id: 'tamanho', title: 'Tamanho da interface', help: 'Se você assiste de longe ou enxerga pouco, aumente aqui.' },
-    { id: 'tmdb', title: 'Capas e sinopses (opcional)', help: 'Com uma chave do TMDB o app busca capas e sinopses melhores. Dá pra fazer depois nas Configurações.' },
-];
+const STEP_IDS: StepId[] = ['fundo', 'cor', 'tamanho'];
 
 interface SetupWizardProps {
     onFinish: () => void;
+    /** Falso quando outra coisa é dona das teclas (o aviso de lembrete): uma tecla, uma ação */
+    enabled?: boolean;
 }
 
-export function SetupWizard({ onFinish }: SetupWizardProps) {
+export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
+    const { t } = useTranslation();
+    const STEPS = useMemo<Array<{ id: StepId; title: string; help: string }>>(() => [
+        { id: 'fundo', title: t('wiz_step_bg'), help: t('wiz_step_bg_help') },
+        { id: 'cor', title: t('wiz_step_accent'), help: t('wiz_step_accent_help') },
+        { id: 'tamanho', title: t('wiz_step_size'), help: t('wiz_step_size_help') },
+    ], [t]);
     const [stepIndex, setStepIndex] = useState(0);
     const [background, setBackground] = useState<BackgroundId>(() => themeService.getBackground());
     const [accent, setAccent] = useState<AccentId>(() => themeService.getAccent());
     const [textScale, setTextScale] = useState<TextScale>(() => a11yService.getTextScale());
-    const [optionIndex, setOptionIndex] = useState(0);
+    // O foco de cada passo nasce na opção JÁ ESCOLHIDA: nascendo na primeira,
+    // voltar um passo e apertar OK trocava a escolha (Azul virava Roxo)
+    const indiceEscolhido = useCallback((id: StepId): number => {
+        const indice = id === 'fundo' ? BACKGROUND_IDS.indexOf(background)
+            : id === 'cor' ? ACCENT_IDS.indexOf(accent)
+            : TEXT_SCALES.indexOf(textScale);
+        return Math.max(0, indice);
+    }, [background, accent, textScale]);
+    const [optionIndex, setOptionIndex] = useState(() => Math.max(0, BACKGROUND_IDS.indexOf(themeService.getBackground())));
 
     const step = STEPS[stepIndex];
 
@@ -64,28 +80,22 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
                 apply: () => { themeService.setAccent(id); setAccent(id); },
             }));
         }
-        if (step.id === 'tamanho') {
-            return TEXT_SCALES.map(scale => ({
-                label: `${scale}%`,
-                selected: textScale === scale,
-                apply: () => { a11yService.setTextScale(scale); setTextScale(scale); },
-            }));
-        }
-        return [
-            { label: 'Tenho uma chave — configuro depois', selected: false, apply: () => { } },
-            { label: 'Não vou usar TMDB', selected: !storage.getTmdbApiKey(), apply: () => { } },
-        ];
+        return TEXT_SCALES.map(scale => ({
+            label: `${scale}%`,
+            selected: textScale === scale,
+            apply: () => { a11yService.setTextScale(scale); setTextScale(scale); },
+        }));
     }, [step.id, background, accent, textScale]);
 
     const goNext = useCallback(() => {
-        if (stepIndex < STEPS.length - 1) {
+        if (stepIndex < STEP_IDS.length - 1) {
             setStepIndex(prev => prev + 1);
-            setOptionIndex(0);
+            setOptionIndex(indiceEscolhido(STEP_IDS[stepIndex + 1]));
             return;
         }
         setupWizard.markDone();
         onFinish();
-    }, [stepIndex, onFinish]);
+    }, [stepIndex, onFinish, indiceEscolhido]);
 
     const goBack = useCallback(() => {
         if (stepIndex === 0) {
@@ -96,10 +106,11 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
             return;
         }
         setStepIndex(prev => prev - 1);
-        setOptionIndex(0);
-    }, [stepIndex, onFinish]);
+        setOptionIndex(indiceEscolhido(STEP_IDS[stepIndex - 1]));
+    }, [stepIndex, onFinish, indiceEscolhido]);
 
     useTVNavigation({
+        enabled,
         onNavigate: (direction) => {
             if (direction === 'left') setOptionIndex(prev => Math.max(0, prev - 1));
             else if (direction === 'right') setOptionIndex(prev => Math.min(options.length - 1, prev + 1));
@@ -114,11 +125,11 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
     });
 
     return (
-        <div className="wizard-overlay">
+        <div className="wizard-overlay ns-surface">
             <div className="wizard-panel">
                 <div className="wizard-steps">
-                    <span className="wizard-done">✓ Idioma</span>
-                    <span className="wizard-done">✓ Playlist</span>
+                    <span className="wizard-done">{t('wiz_done_lang')}</span>
+                    <span className="wizard-done">{t('wiz_done_playlist')}</span>
                     {STEPS.map((item, index) => (
                         <span
                             key={item.id}
@@ -147,7 +158,7 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
                 </div>
 
                 <div className="wizard-footer">
-                    ◀ ▶ escolhe · OK confirma e avança · Voltar {stepIndex === 0 ? 'pula tudo' : 'volta um passo'}
+                    {stepIndex === 0 ? t('wiz_footer_skip') : t('wiz_footer_back')}
                 </div>
             </div>
         </div>

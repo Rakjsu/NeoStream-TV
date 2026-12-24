@@ -3,11 +3,13 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { KeyboardEvent } from 'react';
 import { FaTv, FaServer, FaUser, FaLock, FaSignInAlt, FaStar, FaArrowLeft, FaGlobe } from 'react-icons/fa';
-import { api } from '../services/api';
+import { api, ErroDeLogin } from '../services/api';
 import { storage } from '../services/storage';
 import { playlistService } from '../services/playlistService';
-import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useTranslation } from '../hooks/useTranslation';
+import { getLanguage, metadadosDoIdioma, type TranslationKey } from '../i18n';
+import { LanguageSelection } from './LanguageSelection';
 import './Login.css';
 import { accountService } from '../services/accountService';
 import { foiRebaixadoParaHttp, normalizarUrlDoServidor } from '../services/api';
@@ -16,23 +18,42 @@ interface LoginProps {
     onLoginSuccess: () => void;
     /** Fluxo ➕ Adicionar playlist: não pré-preencher com a credencial ativa */
     startBlank?: boolean;
-    onLanguageSelect?: () => void;
+    /**
+     * Voltar (botão, OK no foco 6 e tecla Voltar do controle). Quem abriu o
+     * Login decide pra onde ele volta: Configurações no ➕ Adicionar playlist,
+     * boas-vindas no primeiro uso. Antes era `window.location.reload()`: o
+     * bundle inteiro subia de novo e o ➕ terminava na Home.
+     */
+    onBack: () => void;
 }
 
 // Navigation order: 0=url, 1=username, 2=password, 3=includeTV, 4=includeVOD, 5=lang, 6=back, 7=submit
 const MAX_FOCUS = 7;
 
-export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: LoginProps) {
+export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps) {
     const { t } = useTranslation();
     const [url, setUrl] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [includeTV, setIncludeTV] = useState(true);
     const [includeVOD, setIncludeVOD] = useState(true);
-    const [error, setError] = useState('');
+    // Chave de tradução (não a frase): trocar o idioma pelo 🌐 com o erro na tela
+    // tem de reescrevê-lo no idioma novo.
+    const [error, setError] = useState<{ chave: TranslationKey; status?: number } | null>(null);
     const [loading, setLoading] = useState(false);
     const [focusedField, setFocusedField] = useState(0);
     const [editingField, setEditingField] = useState<number | null>(null);
+    // 🌐 abre a escolha de idioma POR CIMA do formulário, sem sair do Login.
+    // Antes o botão levava o App para a tela de idioma do primeiro uso, que
+    // conclui no checkAuth do boot: o Login desmontava, o que foi digitado no
+    // D-pad sumia e a pessoa caía na Welcome (ou, no ➕ Adicionar playlist, de
+    // volta à playlist antiga). O Voltar de lá ainda era o pedido de SAÍDA do
+    // app. Aqui o formulário continua montado (só escondido), e o evento
+    // `neostream-lang-change` que a LanguageSelection dispara re-renderiza tudo
+    // já traduzido.
+    const [escolhendoIdioma, setEscolhendoIdioma] = useState(false);
+    const abrirIdioma = useCallback(() => setEscolhendoIdioma(true), []);
+    const fecharIdioma = useCallback(() => setEscolhendoIdioma(false), []);
 
     const urlRef = useRef<HTMLInputElement>(null);
     const usernameRef = useRef<HTMLInputElement>(null);
@@ -81,17 +102,29 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
         };
     }, []);
 
+    // Conferência em voo: o Voltar (e sair da tela) aborta por aqui. Sem isto a
+    // resposta tardia gravava a conta desistida como ativa por baixo do app.
+    const loginAbortRef = useRef<AbortController | null>(null);
+    useEffect(() => () => loginAbortRef.current?.abort(), []);
+
     const handleLogin = useCallback(async () => {
+        // O D-pad não passa pelo disabled dos botões: OK repetido em Entrar
+        // disparava dois logins ao mesmo tempo
+        if (loginAbortRef.current) return;
         if (!url || !username || !password) {
-            setError(t('login_error_empty'));
+            setError({ chave: 'login_error_empty' });
             return;
         }
 
+        const tentativa = new AbortController();
+        loginAbortRef.current = tentativa;
         setLoading(true);
-        setError('');
+        setError(null);
 
         try {
-            const auth = await api.authenticate(url, username, password);
+            const auth = await api.authenticate(url, username, password, tentativa.signal);
+            // Desistiu (Voltar) enquanto o provedor respondia: não grava nada
+            if (tentativa.signal.aborted) return;
             // O app tenta HTTP quando o HTTPS falha (TV velha, CA antiga). Se
             // isso aconteceu, a senha passa a trafegar em texto claro na URL
             // de toda requisição — e o aviso precisa sobreviver ao Login, que
@@ -108,26 +141,22 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
             playlistService.registerFromLogin({ url: urlLimpa, username, password });
             onLoginSuccess();
         } catch (err: unknown) {
-            const message = err instanceof Error ? err.message : '';
-            if (message.includes('Invalid URL') || message.includes('invalid url')) {
-                setError(t('login_error_invalid_url'));
-            } else if (message.includes('fetch') || message.includes('ENOTFOUND') || message.includes('ECONNREFUSED')) {
-                setError(t('login_error_connection'));
-            } else if (message.includes('401') || message.includes('Unauthorized') || message.includes('authentication')) {
-                setError(t('login_error_auth'));
-            } else if (message.includes('timeout')) {
-                setError(t('login_error_timeout'));
-            } else {
-                setError(message || t('login_error_generic'));
-            }
+            // Cancelado por quem desistiu: não é falha de login
+            if (tentativa.signal.aborted) return;
+            const codigo = err instanceof ErroDeLogin ? err.codigo : null;
+            if (codigo === 'cancelado') return;
+            if (codigo === 'url') setError({ chave: 'login_error_invalid_url' });
+            else if (codigo === 'credencial') setError({ chave: 'login_error_auth' });
+            else if (codigo === 'recusado') setError({ chave: 'login_error_refused', status: (err as ErroDeLogin).status });
+            else if (codigo === 'rede') setError({ chave: 'login_error_connection' });
+            else if (codigo === 'tempo') setError({ chave: 'login_error_timeout' });
+            else if (codigo === 'resposta') setError({ chave: 'login_error_response' });
+            else setError({ chave: 'login_error_generic' });
         } finally {
-            setLoading(false);
+            if (loginAbortRef.current === tentativa) loginAbortRef.current = null;
+            if (!tentativa.signal.aborted) setLoading(false);
         }
-    }, [includeTV, includeVOD, onLoginSuccess, password, t, url, username]);
-
-    const handleBack = () => {
-        window.location.reload();
-    };
+    }, [includeTV, includeVOD, onLoginSuccess, password, url, username]);
 
     // Blur all inputs - used when closing keyboard
     const blurAllInputs = useCallback(() => {
@@ -148,24 +177,25 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
     }, [blurAllInputs]);
 
     const handleInputKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>) => {
-        const key = event.key || String(event.keyCode);
-        if (
-            key === 'Enter' ||
-            key === '13' ||
-            key === '29443' ||
-            key === 'Select' ||
-            key === 'Done' ||
-            key === 'Go' ||
-            key === '10009' ||
-            key === '461' ||
-            key === 'XF86Back' ||
-            key === 'Escape'
-        ) {
+        if (teclaFechaCampo(event)) {
             event.preventDefault();
             event.stopPropagation();
             stopEditingInput();
         }
     }, [stopEditingInput]);
+
+    // Voltar com o login em andamento desiste dele e fica no formulário; o
+    // seguinte sai da tela. O mesmo vale para o botão e o OK no foco 6.
+    const voltar = useCallback(() => {
+        const emVoo = loginAbortRef.current;
+        if (emVoo) {
+            emVoo.abort();
+            loginAbortRef.current = null;
+            setLoading(false);
+            return;
+        }
+        onBack();
+    }, [onBack]);
 
     const handleEnter = useCallback(() => {
         // If editing an input, blur it (close keyboard)
@@ -192,16 +222,16 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
                 setIncludeVOD(v => !v);
                 break;
             case 5: // Language button
-                if (onLanguageSelect) onLanguageSelect();
+                abrirIdioma();
                 break;
             case 6: // Back button
-                handleBack();
+                voltar();
                 break;
             case 7: // Submit button
                 handleLogin();
                 break;
         }
-    }, [editingField, focusedField, stopEditingInput, onLanguageSelect, handleLogin]);
+    }, [editingField, focusedField, stopEditingInput, abrirIdioma, handleLogin, voltar]);
 
     const handleBackAction = useCallback(() => {
         // If editing, just blur (close keyboard)
@@ -209,8 +239,8 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
             stopEditingInput();
             return;
         }
-        handleBack();
-    }, [editingField, stopEditingInput]);
+        voltar();
+    }, [editingField, stopEditingInput, voltar]);
 
     useTVNavigation({
         onNavigate: (direction) => {
@@ -232,6 +262,9 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
         },
         onEnter: handleEnter,
         onBack: handleBackAction,
+        // A tela de idioma tem D-pad próprio: sem isto o mesmo ↓ andava nos
+        // dois e o Voltar dela também recarregava a página por baixo
+        enabled: !escolhendoIdioma,
     });
 
     useEffect(() => {
@@ -242,13 +275,16 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
     }, [editingField]);
 
     // Get current language label
-    const LANG_LABELS: Record<string, string> = { pt: 'PT-BR', en: 'EN', es: 'ES' };
-    const currentLang = LANG_LABELS[storage.getSettings().language] || 'PT-BR';
+    const currentLang = metadadosDoIdioma[getLanguage()].sigla;
 
     return (
-        <div className="login-container">
+        <>
+        {/* Escondido (não desmontado) enquanto escolhe o idioma: os campos e
+            os ouvintes de focus/blur dos inputs seguem vivos. `hidden` não
+            serve — o display:flex da classe venceria o do navegador. */}
+        <div className="login-container ns-surface" style={escolhendoIdioma ? { display: 'none' } : undefined}>
             {/* Animated Background */}
-            <div className="login-bg">
+            <div className="login-bg ns-surface-decor">
                 <div className="login-orb login-orb-1" />
                 <div className="login-orb login-orb-2" />
                 <div className="login-orb login-orb-3" />
@@ -269,11 +305,14 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
                     </div>
                 </div>
 
+                {/* Formulário e dicas na coluna da direita: em 130% a tela já não
+                    cabia na altura com logo e formulário empilhados */}
+                <div className="login-main">
                 <form onSubmit={(e) => { e.preventDefault(); blurAllInputs(); }} className="login-form">
                     {error && (
                         <div className="login-error">
                             <span>❌</span>
-                            <span>{error}</span>
+                            <span>{t(error.chave)}{error.status ? ` (HTTP ${error.status})` : ''}</span>
                         </div>
                     )}
 
@@ -388,7 +427,7 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
                         {/* Language Button */}
                         <button
                             type="button"
-                            onClick={() => onLanguageSelect?.()}
+                            onClick={abrirIdioma}
                             className={`login-btn login-btn-lang ${focusedField === 5 ? 'focused' : ''}`}
                             disabled={loading}
                             tabIndex={-1}
@@ -399,9 +438,8 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
 
                         <button
                             type="button"
-                            onClick={handleBack}
+                            onClick={voltar}
                             className={`login-btn login-btn-secondary ${focusedField === 6 ? 'focused' : ''}`}
-                            disabled={loading}
                             tabIndex={-1}
                         >
                             <FaArrowLeft size={18} />
@@ -438,7 +476,14 @@ export function Login({ onLoginSuccess, onLanguageSelect, startBlank = false }: 
                     <span>•</span>
                     <span>{t('login_hint_back')}</span>
                 </div>
+                </div>
             </div>
         </div>
+        {/* Escolher conclui e Voltar desiste: os dois devolvem ao formulário.
+            Aqui o Voltar NÃO é o pedido de saída do app, como no primeiro uso. */}
+        {escolhendoIdioma && (
+            <LanguageSelection onComplete={fecharIdioma} onRequestExit={fecharIdioma} />
+        )}
+        </>
     );
 }
