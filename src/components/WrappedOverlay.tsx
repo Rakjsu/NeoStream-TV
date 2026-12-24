@@ -13,7 +13,7 @@ interface WrappedOverlayProps {
 const KIND_LABELS: Record<UsageKind, string> = {
     live: '📺 TV ao vivo',
     movie: '🎬 Filmes',
-    series: '🎞 Séries',
+    series: '🍿 Séries',
 };
 
 function formatHours(seconds: number): string {
@@ -74,7 +74,7 @@ export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
     const current = slides[Math.min(slide, slides.length - 1)];
 
     return (
-        <div className="wrapped-overlay">
+        <div className="wrapped-overlay ns-surface">
             <div className="wrapped-slide">
                 <span className="wrapped-kicker">🏆 NeoStream Wrapped</span>
                 <h2 className="wrapped-title">{current.title}</h2>

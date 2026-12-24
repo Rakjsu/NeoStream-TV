@@ -380,9 +380,12 @@ export function EpgGrid({
             return;
         }
         // Futuro: lembrete
+        const existia = isReminded(canalAtual, focado);
         const ativo = onToggleReminder(canalAtual, focado);
         setLembreteTick(t => t + 1);
-        setAviso(ativo ? '⏰ Lembrete criado.' : 'Lembrete removido.');
+        // Sem lembrete antes nem depois: não coube na memória, não "removeu"
+        if (!ativo && !existia) setAviso('Não foi possível criar o lembrete: a memória da TV está cheia.');
+        else setAviso(ativo ? '⏰ Lembrete criado.' : 'Lembrete removido.');
     };
 
     useTVNavigation({

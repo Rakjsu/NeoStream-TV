@@ -188,3 +188,35 @@ describe('EpgGrid — EPG preguiçoso por linha visível', () => {
         // 5 s padrão estouravam com os shards rodando juntos.
     }, 20_000);
 });
+
+describe('EpgGrid — lembrete com a memória da TV cheia', () => {
+    it('não diz "Lembrete removido" de um lembrete que nunca existiu', async () => {
+        const agora = Date.now();
+        vi.mocked(epgService.getDayEpg).mockImplementation(async () => [
+            { title: 'No ar', description: '', start: agora - 30 * 60 * 1000, end: agora + 30 * 60 * 1000 },
+            { title: 'Depois', description: '', start: agora + 30 * 60 * 1000, end: agora + 90 * 60 * 1000 },
+        ] as EpgProgram[]);
+        act(() => liberar());
+        const lista = canais(2);
+        render(
+            <EpgGrid
+                channels={lista}
+                initialChannelId={1}
+                onClose={() => { /* não interessa */ }}
+                onPlay={() => { /* não interessa */ }}
+                onPlayArchive={() => { /* não interessa */ }}
+                onToggleReminder={() => false /* não coube */}
+                isReminded={() => false}
+            />
+        );
+        await waitFor(() => expect(document.body.textContent).toContain('Depois'));
+        const tecla = (key: string) => act(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        });
+        tecla('ArrowRight'); // o programa futuro
+        tecla('Enter');
+        const aviso = document.querySelector('.epgrid-aviso')?.textContent ?? '';
+        expect(aviso).toContain('memória da TV está cheia');
+        expect(aviso).not.toContain('removido');
+    });
+});

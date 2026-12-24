@@ -154,7 +154,8 @@ describe('guia de programação (EpgGrid)', () => {
         await esvaziarEfeitos();
 
         tecla('Enter', 13);
-        expect(texto(container, '.epgrid-aviso')).toBe('Lembrete removido.');
+        // O mock devolve false sem lembrete antes nem depois: não coube na memória
+        expect(texto(container, '.epgrid-aviso')).toContain('memória da TV está cheia');
 
         chMenos();
         expect(linhaFocada(container)).toBe('Canal 8');

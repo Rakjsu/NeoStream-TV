@@ -809,7 +809,7 @@ export function LiveTV() {
 
     // Lembrete de programa (item 3)
     const toggleReminder = useCallback((channel: LiveStream, program: { title: string; start: number }) => {
-        const active = reminderService.toggle({
+        const estado = reminderService.toggle({
             streamId: channel.stream_id,
             channelName: channel.name,
             programTitle: program.title,
@@ -817,10 +817,12 @@ export function LiveTV() {
         });
         // O dia vai na mensagem: a agenda tem vários dias e só o título não diz qual
         const quando = quandoPorExtenso(program.start, Date.now());
-        setToast(active
+        setToast(estado === 'criado'
             ? `🔔 Lembrete criado: ${program.title} · ${quando}`
-            : `🔕 Lembrete removido: ${program.title} · ${quando}`);
-        return active;
+            : estado === 'cheio'
+                ? 'Não foi possível criar o lembrete: a memória da TV está cheia'
+                : `🔕 Lembrete removido: ${program.title} · ${quando}`);
+        return estado === 'criado';
     }, []);
 
     // Reordenar favoritos (item 17)
