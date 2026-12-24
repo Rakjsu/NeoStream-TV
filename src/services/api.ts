@@ -1,6 +1,6 @@
 ﻿// Xtream Codes API Client - Ported from NeoStream IPTV
 
-import type { AuthResponse, LiveStream, VODStream, Series, Category, SeriesInfo, Credentials } from '../types';
+import type { AuthResponse, LiveStream, VODStream, Series, Category, SeriesInfo } from '../types';
 
 type VodMovieData = Record<string, unknown>;
 
@@ -393,17 +393,6 @@ class XtreamAPI {
     /** URL que a autenticação REALMENTE usou (pode diferir da digitada). */
     getBaseUrl(): string {
         return this.baseUrl;
-    }
-
-    getCredentials(): Credentials | null {
-        if (!this.baseUrl || !this.username || !this.password) {
-            return null;
-        }
-        return {
-            url: this.baseUrl,
-            username: this.username,
-            password: this.password,
-        };
     }
 
     /**

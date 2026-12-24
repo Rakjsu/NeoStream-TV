@@ -171,11 +171,6 @@ export const parentalService = {
         return trava.tentativasRestantes();
     },
 
-    /** Zera a contagem — usado ao definir ou remover o PIN. */
-    limparTrava(): void {
-        trava.limpar();
-    },
-
     getGates(): ParentalGates {
         try {
             const raw = localStorage.getItem(GATES_KEY);

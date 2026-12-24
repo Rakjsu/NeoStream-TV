@@ -4,7 +4,7 @@
 // TV: alguém mexe em tudo (tema, filtros, ocultações), a tela fica estranha e
 // não há como desfazer passo a passo com um controle remoto.
 
-import { DATA_GROUPS, keysOfGroup } from './dataReset';
+import { keysOfGroup } from './dataReset';
 
 const KEY = 'neostream_config_snapshots';
 const MAX_SNAPSHOTS = 3;
@@ -108,18 +108,5 @@ export const configSnapshot = {
         // guardado=false: com a memória cheia o estado de antes se perdeu, e a
         // tela não pode prometer a volta
         return { guardado };
-    },
-
-    clear(): void {
-        try {
-            localStorage.removeItem(KEY);
-        } catch {
-            // sem drama
-        }
-    },
-
-    /** Rótulo do grupo restaurado — usado no texto da UI. */
-    groupLabel(): string {
-        return DATA_GROUPS.preferencias.label;
     },
 };

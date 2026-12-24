@@ -122,12 +122,6 @@ export const progressService = {
         return p.time;
     },
 
-    removeMovie(id: string): void {
-        const map = readMap<MovieProgress>(MOVIE_KEY());
-        delete map[id];
-        writeMap(MOVIE_KEY(), map);
-    },
-
     saveSeries(item: Omit<SeriesProgress, 'completed' | 'seriesCompleted' | 'proximo' | 'updatedAt'> & {
         isLastEpisode?: boolean;
         proximo?: { season: number; episode: number };
@@ -155,12 +149,6 @@ export const progressService = {
         if (!p || p.season !== season || p.episode !== episode) return null;
         if (p.completed || p.time < MIN_SECONDS) return null;
         return p.time;
-    },
-
-    removeSeries(seriesId: string): void {
-        const map = readMap<SeriesProgress>(SERIES_KEY());
-        delete map[seriesId];
-        writeMap(SERIES_KEY(), map);
     },
 
     /** Ids de filmes já concluídos (>=95%) — pro filtro "esconder assistidos". */
@@ -234,7 +222,7 @@ export const progressService = {
 
     /**
      * Tira o título da fileira "Continuar Assistindo" (🔴 na Home, T029) SEM
-     * apagar o progresso. removeMovie/removeSeries levariam junto o ponto de
+     * apagar o progresso. Apagar a entrada levaria junto o ponto de
      * retomada, a semente de "Porque você assistiu", a afinidade das
      * recomendações e — na série — o acompanhamento de novos episódios.
      * O updatedAt fica como está (a ordem das sementes e a poda LRU não

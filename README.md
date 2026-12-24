@@ -1,6 +1,6 @@
 # NeoStream TV
 
-IPTV player for Samsung Tizen and LG webOS Smart TVs.
+IPTV player for Samsung Tizen Smart TVs (LG webOS planned).
 
 Created by **Rakjsu**.
 
