@@ -192,6 +192,25 @@ const AGENDA = `
 const BUSCA = `
 <div class="gs-overlay"><span class="gs-result-type">Filme</span><div class="gs-hints">OK</div></div>`;
 
+const PLAYER = `
+<div class="video-player-container">
+  <div class="digit-osd digit-osd-aviso">Canal 402 não encontrado</div>
+  <div class="zap-overlay"><div class="zap-item"><span class="zap-num">1</span><span class="zap-name">Canal<span class="zap-epg-now">agora: Jornal</span></span></div>
+    <div class="zap-overlay-hint">OK</div></div>
+  <div class="video-player-loading"><div class="loading-nome">Canal</div><span class="loading-text">Carregando...</span></div>
+  <div class="video-player-error"><p>Erro</p><button>Tentar de novo (OK)</button></div>
+  <div class="quality-menu"><div class="quality-menu-header">Opções</div>
+    <div class="quality-menu-item">Estatísticas do stream<span class="quality-bitrate">Desligadas</span></div>
+    <div class="quality-menu-hint">OK escolhe</div></div>
+  <div class="video-player-controls"><div class="controls-etiqueta">Pausar</div>
+    <div class="player-mini-epg"><span class="mini-epg-time">20:00</span><div class="mini-epg-next">A seguir: Novela</div></div>
+    <div class="progress-container"><div class="seek-hint">OK</div></div>
+    <span class="time-display">0:01 / 1:52:00</span><span class="live-badge live-badge-behind">Voltar ao vivo</span>
+    <button class="control-btn quality-btn"><span class="quality-label">1080p</span></button></div>
+  <div class="seek-osd"><span class="seek-osd-step">passo de 10s</span></div>
+  <div class="radio-stage"><div class="radio-hint">CH+ / CH−</div></div>
+  <div class="still-watching"><div class="still-watching-hint">OK continua</div></div>
+</div>`;
 
 const GRADE_DE_POSTERES = (pagina: string, grade: string, card: string, poster: string, titulo: string, nota: string, dicas: string) => `
 <div class="${pagina}"><div class="catalog-toolbar"><button class="toolbar-btn">↕ Nome</button></div>
@@ -309,6 +328,27 @@ const PISOS: Array<[string, string, number]> = [
     ['agenda', '.agenda-overlay .agenda-hints', SELO],
     ['busca global', '.gs-overlay .gs-result-type', SELO],
     ['busca global', '.gs-overlay .gs-hints', SELO],
+    ['player', '.digit-osd.digit-osd-aviso', LEITURA],
+    ['player', '.zap-item', LEITURA],
+    ['player', '.zap-epg-now', SELO],
+    ['player', '.zap-overlay-hint', SELO],
+    ['player', '.video-player-loading .loading-text', LEITURA],
+    ['player', '.loading-nome', LEITURA],
+    ['player', '.video-player-error', LEITURA],
+    ['player', '.quality-menu-header', SELO],
+    ['player', '.quality-menu-item', LEITURA],
+    ['player', '.quality-bitrate', SELO],
+    ['player', '.quality-menu-hint', SELO],
+    ['player', '.controls-etiqueta', LEITURA],
+    ['player', '.time-display', LEITURA],
+    ['player', '.live-badge-behind', LEITURA],
+    ['player', '.mini-epg-time', SELO],
+    ['player', '.mini-epg-next', SELO],
+    ['player', '.seek-hint', SELO],
+    ['player', '.quality-label', SELO],
+    ['player', '.seek-osd-step', SELO],
+    ['player', '.radio-hint', SELO],
+    ['player', '.still-watching-hint', SELO],
     ['filmes', '.movies-page .movie-title', LEITURA],
     ['filmes', '.movies-page .movie-rating', SELO],
     ['filmes', '.movies-page .new-badge', SELO],
@@ -348,7 +388,7 @@ const PISOS: Array<[string, string, number]> = [
 const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN,
     'boas-vindas': WELCOME, 'ficha do canal': TV_FICHA, guia: GUIA, agenda: AGENDA, 'busca global': BUSCA, 'painéis': PAINEIS,
     filmes: FILMES, 'séries': SERIES, 'tv ao vivo': TV_GRADE, perfis: PERFIS, assistente: ASSISTENTE,
-    'menu de categorias': MENU_DE_CATEGORIAS };
+    'menu de categorias': MENU_DE_CATEGORIAS, player: PLAYER };
 
 let estilos: HTMLStyleElement[] = [];
 
@@ -479,6 +519,14 @@ describe.each(ORDENS)('piso de 10-foot nas telas de leitura (%s)', (_nome, ordem
         montar('ficha');
         const titulo = getComputedStyle(elemento('.modal-content .modal-title'));
         expect(px(titulo.paddingRight)).toBeGreaterThanOrEqual(26);
+    });
+
+    // "Estatísticas do stream" encostava em "Desligadas": o valor precisa de
+    // folga e o menu de largura para os dois.
+    it('player: o valor do menu não encosta no nome e o menu tem largura', () => {
+        montar('player');
+        expect(px(getComputedStyle(elemento('.quality-bitrate')).marginLeft)).toBeGreaterThanOrEqual(16);
+        expect(px(getComputedStyle(elemento('.quality-menu')).minWidth)).toBeGreaterThanOrEqual(320);
     });
 
     // A caixa corta no padding, não no conteúdo: sem o clamp a terceira linha

@@ -114,6 +114,8 @@ html[data-contrast="alto"] .seek-focused .progress-bar {
 /* Linhas de largura total ficam coladas na borda do painel (que corta o que
    passa dela): o anel de fora perderia os dois lados. Dentro cabe inteiro.
    Seletor mais específico + !important por causa do 3px !important acima. */
+html[data-contrast="alto"] .quality-menu-item.focused,
+html[data-contrast="alto"] .zap-item.focused,
 html[data-contrast="alto"] .fav-now-row.tv-focused,
 html[data-contrast="alto"] .sports-row.tv-focused,
 html[data-contrast="alto"] .reminders-row.tv-focused,
