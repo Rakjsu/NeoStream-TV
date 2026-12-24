@@ -9,7 +9,7 @@ import { storage } from './storage';
 import { progressService } from './progressService';
 import { hiddenChannels } from './liveExtras';
 import {
-    scopedKey, garantirDonoDosDados, devoOferecerHeranca, aceitarHeranca, recusarHeranca, purgeProfileData,
+    scopedKey, garantirDonoDosDados, devoOferecerHeranca, aceitarHeranca, recusarHeranca, purgeProfileData, origemDaHeranca,
 } from './profileScope';
 import { keysOfGroup, resetGroup } from './dataReset';
 
@@ -166,7 +166,7 @@ describe('migração do dado já gravado na TV', () => {
         expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
         expect(progressService.getMovieResumeTime('500')).toBe(4320);
         const depois = todasAsChaves();
-        expect(Object.keys(depois).filter(k => !(k in antes))).toEqual(['neostream_data_owner']);
+        expect(Object.keys(depois).filter(k => !(k in antes))).toEqual(['neostream_provedores_usados', 'neostream_data_owner']);
     });
 });
 
@@ -216,5 +216,180 @@ describe('provedor que mudou de endereço', () => {
         expect(aceitarHeranca()).toBe(false);
         expect(devoOferecerHeranca()).toBe(true); // continua pendente
         expect(localStorage.getItem('neostream_favorites')).toContain('Globo'); // o A intacto
+    });
+});
+
+/** Mesmo conteúdo, num armazenamento com teto de `extra` bytes acima do que já está gravado. */
+function comTeto(extra: number) {
+    const foto = todasAsChaves();
+    const { used } = installFakeStorage();
+    for (const [k, v] of Object.entries(foto)) localStorage.setItem(k, v as string);
+    const teto = used() + extra;
+    installFakeStorage(teto);
+    for (const [k, v] of Object.entries(foto)) localStorage.setItem(k, v as string);
+}
+
+describe('de onde vem a herança: o provedor que a pessoa usava, não o dono', () => {
+    const B2 = { url: 'http://painel-b-novo.tv', username: 'u', password: 'p' };
+
+    it('A -> B -> endereço novo do B traz o que é do B, não os ids velhos do A', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'velho do A' });
+        entrar(B);
+        storage.addFavorite({ id: '2', type: 'channel', title: 'atual do B' });
+        entrar(B2);
+        expect(devoOferecerHeranca()).toBe(true);
+        expect(origemDaHeranca()?.nome).toBe('painel-b.tv');
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['atual do B']);
+    });
+
+    it('A vazio e favorito só no B: o endereço novo do B ainda recebe a pergunta', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        entrar(B);
+        storage.addFavorite({ id: '2', type: 'channel', title: 'atual do B' });
+        entrar(B2);
+        expect(devoOferecerHeranca()).toBe(true);
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['atual do B']);
+    });
+
+    it('o mesmo provedor muda de endereço duas vezes: a segunda traz a cópia atual, não a antiga', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'velho' });
+        const A2 = { ...A, url: 'http://a2.tv' };
+        const A3 = { ...A, url: 'http://a3.tv' };
+        entrar(A2);
+        expect(aceitarHeranca()).toBe(true);
+        storage.addFavorite({ id: '9', type: 'channel', title: 'salvo no A2' });
+        progressService.saveMovie(filme('900'));
+        entrar(A3);
+        expect(devoOferecerHeranca()).toBe(true);
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.title).sort()).toEqual(['salvo no A2', 'velho']);
+        expect(progressService.getMovie('900')).not.toBeNull();
+    });
+
+    it('Sair e entrar com endereço novo: o provedor usado por último continua sendo a origem', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'do A' });
+        entrar(B);
+        storage.addFavorite({ id: '2', type: 'channel', title: 'do B' });
+        playlistService.clearAll();
+        storage.clearCredentials();
+        entrar(B2);
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['do B']);
+    });
+
+    it('http e https do mesmo painel são o mesmo provedor', () => {
+        entrar({ ...A, url: 'https://painel-a.tv' });
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'do A' });
+        playlistService.clearAll();
+        storage.clearCredentials();
+        entrar({ ...A, url: 'painel-a.tv:80' });
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['do A']);
+    });
+});
+
+describe('o dono não some com o "Apagar conta e perfis"', () => {
+    it('depois do reset da conta, entrar no B mostra o que é do B', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'do A' });
+        entrar(B);
+        storage.addFavorite({ id: '2', type: 'channel', title: 'do B' });
+        resetGroup('conta');
+        entrar(B);
+        garantirDonoDosDados();
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['do B']);
+    });
+});
+
+describe('memória cheia', () => {
+    it('o dono é gravado mesmo com cache ocupando a memória: o B não herda o dado do A', () => {
+        // formato antigo: duas playlists, dado sem marca, sem dono
+        localStorage.setItem('neostream_playlists', JSON.stringify({
+            activeId: 'x', playlists: [
+                { id: 'x', alias: 'a', addedAt: 1, url: 'http://painel-a.tv', username: 'u', password: 'p' },
+                { id: 'y', alias: 'b', addedAt: 2, url: 'http://painel-b.tv', username: 'u', password: 'p' },
+            ],
+        }));
+        localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '120', type: 'channel', title: 'Globo' }]));
+        localStorage.setItem('tmdb_x', 'x'.repeat(5000));
+        comTeto(200); // cabe o registro de uso, não cabe o dono: só a poda do cache resolve
+        expect(garantirDonoDosDados()).toBe(true);
+        expect(localStorage.getItem('neostream_data_owner')).not.toBeNull();
+        expect(playlistService.setActive('y')).toBe(true);
+        expect(storage.getFavorites()).toEqual([]);
+    });
+
+    it('sem espaço nem depois da poda, a troca de playlist não acontece', () => {
+        localStorage.setItem('neostream_playlists', JSON.stringify({
+            activeId: 'x', playlists: [
+                { id: 'x', alias: 'a', addedAt: 1, url: 'http://painel-a.tv', username: 'u', password: 'p' },
+                { id: 'y', alias: 'b', addedAt: 2, url: 'http://painel-b.tv', username: 'u', password: 'p' },
+            ],
+        }));
+        localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '120', type: 'channel', title: 'Globo' }]));
+        comTeto(10);
+        expect(playlistService.setActive('y')).toBe(false);
+        expect(playlistService.getActiveId()).toBe('x');
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
+    });
+
+    function dadosNoA(filmes: number) {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
+        for (let i = 0; i < filmes; i++) progressService.saveMovie(filme(String(i + 1)));
+        entrar(B);
+    }
+
+    it('a cópia poda o cache descartável em vez de dizer que não cabe', () => {
+        dadosNoA(1);
+        localStorage.setItem('tmdb_x', 'x'.repeat(5000));
+        comTeto(20);
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
+    });
+
+    it('se a segunda chave não cabe, desfaz a primeira e a pergunta continua pendente', () => {
+        dadosNoA(20);
+        comTeto(500);
+        expect(aceitarHeranca()).toBe(false);
+        expect(storage.getFavorites()).toEqual([]);
+        expect(progressService.getMovie('3')).toBeNull();
+        expect(devoOferecerHeranca()).toBe(true);
+    });
+});
+
+describe('o que a herança traz', () => {
+    it('destino que ficou "[]" (favoritou e desfavoritou) não esconde o que vem do outro', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
+        entrar(B);
+        storage.addFavorite({ id: '5', type: 'channel', title: 'x' });
+        storage.removeFavorite('5', 'channel');
+        expect(devoOferecerHeranca()).toBe(true);
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
+    });
+
+    it('canais ocultos vêm junto, e só ter ocultos já justifica a pergunta', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        hiddenChannels.toggle(7);
+        entrar(B);
+        expect(hiddenChannels.get().has(7)).toBe(false);
+        expect(devoOferecerHeranca()).toBe(true);
+        expect(aceitarHeranca()).toBe(true);
+        expect(hiddenChannels.get().has(7)).toBe(true);
     });
 });

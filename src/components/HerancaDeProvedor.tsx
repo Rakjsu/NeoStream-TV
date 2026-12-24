@@ -4,11 +4,12 @@
 
 import { useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
-import { aceitarHeranca, recusarHeranca } from '../services/profileScope';
+import { aceitarHeranca, recusarHeranca, origemDaHeranca } from '../services/profileScope';
 import './SystemOverlays.css';
 
 interface Props {
-    onDone: () => void;
+    /** `trouxe`: a cópia foi feita (a página por baixo precisa reler o que mudou) */
+    onDone: (trouxe: boolean) => void;
     /** Aviso de lembrete e outros donos de tecla por cima */
     enabled?: boolean;
 }
@@ -17,6 +18,8 @@ export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
     // 0 = Trazer, 1 = Não trazer. O padrão é a escolha que não copia nada
     const [indice, setIndice] = useState(1);
     const [aviso, setAviso] = useState('');
+    // Lido uma vez: depois de copiar, a origem muda
+    const [origem] = useState(() => origemDaHeranca()?.nome || 'o provedor anterior');
 
     const escolher = (trazer: boolean) => {
         if (trazer) {
@@ -27,7 +30,7 @@ export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
         } else {
             recusarHeranca();
         }
-        onDone();
+        onDone(trazer);
     };
 
     useTVNavigation({
@@ -38,7 +41,7 @@ export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
         },
         onEnter: () => escolher(indice === 0),
         // Voltar é "não agora": pergunta de novo na próxima abertura, sem copiar nada
-        onBack: onDone,
+        onBack: () => onDone(false),
     });
 
     return (
@@ -47,8 +50,8 @@ export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
                 <h2 className="sysov-title">Trazer favoritos e progresso?</h2>
                 <p className="sysov-subtitle">Este provedor ainda não tem nada seu</p>
                 <p className="sysov-empty">
-                    Se ele só mudou de endereço, traga os favoritos, as listas e o Continuar Assistindo do provedor anterior.
-                    Se é outro provedor, escolha Não: os números dos canais e filmes não são os mesmos.
+                    Se ele só mudou de endereço, traga de {origem} os favoritos, as listas, o Continuar Assistindo,
+                    os lembretes e os canais ocultos. Se é outro provedor, escolha Não: os números dos canais e filmes não são os mesmos.
                 </p>
                 {aviso && <p className="sysov-empty">{aviso}</p>}
                 <div className="sysov-actions">

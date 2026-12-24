@@ -133,10 +133,11 @@ function descreverFalhaDoBoot(message: string): FalhaDoBoot {
 
 const SEM_ESPACO_NA_TV = 'Não foi possível trocar de playlist: a memória da TV está cheia. Apague algum aplicativo da TV e tente de novo, ou entre por Usar outro login.';
 
-function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExit }: {
+function OfflineRetry({ falha, onRetry, onOtherLogin, onTrocouDePlaylist, onRequestExit, onCancelExit }: {
   falha: FalhaDoBoot;
   onRetry: () => void;
   onOtherLogin: () => void;
+  onTrocouDePlaylist: () => void;
   onRequestExit: () => void;
   onCancelExit: () => void;
 }) {
@@ -161,8 +162,9 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
       setAviso(SEM_ESPACO_NA_TV);
       return;
     }
+    onTrocouDePlaylist();
     onRetry();
-  }, [onRetry]);
+  }, [onRetry, onTrocouDePlaylist]);
 
   useTVNavigation({
     // O PIN tem D-pad próprio: dois ouvintes dariam uma tecla, duas ações
@@ -338,11 +340,6 @@ function App() {
   const [showWizard, setShowWizard] = useState(false);
   // Provedor novo sem dado, com favoritos e progresso em outro: pergunta uma vez (item 18)
   const [perguntaHeranca, setPerguntaHeranca] = useState(false);
-  const perguntarHerancaSeCabe = () => {
-    if (!devoOferecerHeranca()) return;
-    setPerguntaHeranca(true);
-    setFocusZone('overlay');
-  };
   // Remontar a LiveTV à força: é assim que o "Assistir agora" de um lembrete
   // funciona quando o usuário JÁ está na TV ao Vivo (trocar de página seria
   // um no-op e a flag de autoplay ficaria armada pra uma visita futura)
@@ -415,6 +412,27 @@ function App() {
     setFocusZone(zone => (zone === 'overlay' ? zoneBeforeReminder.current : zone));
   }, []);
 
+  // Lembretes são timers EM MEMÓRIA amarrados à chave do provedor: trocar de
+  // provedor sem recarregar a página (➕, Sair e entrar, tela sem conexão)
+  // deixaria o aviso do antigo disparando dentro do novo, e o "Assistir agora"
+  // tocaria o canal de mesmo número do provedor errado. Fila e aviso saem
+  // ANTES do reset: ele pode disparar o aviso do provedor novo.
+  const trocouDeProvedor = useCallback((rearmar: boolean) => {
+    filaAvisos.current = [];
+    if (abertoRef.current) hideReminderToast();
+    if (rearmar) reminderService.reset();
+    else reminderService.parar();
+  }, [hideReminderToast]);
+
+  // Pergunta de herança (item 18). Com um aviso de lembrete no ar a zona é
+  // dele: ele devolve 'overlay' (a pergunta) ao fechar, não 'content'.
+  const perguntarHerancaSeCabe = useCallback(() => {
+    if (!devoOferecerHeranca()) return;
+    setPerguntaHeranca(true);
+    if (abertoRef.current) zoneBeforeReminder.current = 'overlay';
+    else setFocusZone('overlay');
+  }, []);
+
   useEffect(() => {
     registerTizenKeys();
     // PRIMEIRO de tudo: a versão do esquema é decidida olhando se já existe
@@ -478,8 +496,9 @@ function App() {
 
   const closeWizard = useCallback(() => {
     setShowWizard(false);
-    setFocusZone('content');
-  }, []);
+    // A pergunta de herança espera o assistente fechar: a zona é dela
+    setFocusZone(perguntaHeranca ? 'overlay' : 'content');
+  }, [perguntaHeranca]);
 
   // O gerenciador de perfis é aberto DE DENTRO da sidebar, e a sidebar mantém
   // o handler global de teclas vivo enquanto tiver o foco. Sem trocar a zona,
@@ -555,7 +574,7 @@ function App() {
       setFalhaDoBoot(descreverFalhaDoBoot(message));
       setAuthState('offline');
     }
-  }, [openWizard]);
+  }, [openWizard, perguntarHerancaSeCabe]);
 
   // Voltar no spinner do boot: desiste da tentativa e mostra a tela de sem
   // conexão, que tem "tentar de novo" e "usar outro login"
@@ -590,6 +609,7 @@ function App() {
   const handleLoginSuccess = () => {
     setAddingPlaylist(false);
     setAuthState('authenticated');
+    trocouDeProvedor(true);
     perguntarHerancaSeCabe();
     // Primeira vez: fecha o fluxo de configuração (fundo, cor, tamanho).
     // Ao ADICIONAR uma playlist extra o assistente não volta.
@@ -618,6 +638,8 @@ function App() {
     // isso deixava a conta do dono anterior pronta pra ser reativada
     playlistService.clearAll();
     accountService.clear();
+    // Sem provedor ativo não há lembrete para armar: só para os do anterior
+    trocouDeProvedor(false);
     setAuthState('welcome');
   };
 
@@ -648,6 +670,7 @@ function App() {
           void checkAuth();
         }}
         onOtherLogin={handleGoToLogin}
+        onTrocouDePlaylist={() => trocouDeProvedor(true)}
         onRequestExit={pedirSaida}
         onCancelExit={desarmarSaida}
       />
@@ -740,6 +763,8 @@ function App() {
               setShowGlobalSearch(false);
               setPedindoPinSair(false);
               setResgatandoSair(false);
+              // A pergunta de herança fica pendente: volta na próxima abertura
+              setPerguntaHeranca(false);
               setFocusZone(proximo ? 'overlay' : 'content');
             }}
             onDismiss={() => hideReminderToast()}
@@ -751,9 +776,17 @@ function App() {
         {perguntaHeranca && !showWizard && (
           <HerancaDeProvedor
             enabled={!activeReminder}
-            onDone={() => {
+            onDone={(trouxe) => {
               setPerguntaHeranca(false);
-              setFocusZone('content');
+              if (trouxe) {
+                // A página já leu o progresso ao montar, e os lembretes
+                // trazidos ainda não têm timer
+                reminderService.reset();
+                setProfileTick(t => t + 1);
+              }
+              // Aviso de lembrete no ar segue dono das teclas
+              if (abertoRef.current) zoneBeforeReminder.current = 'content';
+              else setFocusZone('content');
             }}
           />
         )}

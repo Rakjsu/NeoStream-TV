@@ -4,10 +4,13 @@
 // canal guardam ids Xtream, que recomeçam em 1 em todo provedor. Por isso cada
 // provedor tem a sua cópia. A marca do provedor é um hash da URL LIMPA do
 // servidor (nunca o id da playlist, que renasce a cada Sair; nunca o usuário,
-// que renova no mesmo painel). Um provedor, "o dono", mantém as chaves
+// que renova no mesmo painel; sem protocolo nem porta padrão, porque http e
+// https do mesmo painel são o mesmo provedor). Um provedor, "o dono", mantém as chaves
 // ORIGINAIS: quem tem um provedor só não vê nada mudar e nada é copiado ou
 // apagado. Os outros provedores usam `<chave>[__p_<perfil>]__v_<marca>`.
 // Tema, texto, PIN e estatísticas de tempo são do aparelho/gosto: sem marca.
+// O dono e o registro de uso dos provedores (`KEYS_ESCOPO_PROVEDOR`) vivem
+// enquanto o dado que eles descrevem existir: nenhum "apagar" os alcança.
 //
 // Regra central: o perfil 'default' — e o estado "nenhum perfil escolhido" —
 // continuam usando as CHAVES ORIGINAIS. Isso faz a migração ser um no-op para
@@ -17,6 +20,7 @@
 
 import { KEYS_PROGRESSO, KEYS_LISTAS, SUFIXO_PERFIL, SUFIXO_PROVEDOR, HOME_SNAPSHOT_BASE } from './storageKeys';
 import { normalizarUrlDoServidor } from './api';
+import { readJson, removeKey, writeJson, writeRaw } from './safeStorage';
 
 const PROFILES_KEY = 'neostream_tv_profiles';
 const SUFFIX = SUFIXO_PERFIL;
@@ -46,20 +50,27 @@ const PLAYLISTS_KEY = 'neostream_playlists';
 const CREDENTIALS_KEY = 'neostream_credentials';
 const DONO_KEY = 'neostream_data_owner';
 const HERANCA_KEY = 'neostream_heranca_perguntada';
+// { marca: { em: quando foi o provedor ativo pela última vez, nome: endereço } }:
+// é daqui que sai "o provedor que a pessoa usava antes", já que o Sair apaga a lista
+const USO_KEY = 'neostream_provedores_usados';
 
 /** Bases cujo conteúdo é id do provedor. O tempo assistido (usage_stats) é do gosto da pessoa. */
 const BASES_POR_PROVEDOR: readonly string[] = [...KEYS_PROGRESSO, ...KEYS_LISTAS].filter(
     base => base !== 'neostream_usage_stats'
 );
 
-/** Hash curto e estável (FNV-1a) da URL limpa do servidor. */
-function marcaDaUrl(url: string): string | null {
-    let limpa: string;
+/** Servidor sem protocolo, usuário nem porta padrão: http://a.tv e https://a.tv:443 são o mesmo painel. */
+function enderecoDoServidor(url: string): string | null {
     try {
-        limpa = normalizarUrlDoServidor(url).toLowerCase();
+        const u = new URL(normalizarUrlDoServidor(url));
+        return `${u.host}${u.pathname.replace(/\/+$/, '')}`.toLowerCase();
     } catch {
         return null;
     }
+}
+
+/** Hash curto e estável (FNV-1a) do endereço limpo do servidor. */
+function marcaDoEndereco(limpa: string): string {
     let h = 0x811c9dc5;
     for (let i = 0; i < limpa.length; i++) {
         h ^= limpa.charCodeAt(i);
@@ -71,6 +82,7 @@ function marcaDaUrl(url: string): string | null {
 // Mesmo cuidado do activeProfileId: scopedKey roda em todo isFavorite()
 let marcaRaw = '';
 let marcaCache: string | null = null;
+let nomeCache = '';
 
 /** Marca do provedor ATIVO (playlist ativa; sem lista, a credencial), ou null. */
 export function marcaDoProvedorAtivo(): string | null {
@@ -94,7 +106,9 @@ export function marcaDoProvedorAtivo(): string | null {
                     url = null;
                 }
             }
-            marcaCache = url ? marcaDaUrl(url) : null;
+            const endereco = url ? enderecoDoServidor(url) : null;
+            marcaCache = endereco ? marcaDoEndereco(endereco) : null;
+            nomeCache = endereco ?? '';
         }
         return marcaCache;
     } catch {
@@ -110,18 +124,47 @@ function donoDosDados(): string | null {
     }
 }
 
+/** Anota o provedor ativo como "usado agora": é a ordem que decide de onde vem a herança. */
+function registrarUso(): void {
+    const marca = marcaDoProvedorAtivo();
+    if (!marca) return;
+    const mapa = readJson<Record<string, { em: number; nome: string }>>(USO_KEY, {});
+    // Sempre à frente dos outros, mesmo com o relógio da TV parado ou voltando
+    const maisRecente = Math.max(0, ...Object.values(mapa).map(v => v?.em ?? 0));
+    mapa[marca] = { em: Math.max(Date.now(), maisRecente + 1), nome: nomeCache };
+    const recentes = Object.entries(mapa).sort((x, y) => y[1].em - x[1].em).slice(0, 20);
+    writeJson(USO_KEY, Object.fromEntries(recentes));
+}
+
+/** Grava o dono (pela memória que poda cache). Devolve false só se o dono era preciso e não coube. */
+function gravarDono(marca: string | null): boolean {
+    if (!marca || donoDosDados()) return true;
+    return writeRaw(DONO_KEY, marca).ok;
+}
+
 /**
  * Atribui o dado que já existe ao provedor ativo (uma gravação minúscula,
- * idempotente: nada é copiado nem apagado). Chamar no boot e ANTES de trocar
- * de provedor, para o dado antigo ficar com o provedor de onde ele veio.
+ * idempotente: nada é copiado nem apagado) e anota o provedor como o último
+ * usado. Chamar no boot e ANTES de trocar de provedor, para o dado antigo
+ * ficar com o provedor de onde ele veio. Devolve false se o dono não coube:
+ * quem vai trocar de provedor não deve trocar, ou o dado do anterior passaria
+ * a ser do novo.
  */
-export function garantirDonoDosDados(): void {
+export function garantirDonoDosDados(): boolean {
     try {
-        if (localStorage.getItem(DONO_KEY)) return;
-        const marca = marcaDoProvedorAtivo();
-        if (marca) localStorage.setItem(DONO_KEY, marca);
+        registrarUso();
+        return gravarDono(marcaDoProvedorAtivo());
     } catch {
-        // sem dono gravado tudo segue nas chaves originais
+        return false;
+    }
+}
+
+/** Segunda tentativa do dono depois da troca, com a marca de ANTES dela. */
+export function garantirDonoDe(marca: string | null): boolean {
+    try {
+        return gravarDono(marca);
+    } catch {
+        return false;
     }
 }
 
@@ -279,27 +322,71 @@ export function migrateScopeOnce(): void {
 // Provedor que mudou de endereço: oferecer trazer os dados do outro (uma vez)
 // ---------------------------------------------------------------------------
 
-/** O que vale trazer: favoritos, listas e progresso. Lembretes e ocultos ficam: são de canais do outro provedor. */
+/**
+ * O que vale trazer quando a pessoa diz que é o mesmo provedor: favoritos,
+ * listas, progresso, o selo de episódios novos, lembretes e o que os pais
+ * ocultaram (antes da separação a ocultação sobrevivia à troca de endereço).
+ */
 const BASES_DA_HERANCA = [
     'neostream_favorites', 'neostream_watch_later', 'neostream_lists',
     'neostream_fav_channel_order', 'neostream_movie_progress', 'neostream_series_progress',
+    'neostream_hidden_channels', 'neostream_hidden_categories', 'neostream_reminders',
+    'neostream_series_lastmod',
 ];
 
-function chavesComDado(deMarca: string | null): string[] {
+/**
+ * "Provedor vazio" não conta lembrete: o app arma e dispara lembretes sozinho
+ * (um aviso aberto antes de a pessoa responder não pode matar a pergunta).
+ */
+const BASES_DO_VAZIO = BASES_DA_HERANCA.filter(base => base !== 'neostream_reminders');
+
+const vazio = (valor: string | null) => !valor || valor === '[]' || valor === '{}';
+
+/** Chaves com conteúdo de verdade deste provedor (o dono guarda as sem marca). */
+function chavesComDado(marca: string, bases: readonly string[] = BASES_DA_HERANCA): string[] {
+    const dono = donoDosDados();
     const achadas: string[] = [];
     try {
         for (let i = 0; i < localStorage.length; i++) {
             const nome = localStorage.key(i);
             if (!nome) continue;
             const p = partesDaChave(nome);
-            if (p.marca !== deMarca || !BASES_DA_HERANCA.includes(p.base)) continue;
-            const valor = localStorage.getItem(nome);
-            if (valor && valor !== '[]' && valor !== '{}') achadas.push(nome);
+            if (p.marca !== (marca === dono ? null : marca) || !bases.includes(p.base)) continue;
+            if (!vazio(localStorage.getItem(nome))) achadas.push(nome);
         }
     } catch {
         // sem leitura, sem oferta
     }
     return achadas;
+}
+
+/** Marcas que já deixaram dado ou rastro de uso, fora a do provedor ativo. */
+function marcasConhecidas(): Map<string, { em: number; nome: string }> {
+    const mapa = new Map<string, { em: number; nome: string }>();
+    const uso = readJson<Record<string, { em?: number; nome?: string }>>(USO_KEY, {});
+    for (const [marca, v] of Object.entries(uso)) mapa.set(marca, { em: v?.em ?? 0, nome: v?.nome ?? '' });
+    const dono = donoDosDados();
+    if (dono && !mapa.has(dono)) mapa.set(dono, { em: 0, nome: '' });
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const nome = localStorage.key(i);
+            const marca = nome ? partesDaChave(nome).marca : null;
+            if (marca && !mapa.has(marca)) mapa.set(marca, { em: 0, nome: '' });
+        }
+    } catch {
+        // fica com o que já achou
+    }
+    return mapa;
+}
+
+/** De onde vem a herança: o provedor usado mais recentemente (antes do atual) que tem dado. */
+export function origemDaHeranca(): { marca: string; nome: string } | null {
+    const atual = marcaDoProvedorAtivo();
+    if (!atual) return null;
+    const candidatas = Array.from(marcasConhecidas())
+        .filter(([marca]) => marca !== atual && chavesComDado(marca).length > 0)
+        .sort((x, y) => y[1].em - x[1].em);
+    return candidatas.length ? { marca: candidatas[0][0], nome: candidatas[0][1].nome } : null;
 }
 
 function jaPerguntou(marca: string): boolean {
@@ -316,19 +403,18 @@ function marcarPerguntada(marca: string): void {
         const lista: unknown = JSON.parse(localStorage.getItem(HERANCA_KEY) || '[]');
         const novos = Array.isArray(lista) ? lista : [];
         if (!novos.includes(marca)) novos.push(marca);
-        localStorage.setItem(HERANCA_KEY, JSON.stringify(novos));
+        writeJson(HERANCA_KEY, novos);
     } catch {
         // sem espaço: pergunta de novo na próxima abertura, sem dano
     }
 }
 
-/** Provedor ativo sem dado nenhum, e o dono tem favoritos ou progresso: vale perguntar (uma vez). */
+/** Provedor ativo sem dado nenhum e outro com dado: vale perguntar (uma vez). */
 export function devoOferecerHeranca(): boolean {
     const marca = marcaDoProvedorAtivo();
-    const dono = donoDosDados();
-    if (!marca || !dono || marca === dono || jaPerguntou(marca)) return false;
-    if (chavesComDado(marca).length > 0) return false;
-    return chavesComDado(null).length > 0;
+    if (!marca || !donoDosDados() || jaPerguntou(marca)) return false;
+    if (chavesComDado(marca, BASES_DO_VAZIO).length > 0) return false;
+    return origemDaHeranca() !== null;
 }
 
 /** Responde "não": não pergunta mais para este provedor. */
@@ -338,23 +424,38 @@ export function recusarHeranca(): void {
 }
 
 /**
- * Responde "sim": COPIA (nunca move) o dado do dono para o provedor ativo, de
- * todos os perfis. Sem espaço, devolve false e não marca como respondida.
+ * Responde "sim": COPIA (nunca move) o dado do provedor de origem para o ativo,
+ * de todos os perfis. Sem espaço, desfaz o que copiou nesta chamada, devolve
+ * false e não marca como respondida: o provedor segue vazio e a pergunta volta.
  */
 export function aceitarHeranca(): boolean {
-    const marca = marcaDoProvedorAtivo();
-    if (!marca) return false;
-    for (const origem of chavesComDado(null)) {
-        const destino = `${origem}${SUFIXO_PROVEDOR}${marca}`;
+    const atual = marcaDoProvedorAtivo();
+    const origem = origemDaHeranca();
+    if (!atual || !origem) return false;
+    const sufixo = atual === donoDosDados() ? '' : `${SUFIXO_PROVEDOR}${atual}`;
+    const feitas: Array<{ chave: string; antes: string | null }> = [];
+    const desfazer = () => {
+        for (const { chave, antes } of feitas.reverse()) {
+            if (antes === null) removeKey(chave);
+            else writeRaw(chave, antes);
+        }
+    };
+    for (const nome of chavesComDado(origem.marca)) {
+        const p = partesDaChave(nome);
+        const destino = `${p.base}${p.perfil !== null ? `${SUFFIX}${p.perfil}` : ''}${sufixo}`;
         try {
-            if (localStorage.getItem(destino) !== null) continue;
-            const valor = localStorage.getItem(origem) as string;
-            localStorage.setItem(destino, valor);
-            if (localStorage.getItem(destino) !== valor) return false;
+            const antes = localStorage.getItem(destino);
+            if (!vazio(antes)) continue; // já tem conteúdo próprio
+            if (!writeRaw(destino, localStorage.getItem(nome) as string).ok) {
+                desfazer();
+                return false;
+            }
+            feitas.push({ chave: destino, antes });
         } catch {
+            desfazer();
             return false;
         }
     }
-    marcarPerguntada(marca);
+    marcarPerguntada(atual);
     return true;
 }

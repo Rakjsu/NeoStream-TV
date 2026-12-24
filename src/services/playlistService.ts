@@ -4,7 +4,7 @@
 
 import { storage } from './storage';
 import { normalizarUrlDoServidor } from './api';
-import { garantirDonoDosDados } from './profileScope';
+import { garantirDonoDosDados, garantirDonoDe, marcaDoProvedorAtivo } from './profileScope';
 import { removeKey, writeJson } from './safeStorage';
 import type { Credentials } from '../types';
 
@@ -144,6 +144,7 @@ export const playlistService = {
     /** Registra (ou reaproveita) a playlist do login e a torna ativa. */
     registerFromLogin(credentials: Credentials): void {
         // O dado de hoje fica com o provedor de hoje, antes de o ativo mudar
+        const anterior = marcaDoProvedorAtivo();
         garantirDonoDosDados();
         const data = read();
         // Compara pela URL NORMALIZADA dos dois lados: entradas antigas
@@ -179,6 +180,11 @@ export const playlistService = {
         // do storage.credentials (gravado antes pelo Login): o app funciona,
         // só a lista de playlists fica sem a entrada
         write(data);
+        // Sem espaço para o dono lá em cima, tenta de novo com a marca de ANTES
+        // da troca (o write acima já podou o que era descartável). Sem
+        // anterior é o primeiro login: o dado que vier é deste provedor.
+        if (!garantirDonoDe(anterior)) return;
+        garantirDonoDosDados();
     },
 
     /** Ativa outra playlist e espelha na credencial única (o caller recarrega). */
@@ -186,7 +192,8 @@ export const playlistService = {
         const data = read();
         const entry = data.playlists.find(p => p.id === id);
         if (!entry) return false;
-        garantirDonoDosDados();
+        // Sem o dono gravado a troca mostraria no provedor novo o dado do atual
+        if (!garantirDonoDosDados()) return false;
         data.activeId = id;
         // Sem gravar a lista, NÃO troca a credencial: a lista e o espelho
         // apontariam para provedores diferentes depois do reload

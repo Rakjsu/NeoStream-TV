@@ -31,7 +31,7 @@ describe('HerancaDeProvedor', () => {
         const onDone = vi.fn();
         render(<HerancaDeProvedor onDone={onDone} />);
         await tecla(13);
-        expect(onDone).toHaveBeenCalled();
+        expect(onDone).toHaveBeenCalledWith(false);
         expect(storage.getFavorites()).toEqual([]);
         expect(devoOferecerHeranca()).toBe(false);
     });
@@ -40,10 +40,11 @@ describe('HerancaDeProvedor', () => {
         dois();
         const onDone = vi.fn();
         const { getByText } = render(<HerancaDeProvedor onDone={onDone} />);
+        expect(getByText(/de a\.tv/)).not.toBeNull(); // diz de onde vem
         await tecla(37);
         expect(getByText('Trazer tudo').className).toContain('tv-focused');
         await tecla(13);
-        expect(onDone).toHaveBeenCalled();
+        expect(onDone).toHaveBeenCalledWith(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
     });
 

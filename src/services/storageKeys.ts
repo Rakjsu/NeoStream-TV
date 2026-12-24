@@ -28,10 +28,20 @@ export const KEYS_CONTA = [
     'neostream_wizard_done',
     'neostream_scope_migrated',
     'neostream_scope_migrated_v2',
-    // Qual provedor é dono das chaves sem marca, e de quais já se perguntou da herança
+    'neostream_schema_version',
+] as const;
+
+/**
+ * Quem é dono das chaves de dado sem marca, quais provedores já ouviram a
+ * pergunta da herança e quando cada um foi usado. Ficam FORA da conta de
+ * propósito: o "Apagar conta e perfis" não leva favoritos e progresso, e sem o
+ * dono o próximo login adotaria as chaves sem marca (que são de outro
+ * provedor) como suas. Só deixam de valer quando o dado deixa de existir.
+ */
+export const KEYS_ESCOPO_PROVEDOR = [
     'neostream_data_owner',
     'neostream_heranca_perguntada',
-    'neostream_schema_version',
+    'neostream_provedores_usados',
 ] as const;
 
 /**
@@ -115,6 +125,7 @@ export const SUFIXO_PROVEDOR = '__v_';
 /** Toda chave conhecida — usada em conferências e no diagnóstico. */
 export const TODAS_AS_BASES: readonly string[] = [
     ...KEYS_CONTA,
+    ...KEYS_ESCOPO_PROVEDOR,
     ...KEYS_PROGRESSO,
     ...KEYS_LISTAS,
     ...KEYS_PREFERENCIAS,
