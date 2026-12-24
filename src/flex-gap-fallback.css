@@ -23,10 +23,6 @@ html.no-flex-gap .app-loading > * + * {
     margin-top: var(--spacing-lg);
 }
 
-html.no-flex-gap .placeholder-page > * + * {
-    margin-top: var(--spacing-md);
-}
-
 /* ---- components/CategoryMenu.css ---- */
 
 html.no-flex-gap .category-toggle-btn > * + * {
@@ -118,12 +114,7 @@ html.no-flex-gap .pm-form > * + * {
     margin-top: 16px;
 }
 
-html.no-flex-gap .pm-modal-buttons > * + *,
-html.no-flex-gap .pm-pin-buttons > * + * {
-    margin-left: 12px;
-}
-
-html.no-flex-gap .pm-pin-input-container > * + * {
+html.no-flex-gap .pm-modal-buttons > * + * {
     margin-left: 12px;
 }
 
@@ -156,10 +147,6 @@ html.no-flex-gap .controls-right > * + * {
     margin-left: 12px;
 }
 
-html.no-flex-gap .volume-control > * + * {
-    margin-left: 8px;
-}
-
 html.no-flex-gap .live-badge > * + * {
     margin-left: 6px;
 }
@@ -173,10 +160,6 @@ html.no-flex-gap .quality-menu-header > * + * {
 }
 
 /* ---- index.css ---- */
-
-html.no-flex-gap .tv-button > * + * {
-    margin-left: var(--spacing-sm);
-}
 
 /* ---- pages/Favorites.css ---- */
 
@@ -247,11 +230,11 @@ html.no-flex-gap .channel-preview .live-badge > * + * {
     margin-left: 6px;
 }
 
-html.no-flex-gap .preview-actions > * + * {
+html.no-flex-gap .channel-preview .preview-actions > * + * {
     margin-left: 12px;
 }
 
-html.no-flex-gap .play-button > * + * {
+html.no-flex-gap .channel-preview .play-button > * + * {
     margin-left: 8px;
 }
 
@@ -273,10 +256,6 @@ html.no-flex-gap .loading-dots > * + * {
 
 html.no-flex-gap .livetv-skeleton-card > * + * {
     margin-left: 12px;
-}
-
-html.no-flex-gap .retry-button > * + * {
-    margin-left: 8px;
 }
 
 /* ---- pages/Login.css ---- */
@@ -315,23 +294,6 @@ html.no-flex-gap .login-hint span > * + * {
 }
 
 /* ---- pages/Movies.css ---- */
-
-html.no-flex-gap .movies-search-container > * + * {
-    margin-left: 12px;
-}
-
-html.no-flex-gap .movies-categories > * + * {
-    margin-left: 8px;
-}
-
-html.no-flex-gap .movie-preview-panel > * + * {
-    margin-left: 24px;
-}
-
-html.no-flex-gap .preview-meta > * {
-    margin-right: 8px;
-    margin-bottom: 8px;
-}
 
 html.no-flex-gap .movies-hints > * + * {
     margin-left: 32px;
@@ -378,18 +340,6 @@ html.no-flex-gap .mylist-hints > * + * {
 }
 
 /* ---- pages/Series.css ---- */
-
-html.no-flex-gap .series-search-container > * + * {
-    margin-left: 12px;
-}
-
-html.no-flex-gap .series-categories > * + * {
-    margin-left: 8px;
-}
-
-html.no-flex-gap .series-preview-panel > * + * {
-    margin-left: 24px;
-}
 
 html.no-flex-gap .series-hints > * + * {
     margin-left: 32px;

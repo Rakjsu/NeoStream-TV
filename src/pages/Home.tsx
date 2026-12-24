@@ -74,6 +74,9 @@ interface ContentCounts {
 
 export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nenhum card da Home fica aceso: dois itens
+    // com realce ao mesmo tempo escondem onde a pessoa está
+    const noConteudo = focusZone === 'content';
     // Seções desligadas nas Configurações: a Home também as esconde (cartão,
     // atalho, fileiras) e não baixa o catálogo delas
     const [secoes] = useState(() => sectionVisibility.get());
@@ -536,14 +539,14 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         ...(secoes.tv ? [{ id: 'live', classe: 'stat-card-live', icone: '📺', rotulo: 'Canais', total: counts.live }] : []),
         ...(secoes.vod ? [
             { id: 'movies', classe: 'stat-card-vod', icone: '🎬', rotulo: 'Filmes', total: counts.vod },
-            { id: 'series', classe: 'stat-card-series', icone: '📺', rotulo: 'Séries', total: counts.series },
+            { id: 'series', classe: 'stat-card-series', icone: '🍿', rotulo: 'Séries', total: counts.series },
         ] : []),
     ];
     const quickItems = [
         ...(secoes.tv ? [{ id: 'live', icone: '🔴', rotulo: 'TV ao Vivo' }] : []),
         ...(secoes.vod ? [
             { id: 'movies', icone: '🎥', rotulo: 'Filmes' },
-            { id: 'series', icone: '📺', rotulo: 'Séries' },
+            { id: 'series', icone: '🍿', rotulo: 'Séries' },
         ] : []),
         { id: 'favorites', icone: '❤️', rotulo: 'Favoritos' },
         { id: 'settings', icone: '⚙️', rotulo: 'Configurações' },
@@ -952,7 +955,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 {statCards.map((card, index) => (
                     <button
                         key={card.id}
-                        className={`stat-card ${card.classe} ${focusedSection === sectionIndex('stats') && focusedItem === index ? 'tv-focused' : ''}`}
+                        className={`stat-card ${card.classe} ${noConteudo && focusedSection === sectionIndex('stats') && focusedItem === index ? 'tv-focused' : ''}`}
                         onClick={() => onNavigate?.(card.id)}
                     >
                         <div className="stat-icon">{card.icone}</div>
@@ -994,7 +997,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 return (
                                     <button
                                         key={key}
-                                        className={`content-card ${focusedSection === sectionIndex('continue') && focusedItem === index ? 'tv-focused' : ''}`}
+                                        className={`content-card ${noConteudo && focusedSection === sectionIndex('continue') && focusedItem === index ? 'tv-focused' : ''}`}
                                         onClick={() => void playContinueItem(item)}
                                     >
                                         <div className="card-image card-image-poster">
@@ -1028,7 +1031,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             {seedRow.itens.map((item, index) => (
                                 <button
                                     key={getId(item)}
-                                    className={`content-card ${focusedSection === sectionIndex('seed') && focusedItem === index ? 'tv-focused' : ''}`}
+                                    className={`content-card ${noConteudo && focusedSection === sectionIndex('seed') && focusedItem === index ? 'tv-focused' : ''}`}
                                     onClick={() => openDetail(item)}
                                 >
                                     <div className="card-image card-image-poster">
@@ -1049,7 +1052,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             {topItems.map((item, index) => (
                                 <button
                                     key={getId(item)}
-                                    className={`content-card top10-card ${focusedSection === sectionIndex('top10') && focusedItem === index ? 'tv-focused' : ''}`}
+                                    className={`content-card top10-card ${noConteudo && focusedSection === sectionIndex('top10') && focusedItem === index ? 'tv-focused' : ''}`}
                                     onClick={() => openDetail(item)}
                                 >
                                     <span className="top10-rank">{index + 1}</span>
@@ -1071,11 +1074,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             {newEpisodesList.map((s, index) => (
                                 <button
                                     key={s.series_id}
-                                    className={`content-card ${focusedSection === sectionIndex('newepisodes') && focusedItem === index ? 'tv-focused' : ''}`}
+                                    className={`content-card ${noConteudo && focusedSection === sectionIndex('newepisodes') && focusedItem === index ? 'tv-focused' : ''}`}
                                     onClick={() => openDetail(s)}
                                 >
                                     <div className="card-image card-image-poster">
-                                        <CardCapa src={s.cover} alt={s.name} icon="📺" />
+                                        <CardCapa src={s.cover} alt={s.name} icon="🍿" />
                                         {!episodiosVistos.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
                                     </div>
                                     <div className="card-title">{s.name}</div>
@@ -1095,7 +1098,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         {recommendations.map((item, index) => (
                             <button
                                 key={getId(item)}
-                                className={`content-card ${focusedSection === sectionIndex('recommendations') && focusedItem === index ? 'tv-focused' : ''}`}
+                                className={`content-card ${noConteudo && focusedSection === sectionIndex('recommendations') && focusedItem === index ? 'tv-focused' : ''}`}
                                 onClick={() => openDetail(item)}
                             >
                                 <div className="card-image card-image-poster">
@@ -1116,11 +1119,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         {recentSeries.map((series, index) => (
                             <button
                                 key={series.series_id}
-                                className={`content-card ${focusedSection === sectionIndex('series') && focusedItem === index ? 'tv-focused' : ''}`}
+                                className={`content-card ${noConteudo && focusedSection === sectionIndex('series') && focusedItem === index ? 'tv-focused' : ''}`}
                                 onClick={() => openDetail(series)}
                             >
                                 <div className="card-image card-image-poster">
-                                    <CardCapa src={series.cover} alt={series.name} icon="📺" />
+                                    <CardCapa src={series.cover} alt={series.name} icon="🍿" />
                                 </div>
                                 <div className="card-title">{series.name}</div>
                             </button>
@@ -1138,7 +1141,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         {recentMovies.map((movie, index) => (
                             <button
                                 key={movie.stream_id}
-                                className={`content-card ${focusedSection === sectionIndex('movies') && focusedItem === index ? 'tv-focused' : ''}`}
+                                className={`content-card ${noConteudo && focusedSection === sectionIndex('movies') && focusedItem === index ? 'tv-focused' : ''}`}
                                 onClick={() => openDetail(movie)}
                             >
                                 <div className="card-image card-image-poster">
@@ -1159,7 +1162,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     {quickItems.map((atalho, index) => (
                         <button
                             key={atalho.id}
-                            className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === index ? 'tv-focused' : ''}`}
+                            className={`quick-item ${noConteudo && focusedSection === sectionIndex('quick') && focusedItem === index ? 'tv-focused' : ''}`}
                             onClick={() => atalho.id === 'roulette' ? surpriseMe() : onNavigate?.(atalho.id)}
                         >
                             <span className="quick-icon">{atalho.icone}</span>

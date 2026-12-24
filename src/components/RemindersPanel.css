@@ -37,7 +37,7 @@
 .reminders-channel {
     min-width: 190px;
     max-width: 190px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -55,7 +55,7 @@
 }
 
 .reminders-badge-hint {
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     font-size: 16px;
     white-space: nowrap;
 }

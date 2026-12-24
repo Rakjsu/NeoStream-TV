@@ -595,7 +595,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
                         return (
                             <div
                                 key={profile.id}
-                                className={`pm-profile-card ${isActive ? 'active' : ''} ${isFocused ? 'focused' : ''}`}
+                                className={`pm-profile-card ${isActive ? 'active' : ''} ${isFocused ? 'focused' : ''} ${isFocused && cardZone !== 'card' ? 'sub-foco' : ''}`}
                                 onClick={() => {
                                     setFocusedIndex(index);
                                     if (isActive && !escolhendo) {

@@ -322,6 +322,40 @@ for (const { caminho, linhas } of fontes) {
     });
 }
 
+// ---- @keyframes com o mesmo nome e conteúdo diferente ----
+// O nome é global no bundle e vale a ÚLTIMA definição: o logo das boas-vindas
+// piscava inteiro porque o `pulse` do player (opacidade) vencia o da tela, e o
+// ponto da categoria ativa encolhia pela mesma razão. Cópia IDÊNTICA não faz mal
+// (spin, shimmer, fadeIn); o que o guarda barra é a que DIFERE.
+function corpoDoKeyframes(texto, abre) {
+    let fundo = 1;
+    let i = abre;
+    while (fundo > 0 && i < texto.length) {
+        if (texto[i] === '{') fundo++;
+        else if (texto[i] === '}') fundo--;
+        i++;
+    }
+    return texto.slice(abre, i - 1).replace(/\s+/g, '');
+}
+const keyframes = new Map();
+for (const caminho of lista) {
+    const curto = relative(root, caminho).replace(/\\/g, '/');
+    const texto = readFileSync(caminho, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of texto.matchAll(/@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{/g)) {
+        const corpo = corpoDoKeyframes(texto, m.index + m[0].length);
+        if (!keyframes.has(m[1])) keyframes.set(m[1], []);
+        keyframes.get(m[1]).push({ curto, corpo });
+    }
+}
+for (const [nome, defs] of keyframes) {
+    if (new Set(defs.map(d => d.corpo)).size > 1) {
+        erros.push(
+            `@keyframes ${nome} definido com conteúdo diferente em ${defs.map(d => d.curto).join(', ')}\n`
+            + '      → o nome é global no bundle e vale o último: dê a cada tela o seu (ex.: welcomeLogoPulse)'
+        );
+    }
+}
+
 console.log(`CSS conferido contra Chromium ${CHROMIUM_ALVO}: ${fontes.length} arquivo(s).`);
 if (erros.length > 0) {
     console.error(`\n${erros.length} problema(s) de compatibilidade:\n`);

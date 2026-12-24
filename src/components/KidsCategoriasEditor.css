@@ -72,7 +72,7 @@
 .kids-cats-onde {
     margin: 0 20px;
     font-size: 20px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     white-space: nowrap;
 }
 
@@ -83,7 +83,7 @@
 }
 
 .kids-cats-linha.bloqueada .kids-cats-estado {
-    color: rgba(255, 255, 255, 0.65);
+    color: var(--text-secondary);
 }
 
 .kids-cats-aviso {
@@ -95,5 +95,5 @@
 .kids-cats-dica {
     margin-top: 18px;
     font-size: 20px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
 }

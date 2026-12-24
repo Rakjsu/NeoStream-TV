@@ -102,7 +102,7 @@
 }
 
 /* Dot pulse */
-@keyframes dotPulse {
+@keyframes categoryDotPulse {
 
     0%,
     100% {
@@ -275,7 +275,7 @@
 
 .header-content p {
     margin: 0;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 16px;
     font-weight: 500;
 }
@@ -448,7 +448,6 @@
     animation: borderGlow 2s ease infinite;
 }
 
-
 .category-name {
     flex: 1;
 }
@@ -460,39 +459,30 @@
     border-radius: 50%;
     background: #fbbf24;
     box-shadow: 0 0 12px rgba(251, 191, 36, 0.8);
-    animation: dotPulse 2s ease-in-out infinite;
+    animation: categoryDotPulse 2s ease-in-out infinite;
 }
 
-/* Loading state */
-.category-loading {
-    padding: 48px 24px;
-    text-align: center;
-}
-
-.category-loading-spinner {
-    width: 48px;
-    height: 48px;
-    margin: 0 auto 16px;
-    border-radius: 50%;
-    border: 3px solid rgba(59, 130, 246, 0.2);
-    border-top-color: #3b82f6;
-    animation: spin 1s linear infinite;
-}
-
-.category-loading p {
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 14px;
-    font-weight: 500;
-}
 /* Foco de D-pad (TV) */
 .category-toggle-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.08);
 }
 
 .category-item.tv-focused {
     background: rgba(var(--ns-accent-rgb), 0.25);
-    box-shadow: inset 0 0 0 2px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: inset 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9);
+}
+
+/* Escolhida E focada: o anel é o de destaque (a pulsação amarela vencia o anel) */
+.category-item.selected.tv-focused {
+    border-color: var(--ns-accent);
+    box-shadow: inset 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9);
+    animation: none;
+}
+
+.category-item.selected.tv-focused::before {
+    background: none;
+    animation: none;
 }
 
 /* Categoria oculta (item 16) */
@@ -503,7 +493,7 @@
 .category-item.category-hidden .category-name::after {
     content: " (oculta)";
     font-size: 16px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
 }
 
 /* Alvo de mouse pra ocultar categoria (item 16) */

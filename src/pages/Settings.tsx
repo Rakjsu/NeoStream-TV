@@ -771,7 +771,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     }
 
     return (
-        <div className="settings-page">
+        <div className={`settings-page${appFocusZone !== 'content' ? ' sem-foco' : ''}`}>
             <div className="settings-panel">
                 <header className="settings-header">
                     <span className="settings-kicker">Configurações</span>
