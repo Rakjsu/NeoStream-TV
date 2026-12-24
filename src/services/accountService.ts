@@ -13,6 +13,11 @@ const SNOOZE_MS = 24 * 60 * 60 * 1000;
 /** A partir daqui a Home avisa que a lista está para vencer */
 export const EXPIRY_WARN_DAYS = 7;
 
+/** Quem é a conta: o adiamento do aviso vale só para ela. */
+function contaDe(info: AccountInfo | null): string {
+    return `${info?.username ?? ''}|${info?.serverUrl ?? ''}`;
+}
+
 export interface AccountInfo {
     /** A conexão acabou em HTTP mesmo tendo sido pedida em HTTPS? */
     inseguro?: boolean;
@@ -115,11 +120,17 @@ export const accountService = {
         try {
             const raw = localStorage.getItem(SNOOZE_KEY);
             if (raw) {
-                const snooze = JSON.parse(raw) as { until?: number; forExpiresAt?: number };
+                const snooze = JSON.parse(raw) as { until?: number; forExpiresAt?: number | null; situacao?: string; conta?: string };
                 // O adiamento vale pra AQUELA conta: trocar de playlist (ou
                 // renovar) muda a validade e o aviso da nova conta tem que
                 // aparecer, mesmo dentro das 24h do adiamento anterior
-                const sameAccount = snooze.forExpiresAt === info?.expiresAt;
+                // Conta bloqueada ou vencida sem data tem expiresAt null: a data
+                // não distingue duas listas nem "vence em 5 dias" de "bloqueada".
+                // Registro antigo (sem situacao/conta) só vale para 'vencendo'.
+                const situacao = accountService.situacao(info);
+                const sameAccount = snooze.forExpiresAt === (info?.expiresAt ?? null)
+                    && (snooze.situacao ?? 'vencendo') === situacao
+                    && (snooze.conta === undefined || snooze.conta === contaDe(info));
                 if (sameAccount && Number(snooze.until) > Date.now()) return false;
             }
         } catch {
@@ -135,6 +146,8 @@ export const accountService = {
             localStorage.setItem(SNOOZE_KEY, JSON.stringify({
                 until: Date.now() + SNOOZE_MS,
                 forExpiresAt: info?.expiresAt ?? null,
+                situacao: accountService.situacao(info),
+                conta: contaDe(info),
             }));
         } catch {
             // se não der pra gravar, o aviso volta no próximo boot
