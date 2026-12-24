@@ -386,7 +386,7 @@
 
 .pm-label {
     color: rgba(255, 255, 255, 0.8);
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 600;
 }
 
@@ -564,12 +564,12 @@
 
 .pm-delete-warning {
     color: #f87171;
-    font-size: 14px;
+    font-size: 16px;
 }
 /* Remover PIN (fase 4) */
 .pm-pin-remove-note {
     color: #f87171;
-    font-size: 14px;
+    font-size: 16px;
     margin: 4px 0 0;
 }
 
@@ -598,6 +598,6 @@
 .pm-hint {
     margin: 6px 0 0;
     color: var(--text-muted);
-    font-size: 14px;
+    font-size: 16px;
     text-align: center;
 }

@@ -186,6 +186,12 @@ function conferir(focoEsperado: number, passo: string, aVistaAcima = FILEIRAS_A_
 }
 
 describe('TV ao vivo — a grade de canais tem teto de cards montados (T080)', () => {
+    it('a grade recebe o número de colunas da constante do D-pad (o CSS lê esta variável)', async () => {
+        await montar();
+        const grade = document.querySelector('.channels-grid') as HTMLElement;
+        expect(grade.style.getPropertyValue('--ns-colunas-grade')).toBe(String(COLUNAS_DA_GRADE));
+    });
+
     it('de saída, a primeira tela inteira de canais está montada', async () => {
         await montar();
         const indices = new Set(cards().map(indiceDoCard));

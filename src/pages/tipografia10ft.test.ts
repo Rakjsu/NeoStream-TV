@@ -223,6 +223,8 @@ const MENU_DE_CATEGORIAS = `
 const PERFIS = `
 <div class="pm-container"><div class="pm-profile-card"><div class="pm-active-badge">Ativo</div>
   <div class="pm-pin-indicator">🔒 PIN</div>
+  <label class="pm-label">Nome do Perfil</label><p class="pm-delete-warning">Excluir</p>
+  <p class="pm-pin-remove-note">Remover PIN</p><p class="pm-hint">Dica</p>
   <div class="pm-actions"><button class="pm-btn pm-btn-edit">Editar</button></div></div>
   <div class="pm-add-card"><span class="pm-add-label">Adicionar Perfil</span></div></div>`;
 
@@ -334,6 +336,10 @@ const PISOS: Array<[string, string, number]> = [
     ['perfis', '.pm-container .pm-btn', SELO],
     ['perfis', '.pm-container .pm-add-label', SELO],
     ['perfis', '.pm-container .pm-active-badge', SELO],
+    ['perfis', '.pm-container .pm-label', SELO],
+    ['perfis', '.pm-container .pm-delete-warning', SELO],
+    ['perfis', '.pm-container .pm-pin-remove-note', SELO],
+    ['perfis', '.pm-container .pm-hint', SELO],
     ['assistente', '.wizard-overlay .wizard-step', SELO],
     ['assistente', '.wizard-overlay .wizard-done', SELO],
     ['home', '.home-page .home-subtitle', SELO],

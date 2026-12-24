@@ -185,7 +185,7 @@
 .movie-title {
     /* Duas linhas em altura fixa, como o título do pôster da Home: o nome
        aparece quase inteiro e useJanelaDaGrade supõe fileiras iguais */
-    padding: 10px 4px 0;
+    padding: 10px 14px 0;
     font-size: 18px;
     line-height: 1.25;
     height: 55px;
