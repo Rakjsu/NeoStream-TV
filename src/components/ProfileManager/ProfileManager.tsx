@@ -57,7 +57,7 @@ const ROTULO_ACAO: Record<AcaoPerfil, string> = {
 };
 
 export function ProfileManager({ onClose, onProfileSwitched, escolher }: ProfileManagerProps) {
-    const escolhendo = !!escolher;
+    const escolhendo = !!escolhendo;
     const [profiles, setProfiles] = useState<Profile[]>([]);
     const [activeProfile, setActiveProfile] = useState<Profile | null>(null);
     const [mode, setMode] = useState<ModalMode>('list');
@@ -292,11 +292,11 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             // O perfil ATIVO não pode ser excluído (nem o Kids, nem o último):
             // deixar o sub-foco chegar num botão desabilitado dá uma tecla que
             // não responde — pior que não ter o botão.
-            const podeExcluir = !escolher && !!perfilFocado
+            const podeExcluir = !escolhendo && !!perfilFocado
                 && perfilFocado.id !== activeProfile?.id
                 && profiles.length > 1
                 && (!perfilFocado.isKids || kidsCount > 1);
-            const podeEditar = !escolher && !!perfilFocado && !perfilFocado.isKids;
+            const podeEditar = !escolhendo && !!perfilFocado && !perfilFocado.isKids;
 
             if (direction === 'left' || direction === 'right') {
                 const ordem: Array<'card' | 'edit' | 'delete'> = ['card'];
@@ -319,7 +319,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             // pra onde ir — nem o sub-foco (Editar/Excluir) se mexe.
             if (direction === 'down' && !closeButtonFocused) return;
             // Sem X na escolha: ↑ não tem para onde subir
-            if (escolher && direction === 'up') return;
+            if (escolhendo && direction === 'up') return;
             // Sair do card zera o sub-foco: voltar depois e cair no "Excluir"
             // seria uma surpresa desagradável
             setCardZone('card');
@@ -388,7 +388,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             }
         }
     }, [mode, totalItems, editFocusZone, avatarFocusIndex, closeButtonFocused, focusedIndex,
-        editingProfile, profiles, cardZone, activeProfile, formPin, kidsCount, opcoesAvatar]);
+        editingProfile, profiles, cardZone, activeProfile, formPin, kidsCount, opcoesAvatar, escolhendo]);
 
     const handleDeleteProfile = useCallback(() => {
         if (!deleteTarget) return;
@@ -447,7 +447,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
                     return;
                 }
 
-                if (isActive && !escolher) {
+                if (isActive && !escolhendo) {
                     // Active profile - open edit mode (unless it's Kids profile)
                     if (!profile.isKids) {
                         startEdit(profile);
@@ -505,7 +505,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
         }
     }, [mode, closeButtonFocused, focusedIndex, profiles, activeProfile, onClose, editFocusZone,
         buttonFocusIndex, avatarFocusIndex, startEdit, handleCreateProfile, handleEditProfile,
-        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete, opcoesAvatar]);
+        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete, opcoesAvatar, escolhendo]);
 
     const handleBack = useCallback(() => {
         if (mode === 'list') {
@@ -563,7 +563,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             {/* Header */}
             <div className="pm-header">
                 <h1 className="pm-title">{escolher ? 'Quem está assistindo?' : 'Gerenciar Perfis'}</h1>
-                {!escolher && (
+                {!escolhendo && (
                     <button
                         className={`pm-close-btn ${closeButtonFocused ? 'focused' : ''}`}
                         onClick={onClose}
@@ -589,7 +589,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
                                 className={`pm-profile-card ${isActive ? 'active' : ''} ${isFocused ? 'focused' : ''}`}
                                 onClick={() => {
                                     setFocusedIndex(index);
-                                    if (isActive && !escolher) {
+                                    if (isActive && !escolhendo) {
                                         // Active profile - open edit (unless Kids)
                                         if (!profile.isKids) {
                                             startEdit(profile);
@@ -621,7 +621,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
                                 )}
 
                                 {/* Kids: só Excluir, e só quando sobra outro Kids */}
-                                {!escolher && (!profile.isKids || kidsCount > 1) && (
+                                {!escolhendo && (!profile.isKids || kidsCount > 1) && (
                                     <div className="pm-actions">
                                         {!profile.isKids && (
                                             <button
@@ -645,7 +645,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
                     })}
 
                     {/* Add New Profile Card */}
-                    {!escolher && profiles.length < 5 && (
+                    {!escolhendo && profiles.length < 5 && (
                         <button
                             className={`pm-add-card ${!closeButtonFocused && focusedIndex === profiles.length ? 'focused' : ''}`}
                             onClick={() => {
