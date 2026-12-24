@@ -166,7 +166,7 @@
     color: rgba(255, 255, 255, 0.8);
     font-size: 14px;
     font-weight: 500;
-    animation: pulse 1.5s ease-in-out infinite;
+    animation: playerPulse 1.5s ease-in-out infinite;
 }
 
 /* Central Play Button */
@@ -408,47 +408,6 @@
     transform: scale(0.95);
 }
 
-/* Volume Control */
-.volume-control {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.volume-slider {
-    width: 0;
-    opacity: 0;
-    transition: all 0.3s ease;
-    appearance: none;
-    height: 5px;
-    background: rgba(255, 255, 255, 0.3);
-    border-radius: 3px;
-    outline: none;
-}
-
-.volume-control:hover .volume-slider {
-    width: 80px;
-    opacity: 1;
-}
-
-.volume-slider::-webkit-slider-thumb {
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    background: white;
-    border-radius: 50%;
-    cursor: pointer;
-}
-
-.volume-slider::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    background: white;
-    border-radius: 50%;
-    cursor: pointer;
-    border: none;
-}
-
 /* Time Display */
 .time-display {
     color: white;
@@ -478,10 +437,10 @@
     height: 8px;
     border-radius: 50%;
     background: white;
-    animation: pulse 1.5s ease-in-out infinite;
+    animation: playerPulse 1.5s ease-in-out infinite;
 }
 
-@keyframes pulse {
+@keyframes playerPulse {
 
     0%,
     100% {

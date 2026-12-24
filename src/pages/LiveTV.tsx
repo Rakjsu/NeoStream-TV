@@ -74,6 +74,8 @@ type ItemDoCabecalho = 'search' | 'menu' | ItemDaBarra;
 
 export function LiveTV() {
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da tela fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [streams, setStreams] = useState<LiveStream[]>([]);
@@ -508,7 +510,7 @@ export function LiveTV() {
         ? achadoNoCabecalho
         : Math.min(focoDoCabecalho.indice, headerItems.length - 1);
     const focarCabecalho = (indice: number) => setFocoDoCabecalho({ nome: headerItems[indice], indice });
-    const cabecalhoFocado = (item: ItemDoCabecalho) => focusArea === 'categories' && headerItems[headerIndex] === item;
+    const cabecalhoFocado = (item: ItemDoCabecalho) => noConteudo && focusArea === 'categories' && headerItems[headerIndex] === item;
     const itemDaBarraFocado = focusArea === 'categories' ? headerItems[headerIndex] : null;
     // Nome do botão focado, com o estado: os botões são só desenho e o title
     // é dica de mouse (item 38)
@@ -539,7 +541,7 @@ export function LiveTV() {
     const previewOrder = [...previewItems as string[], ...selectedVariants.map(v => `v:${v.stream_id}`)];
     // Botão que sumiu (variante, Reiniciar) devolve o foco ao Assistir
     const safePreviewFocus = previewOrder.includes(previewFocus) ? previewFocus : 'play';
-    const previewFocused = (key: string) => focusArea === 'preview' && safePreviewFocus === key;
+    const previewFocused = (key: string) => noConteudo && focusArea === 'preview' && safePreviewFocus === key;
     // O botão focado sumiu: guarda o 'play' no estado, não só no cálculo. Se
     // ficasse 'restart' guardado, o foco pularia sozinho para ele quando o
     // botão voltasse (um guia que falhou e depois chegou)
@@ -1378,7 +1380,7 @@ export function LiveTV() {
                             return (
                             <div
                                 key={stream.stream_id}
-                                className={`channel-card ${focusArea === 'channels' && safeChannelIndex === index ? 'tv-focused' : ''} ${selectedChannel?.stream_id === stream.stream_id ? 'selected' : ''}`}
+                                className={`channel-card ${noConteudo && focusArea === 'channels' && safeChannelIndex === index ? 'tv-focused' : ''} ${selectedChannel?.stream_id === stream.stream_id ? 'selected' : ''}`}
                                 onClick={() => setSelectedChannel(stream)}
                                 style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
                             >
