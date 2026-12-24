@@ -115,11 +115,19 @@ function piscarFocado(): void {
     });
 }
 
+// A tecla que está sendo tratada é auto-repeat (OK segurado)? Lido de dentro de
+// onEnter por quem não pode agir em repetição (ex.: alternar uma permissão).
+let teclaEmRepeticao = false;
+export function teclaAtualRepete(): boolean {
+    return teclaEmRepeticao;
+}
+
 export function useTVNavigation(options: UseTVNavigationOptions = {}) {
     const { onNavigate, onAction, onBack, onEnter, onPage, enabled = true } = options;
 
     const handleKeyDown = useCallback((event: KeyboardEvent) => {
         if (!enabled) return;
+        teclaEmRepeticao = event.repeat === true;
 
                 // Ignore events if user is currently focused on an input/textarea
         // This allows the native TV keyboard (IME) to handle Backspace, Left, Right, etc.

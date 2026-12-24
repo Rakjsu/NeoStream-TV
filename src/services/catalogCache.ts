@@ -241,6 +241,22 @@ export function clearCatalogCache(): void {
     }
 }
 
+/** Campos que o filtro Kids lê, só quando mudam a decisão: ausência já vale como
+ *  "não adulto" e "sem categoria extra". Painel que manda is_adult 0 e
+ *  category_ids repetindo a categoria em TODO item encheria o cache à toa, e
+ *  quem está perto do teto perderia a abertura instantânea. */
+type MarcaDeAdulto = { is_adult?: number | string | boolean; category_ids?: Array<number | string> };
+function marcaDeAdulto(item: MarcaDeAdulto & { category_id?: string }): MarcaDeAdulto {
+    const marca: MarcaDeAdulto = {};
+    const adulto = item.is_adult;
+    if (adulto === 1 || adulto === true || adulto === '1' || adulto === 'true') marca.is_adult = adulto;
+    if (Array.isArray(item.category_ids)) {
+        const extras = item.category_ids.filter(id => String(id) !== String(item.category_id));
+        if (extras.length > 0) marca.category_ids = extras;
+    }
+    return marca;
+}
+
 // ---- Podas por tipo ----
 // Só os campos que a grade e a navegação usam. O resto (plot, cast, backdrop)
 // vem do fetch real, que chega logo atrás.
@@ -251,8 +267,10 @@ export type CachedLiveStream = ReturnType<typeof trimLive>;
 export function trimLive(stream: {
     num: number; name: string; stream_id: number; stream_icon: string;
     category_id: string; epg_channel_id: string; tv_archive: number;
+    is_adult?: number | string | boolean; category_ids?: Array<number | string>;
 }) {
     return {
+        ...marcaDeAdulto(stream),
         num: stream.num,
         name: stream.name,
         stream_id: stream.stream_id,
@@ -277,8 +295,10 @@ export function trimVod(stream: {
     num: number; name: string; stream_id: number; stream_icon: string; category_id: string;
     rating: string; rating_5based: number; added: string; container_extension: string;
     release_date?: string; tmdb_id?: string;
+    is_adult?: number | string | boolean; category_ids?: Array<number | string>;
 }) {
     return {
+        ...marcaDeAdulto(stream),
         num: stream.num,
         name: stream.name,
         stream_id: stream.stream_id,
@@ -302,8 +322,10 @@ export function trimSeries(series: {
     num: number; name: string; series_id: number; cover: string; category_id: string;
     rating: string; rating_5based: number; last_modified: string;
     release_date?: string; tmdb_id?: string;
+    is_adult?: number | string | boolean; category_ids?: Array<number | string>;
 }) {
     return {
+        ...marcaDeAdulto(series),
         num: series.num,
         name: series.name,
         series_id: series.series_id,

@@ -9,6 +9,9 @@ export interface LiveStream {
   epg_channel_id: string;
   added: string;
   category_id: string;
+  /** Painéis Xtream/XUI costumam mandar; o filtro Kids usa quando vem */
+  is_adult?: number | string | boolean;
+  category_ids?: Array<number | string>;
   custom_sid: string;
   tv_archive: number;
   direct_source: string;
@@ -26,6 +29,8 @@ export interface VODStream {
   direct_source: string;
   added: string;
   category_id: string;
+  is_adult?: number | string | boolean;
+  category_ids?: Array<number | string>;
   rating: string;
   rating_5based: number;
   backdrop_path: string[];
@@ -59,6 +64,8 @@ export interface Series {
   youtube_trailer: string;
   episode_run_time: string;
   category_id: string;
+  is_adult?: number | string | boolean;
+  category_ids?: Array<number | string>;
   tmdb_id: string;
 }
 

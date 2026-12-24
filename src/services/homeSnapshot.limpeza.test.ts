@@ -9,7 +9,7 @@ import { homeSnapshot } from './homeSnapshot';
 import { playlistService } from './playlistService';
 import { purgeProfileData } from './profileScope';
 
-const retrato = { kids: false, tv: true, vod: true, counts: { live: 1, vod: 1, series: 1 },
+const retrato = { kids: '', tv: true, vod: true, counts: { live: 1, vod: 1, series: 1 },
     recentMovies: [], recentSeries: [], recommendations: [], seedRow: null, topItems: [], newEpisodesList: [] };
 const gravarPerfis = (ativo: string) => localStorage.setItem('neostream_tv_profiles', JSON.stringify({
     profiles: [{ id: 'default' }, { id: 'kids-default' }, { id: 'novo' }], activeProfileId: ativo,
