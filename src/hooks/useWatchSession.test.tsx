@@ -135,3 +135,35 @@ describe('TV desligada não é tempo assistido (item 30)', () => {
         expect(totalSeconds).toBe(120);
     });
 });
+
+describe('vídeo pausado não é tempo assistido (item 30)', () => {
+    function comVideo(pausado: boolean) {
+        const video = document.createElement('video');
+        video.className = 'video-element';
+        Object.defineProperty(video, 'paused', { configurable: true, get: () => pausado });
+        document.body.appendChild(video);
+        return video;
+    }
+
+    it('5 min tocando + 3 h pausado = só os 5 min (com até 1 min de folga)', () => {
+        const video = comVideo(false);
+        render(<Sonda />);
+        vi.advanceTimersByTime(5 * 60_000);
+        Object.defineProperty(video, 'paused', { configurable: true, get: () => true });
+        vi.advanceTimersByTime(3 * 3600_000);
+
+        expect(usageStats.summary().totalSeconds).toBe(5 * 60);
+        video.remove();
+    });
+
+    it('voltou a tocar: volta a contar', () => {
+        const video = comVideo(true);
+        render(<Sonda />);
+        vi.advanceTimersByTime(2 * 60_000);
+        Object.defineProperty(video, 'paused', { configurable: true, get: () => false });
+        vi.advanceTimersByTime(2 * 60_000);
+
+        expect(usageStats.summary().totalSeconds).toBe(2 * 60);
+        video.remove();
+    });
+});

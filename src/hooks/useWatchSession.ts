@@ -1,5 +1,8 @@
 // Mede o tempo de uma sessão de reprodução (montagem → desmontagem ou troca
-// de conteúdo) e registra no usageStats. Tempo de parede — lite de propósito.
+// de conteúdo) e registra no usageStats. Tempo de parede — lite de propósito —,
+// mas o vídeo PAUSADO não conta: o tique de 1 min descarta o minuto em que o
+// <video> está parado (erro de até 1 min por pausa, aceito para não acoplar o
+// hook ao player).
 //
 // ⏱️ Grava a cada minuto, não só no fim. Numa TV, o jeito normal de parar de
 // assistir é desligar no controle: o React não desmonta nada, o processo
@@ -46,7 +49,8 @@ export function useWatchSession(kind: UsageKind, name: string): void {
         // Escondido não conta: se a TV não suspende o JS, o intervalo seguiria
         // gravando 60 s por minuto de tela apagada
         const timer = window.setInterval(() => {
-            if (document.visibilityState === 'hidden') {
+            const video = document.querySelector<HTMLVideoElement>('video.video-element');
+            if (document.visibilityState === 'hidden' || video?.paused) {
                 marco = Date.now();
                 return;
             }
