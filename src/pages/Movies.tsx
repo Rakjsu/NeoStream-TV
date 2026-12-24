@@ -27,6 +27,8 @@ import { readCatalog, writeCatalog, dropCatalog, trimVod, trimCategory, type Cac
 import './Movies.css';
 import { ErrorScreen } from '../components/ErrorScreen';
 import { CardDePoster } from '../components/catalogo/CardDePoster';
+import { BarraDoCatalogo } from '../components/catalogo/BarraDoCatalogo';
+import { MenuDeContexto } from '../components/catalogo/MenuDeContexto';
 
 export function Movies() {
     const { focusZone, setFocusZone } = useFocusZone();
@@ -61,7 +63,6 @@ export function Movies() {
     const [activeTags, setActiveTags] = useState<VodTag[]>([]);
     const [filters, setFilters] = useState<CatalogFilters>(() => catalogFilters.get('movies'));
     const [contextItem, setContextItem] = useState<VODStream | null>(null);
-    const [contextIndex, setContextIndex] = useState(0);
     const [toast, setToast] = useState<string | null>(null);
     // Congelado no mount: Date.now() no render viola a pureza do react-hooks
     const [nowMs] = useState(() => Date.now());
@@ -188,8 +189,6 @@ export function Movies() {
         'nota',
     ] as const;
     const HEADER_BASE = 2; // 0 = busca, 1 = menu de categorias
-    const toolbarFocusIndex = (item: string) =>
-        HEADER_BASE + toolbarItems.indexOf(item as typeof toolbarItems[number]);
     const maxHeaderIndex = HEADER_BASE + toolbarItems.length - 1;
 
     // ORDEM IMPORTA: filtra PRIMEIRO, agrupa DEPOIS. Agrupar antes fazia o
@@ -519,7 +518,6 @@ export function Movies() {
         const movie = filteredStreams[safeMovieIndex];
         if (!movie) return;
         setContextItem(movie);
-        setContextIndex(0);
     };
 
     const contextActions = contextItem ? [
@@ -658,28 +656,6 @@ export function Movies() {
         enabled: navEnabled,
     });
 
-    // Menu de contexto: navegação própria
-    useTVNavigation({
-        enabled: !!contextItem,
-        onNavigate: (direction) => {
-            if (direction === 'up') setContextIndex(prev => Math.max(0, prev - 1));
-            else if (direction === 'down') setContextIndex(prev => Math.min(contextActions.length - 1, prev + 1));
-            // A dica do menu diz "← Fechar"
-            else if (direction === 'left') setContextItem(null);
-        },
-        onEnter: () => {
-            const action = contextActions[contextIndex];
-            if (action) {
-                action.run();
-                setContextItem(null);
-            }
-        },
-        // Este hook só existe com o menu aberto (enabled: !!contextItem), então
-        // Voltar aqui é sempre "fecha o menu". O degrau da PÁGINA está no hook
-        // principal, acima.
-        onBack: () => setContextItem(null),
-    });
-
     // Estáveis, para o card React.memo não re-renderizar à toa (T022)
     const handleImageError = useCallback((streamId: number) => {
         setBrokenImages(prev => new Set(prev).add(streamId));
@@ -762,54 +738,20 @@ export function Movies() {
 
             <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular="filme" plural="filmes" />
 
-            {/* Toolbar: ordenar + esconder assistidos */}
-            <div className="catalog-toolbar">
-                <button
-                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
-                    onClick={cycleSort}
-                    title="Ordenar"
-                >
-                    ↕ {SORT_LABELS[sortMode]}
-                </button>
-                <button
-                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
-                    onClick={toggleHideWatched}
-                    title="Esconder assistidos"
-                >
-                    {/* O title nunca aparece na TV: o nome e o estado vão no texto */}
-                    🙈 Vistos{hideWatchedOn ? ': ocultos' : ''}
-                </button>
-                <button
-                    className={`toolbar-btn ${activeTags.length > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('tags') ? 'tv-focused' : ''}`}
-                    onClick={cycleTagFilter}
-                    title="Filtrar por Dublado/Legendado/qualidade"
-                >
-                    {activeTags.length > 0 ? activeTags.join('+') : '🏷 Tags'}
-                </button>
-                <button
-                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
-                    onClick={cycleFilters}
-                    title="Filtrar por década"
-                >
-                    {filters.decade > 0 ? `${filters.decade}s` : '📅 Década'}
-                </button>
-                {generosDoCatalogo.length > 0 && (
-                    <button
-                        className={`toolbar-btn ${genero ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
-                        onClick={cycleGenero}
-                        title="Filtrar por gênero"
-                    >
-                        {genero ? rotuloDoGenero(genero) : '🎭 Gênero'}
-                    </button>
-                )}
-                <button
-                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
-                    onClick={cycleNota}
-                    title="Nota mínima"
-                >
-                    {filters.minRating > 0 ? `⭐ ${filters.minRating}+` : '⭐ Nota'}
-                </button>
-            </div>
+            {/* Toolbar: ordenar + esconder assistidos + filtros */}
+            <BarraDoCatalogo
+                focadoId={noConteudo && focusArea === 'categories' ? toolbarItems[focusedCategoryIndex - HEADER_BASE] ?? null : null}
+                botoes={[
+                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: 'Ordenar', aoEscolher: cycleSort },
+                    { id: 'hidewatched', texto: `🙈 Vistos${hideWatchedOn ? ': ocultos' : ''}`, ativo: hideWatchedOn, titulo: 'Esconder assistidos', aoEscolher: toggleHideWatched },
+                    { id: 'tags', texto: activeTags.length > 0 ? activeTags.join('+') : '🏷 Tags', ativo: activeTags.length > 0, titulo: 'Filtrar por Dublado/Legendado/qualidade', aoEscolher: cycleTagFilter },
+                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : '📅 Década', ativo: filters.decade > 0, titulo: 'Filtrar por década', aoEscolher: cycleFilters },
+                    ...(generosDoCatalogo.length > 0 ? [
+                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : '🎭 Gênero', ativo: !!genero, titulo: 'Filtrar por gênero', aoEscolher: cycleGenero },
+                    ] : []),
+                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : '⭐ Nota', ativo: filters.minRating > 0, titulo: 'Nota mínima', aoEscolher: cycleNota },
+                ]}
+            />
 
             {/* Content Detail Modal */}
             {selectedMovie && (
@@ -955,24 +897,7 @@ export function Movies() {
 
             {/* Menu de contexto do card (item 24) */}
             {contextItem && (
-                <div className="context-overlay" onClick={() => setContextItem(null)}>
-                    <div className="context-menu" onClick={(e) => e.stopPropagation()}>
-                        <div className="context-title">{contextItem.name}</div>
-                        {contextActions.map((action, index) => (
-                            <div
-                                key={action.label}
-                                className={`context-item ${contextIndex === index ? 'tv-focused' : ''}`}
-                                onClick={() => {
-                                    action.run();
-                                    setContextItem(null);
-                                }}
-                            >
-                                {action.label}
-                            </div>
-                        ))}
-                        <div className="context-hint">↑↓ Navegar · OK Executar · ← Fechar</div>
-                    </div>
-                </div>
+                <MenuDeContexto titulo={contextItem.name} acoes={contextActions} onFechar={() => setContextItem(null)} />
             )}
 
             {/* Footer Hints */}
