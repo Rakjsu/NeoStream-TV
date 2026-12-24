@@ -16,7 +16,7 @@ import { parentalService } from './parentalService';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
 import { kidsFilter } from './kidsFilter';
 import {
-    garantirDonoDosDados, aceitarHeranca, recusarHeranca, adiarHeranca, origensDaHeranca, devoOferecerHeranca,
+    garantirDonoDosDados, aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, devoOferecerHeranca,
 } from './profileScope';
 import type { Category } from '../types';
 
@@ -159,7 +159,7 @@ function rodar(semente: number, passos: number) {
                 const resposta = perfil === 'kid' ? 'pendente' : escolher(['sim', 'nao', 'pendente'] as const);
                 if (resposta === 'sim') {
                     const origens = origensDaHeranca();
-                    aceitarHeranca(escolher(origens).marca);
+                    aceitarHerancaComResumo(escolher(origens).marca);
                 } else if (resposta === 'nao') {
                     recusarHeranca();
                 } else {

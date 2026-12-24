@@ -30,8 +30,8 @@ if (!globalThis.crypto?.subtle) {
 
 vi.mock('./pages/Welcome', () => ({ Welcome: () => null }));
 vi.mock('./pages/LanguageSelection', () => ({ LanguageSelection: () => null }));
-// O Login de verdade registra a playlist antes de avisar o App: é isso que
-// apaga o último canal do provedor anterior
+// O Login de verdade registra a playlist antes de avisar o App (o último canal
+// de cada provedor fica guardado à parte)
 vi.mock('./pages/Login', async () => {
     const { playlistService } = await import('./services/playlistService');
     const { storage } = await import('./services/storage');

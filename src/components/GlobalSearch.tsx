@@ -278,6 +278,7 @@ export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
             {playingChannel && (
                 <VideoPlayer
                     isOverlayOwner
+                    navEnabled={enabled}
                     src={playingChannel.direct_source || api.getLiveStreamUrl(playingChannel.stream_id)}
                     title={playingChannel.name}
                     poster={playingChannel.stream_icon}
@@ -292,6 +293,7 @@ export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
             {playingMovie && (
                 <MoviePlayer
                     isOverlayOwner
+                    navEnabled={enabled}
                     movieId={playingMovie.idDoProgresso ?? String(playingMovie.stream_id)}
                     streamId={playingMovie.playStreamId}
                     title={playingMovie.name}
@@ -316,12 +318,14 @@ export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
                         release_date: modalSeries.release_date,
                     }}
                     onPlay={(season, episode, ctx) => playSeriesEpisode(modalSeries, season, episode, ctx)}
+                    enabled={enabled}
                 />
             )}
 
             {seriesQueue && (
                 <SeriesQueuePlayer
                     isOverlayOwner
+                    navEnabled={enabled}
                     queue={seriesQueue}
                     onClose={() => setSeriesQueue(null)}
                 />

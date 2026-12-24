@@ -12,8 +12,8 @@
 // Exceções que também levam o provedor, por usarem o id Xtream: a qualidade e o zoom
 // lembrados por conteúdo (`chaveDoConteudo`: `<marca>:live-120` fora do dono).
 // O QUE PROTEGE A CRIANÇA NÃO É SEPARADO POR PROVEDOR: os canais e categorias ocultos de um
-// perfil Kids usam a chave só do perfil (`ehOcultoDoKids`) e as categorias que o adulto bloqueia
-// no Kids valem em todas as listas do perfil (parentalService). Nada disso entra na herança.
+// perfil Kids usam a chave só do perfil (`ehOcultoDoKids`) e as categorias que o adulto libera ou bloqueia
+// no Kids valem em todas as playlists do perfil (parentalService). Nada disso entra na herança.
 // Dado de antes da separação que servia a mais de uma playlist fica marcado
 // (`neostream_heranca_legado`) para a pergunta não aconselhar "Não" a quem só nunca o separou.
 // Endereço novo do mesmo provedor: a pergunta de herança oferece o dado de cada outro
@@ -797,8 +797,4 @@ export function aceitarHerancaComResumo(marcaDaOrigem?: string): ResultadoDaHera
         return falhou;
     }
     return { ok: true, listasDeFora: relatorio.listasDeFora };
-}
-
-export function aceitarHeranca(marcaDaOrigem?: string): boolean {
-    return aceitarHerancaComResumo(marcaDaOrigem).ok;
 }

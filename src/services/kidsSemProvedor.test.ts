@@ -1,8 +1,8 @@
 // O que protege a criança NÃO é separado por provedor:
 //  - canais e categorias ocultos de um perfil Kids usam a chave só do perfil (a mesma da versão
 //    publicada), sem pergunta, cópia nem reserva;
-//  - as categorias que o adulto bloqueia no Kids valem em todas as listas do perfil; liberar vale
-//    só na lista onde o adulto liberou.
+//  - as categorias que o adulto bloqueia no Kids valem em todas as listas do perfil; liberar também
+//    vale em todas.
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { installFakeStorage } from '../testing/fakeStorage';
@@ -12,7 +12,7 @@ import { parentalService } from './parentalService';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
 import { kidsFilter } from './kidsFilter';
 import {
-    garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, devoOferecerHeranca,
+    garantirDonoDosDados, aceitarHerancaComResumo, recusarHeranca, origensDaHeranca, devoOferecerHeranca,
     scopedKey, scopedKeyFor, purgeProfileData,
 } from './profileScope';
 import type { Category } from '../types';
@@ -109,7 +109,7 @@ describe('ocultos do Kids: a chave é a do perfil, em qualquer provedor', () => 
 
         localStorage.setItem('neostream_favorites', FAV);
         expect(origensDaHeranca()).toHaveLength(1);
-        expect(aceitarHeranca(marcaDe('painel-a'))).toBe(true);
+        expect(aceitarHerancaComResumo(marcaDe('painel-a')).ok).toBe(true);
         expect([...hiddenChannels.get()]).toEqual([10]);
         expect(chavesDeOcultos()).toEqual(['neostream_hidden_channels__p_kid']);
         expect(recusarHeranca()).toBe(true);
@@ -124,7 +124,7 @@ describe('ocultos do Kids: a chave é a do perfil, em qualquer provedor', () => 
         hiddenChannels.toggle(33);
         playlistService.setActive('b');
         expect([...hiddenChannels.get()]).toEqual([]);
-        expect(aceitarHeranca(marcaDe('painel-a'))).toBe(true);
+        expect(aceitarHerancaComResumo(marcaDe('painel-a')).ok).toBe(true);
         expect([...hiddenChannels.get()]).toEqual([33]);
     });
 

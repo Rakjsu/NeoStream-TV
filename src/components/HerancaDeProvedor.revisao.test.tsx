@@ -8,7 +8,7 @@ import { render, cleanup, fireEvent, act, screen } from '@testing-library/react'
 import { HerancaDeProvedor } from './HerancaDeProvedor';
 import { playlistService } from '../services/playlistService';
 import { storage } from '../services/storage';
-import { garantirDonoDosDados, scopedKey, adiarHeranca, aceitarHeranca } from '../services/profileScope';
+import { garantirDonoDosDados, scopedKey, adiarHeranca, aceitarHerancaComResumo } from '../services/profileScope';
 
 const tecla = (keyCode: number) => act(async () => { fireEvent.keyDown(window, { key: 'Unidentified', keyCode }); });
 
@@ -63,7 +63,7 @@ describe('dado de antes da separação (duas playlists com tudo junto)', () => {
         localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '901', type: 'channel', title: 'SporTV' }]));
         garantirDonoDosDados();
         playlistService.setActive('b');
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         playlistService.setActive('c');
         render(<HerancaDeProvedor onDone={() => { /* nada */ }} />);
         expect(screen.getByText(/Antes desta versão os favoritos eram os mesmos/)).toBeTruthy();

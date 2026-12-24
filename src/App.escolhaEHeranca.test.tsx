@@ -151,7 +151,7 @@ describe('escolha de perfil e depois a pergunta de trazer dados', () => {
         expect(teclasDaPagina).toEqual(['home:left']);
     });
 
-    it('um OK na escolha não responde a pergunta: ela nasce depois, com o foco em "Trazer tudo"', async () => {
+    it('um OK na escolha não responde a pergunta: ela nasce depois, com o foco em "Não trazer"', async () => {
         await tvComOADoAEVariosPerfis();
         await montarNaEscolha();
 

@@ -11,7 +11,7 @@ import { storage } from './storage';
 import { parentalService } from './parentalService';
 import { qualityByContent } from './playerPrefs';
 import { aspectPrefs } from './liveExtras';
-import { garantirDonoDosDados, origensDaHeranca, aceitarHerancaComResumo, aceitarHeranca, adiarHeranca, scopedKey } from './profileScope';
+import { garantirDonoDosDados, origensDaHeranca, aceitarHerancaComResumo, adiarHeranca, scopedKey } from './profileScope';
 
 const A = { url: 'http://painel-a.tv:8080', username: 'u', password: 'p' };
 const B = { url: 'http://painel-b.tv', username: 'u', password: 'p' };
@@ -47,7 +47,7 @@ describe('dado de antes da separação, com duas playlists', () => {
         const origens = origensDaHeranca();
         expect(origens).toHaveLength(1);
         expect(origens[0].legado).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.id).sort()).toEqual(['120', '901']);
     });
 
@@ -105,7 +105,7 @@ describe('"sim" que junta listas nomeadas', () => {
         adiarHeranca();
         localStorage.setItem(scopedKey('neostream_lists'), JSON.stringify([lista('y1', 'Clássicos')]));
 
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         const nomes = (JSON.parse(localStorage.getItem(scopedKey('neostream_lists')) as string) as Array<{ nome: string }>).map(l => l.nome);
         expect(nomes).toEqual(['Clássicos', 'Clássicos 2']);
     });

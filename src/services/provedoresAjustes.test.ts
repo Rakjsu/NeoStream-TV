@@ -1,5 +1,5 @@
-// Ajustes da revisão dos provedores: o Kids sem separação por provedor (o bloqueio de uma lista
-// vale nas outras, a liberação não), a herança que não ressuscita liberação retirada, o legado
+// Ajustes da revisão dos provedores: o Kids sem separação por provedor (liberar e bloquear categoria
+// valem em todas as playlists do perfil), a herança que não ressuscita liberação retirada, o legado
 // só para quem já existia na separação e os ocultos do Kids que nenhuma pergunta mexe.
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -8,7 +8,7 @@ import { playlistService } from './playlistService';
 import { storage } from './storage';
 import { parentalService, type EscolhasKids } from './parentalService';
 import { hiddenChannels } from './liveExtras';
-import { garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, ativoEraDoLegado, scopedKey } from './profileScope';
+import { garantirDonoDosDados, aceitarHerancaComResumo, recusarHeranca, origensDaHeranca, ativoEraDoLegado, scopedKey } from './profileScope';
 
 const A = { url: 'http://painel-a.tv:8080', username: 'u', password: 'p' };
 const B = { url: 'http://painel-b.tv', username: 'u', password: 'p' };
@@ -59,7 +59,7 @@ describe('Trazer tudo não ressuscita liberação retirada', () => {
 
         entrar({ ...A, url: 'http://a2.tv' });
         expect(escolhasAtivas().liberadas).toEqual([]);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(escolhasAtivas().liberadas).toEqual([]);
     });
 });
@@ -78,7 +78,7 @@ describe('legado só para quem já existia na separação', () => {
         localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '120', type: 'channel', title: 'Globo' }]));
         garantirDonoDosDados();
         playlistService.setActive('b');
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         playlistService.setActive('c');
         expect(ativoEraDoLegado()).toBe(true);
         const origens = origensDaHeranca();
@@ -96,7 +96,7 @@ describe('Kids do legado: a resposta da pergunta não mexe no que a criança vê
         garantirDonoDosDados();
         playlistService.setActive('b');
         expect(escolhasAtivas()).toEqual({ liberadas: ['filmes'], bloqueadas: ['kids barulhento'] });
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(escolhasAtivas()).toEqual({ liberadas: ['filmes'], bloqueadas: ['kids barulhento'] });
     });
 });
@@ -123,7 +123,7 @@ describe('ocultos do perfil Kids no legado: não são de provedor nenhum', () =>
         playlistService.setActive('b');
         expect(recusarHeranca()).toBe(true);
         expect([...hiddenChannels.get()]).toEqual([66]);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect([...hiddenChannels.get()]).toEqual([66]);
         const chaves = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) as string);
         expect(chaves.filter(k => k.startsWith('neostream_hidden_channels'))).toEqual(['neostream_hidden_channels__p_kid']);

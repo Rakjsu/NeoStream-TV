@@ -834,6 +834,10 @@ function App() {
 
   const handleLoginSuccess = () => {
     setAddingPlaylist(false);
+    // Entrar por aqui encerra a abertura que veio da troca de playlist (que cairia no "Usar
+    // outro login"): a marca só é gasta em entrarNoApp, e sobrando ela fazia o "Ligar e
+    // assistir" da noite seguinte abrir a Home em vez do canal
+    bootVeioDeRecarga.current = false;
     // Boot sem conexão + "Usar outro login": é o mesmo ligar da TV, e sem
     // passar pela escolha o último perfil entrava sem o PIN dele
     if (!perfilDecidido.current && escolhaDePerfil.devePerguntar()) {

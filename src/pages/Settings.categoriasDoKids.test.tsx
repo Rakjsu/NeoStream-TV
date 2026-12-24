@@ -2,7 +2,7 @@
 //
 // Item 53: o adulto libera ou bloqueia categorias do Kids em Configurações >
 // Controle parental, atrás do PIN quando existe. A escolha fica guardada por
-// perfil Kids e por lista, pelo nome da categoria.
+// perfil Kids, pelo nome da categoria (vale em todas as playlists).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, fireEvent, screen, act } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
@@ -84,7 +84,7 @@ describe('Configurações > Controle parental > categorias do Kids', () => {
         expect(parentalService.getKidsEscolhas('k1').liberadas).toEqual([chaveDaCategoria('ESPORTES')]);
         expect(screen.getByText(/2 de 4 categorias liberadas/)).toBeTruthy();
 
-        // E o filtro enxerga a escolha, só nesta lista
+        // E o filtro enxerga a escolha
         vi.spyOn(kidsFilter, 'isKidsActive').mockReturnValue(true);
         vi.spyOn(kidsFilter, 'getEscolhas').mockReturnValue({
             liberadas: new Set(parentalService.getKidsEscolhas('k1').liberadas), bloqueadas: new Set(),

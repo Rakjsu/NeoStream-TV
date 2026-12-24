@@ -1,5 +1,5 @@
 // Segunda revisão dos provedores: o Kids que não perde o que os pais ocultaram (endereço novo
-// e resposta da pergunta), o bloqueio do Kids que vale em todas as listas e a liberação que não,
+// e resposta da pergunta), liberar e bloquear categoria do Kids valendo em todas as playlists do perfil,
 // mostrar de volta o último oculto, as marcas do legado com a memória cheia e o reset dos perfis.
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -9,7 +9,7 @@ import { storage } from './storage';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
 import { parentalService, type EscolhasKids } from './parentalService';
 import {
-    garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, ativoEraDoLegado,
+    garantirDonoDosDados, aceitarHerancaComResumo, recusarHeranca, origensDaHeranca, ativoEraDoLegado,
     legadoTemDadoCompartilhado, scopedKey,
 } from './profileScope';
 import { resetGroup } from './dataReset';
@@ -101,7 +101,7 @@ describe('responder a pergunta não devolve ao Kids o que os pais ocultaram', ()
         storage.addFavorite({ id: '7', type: 'channel', title: 'Canal B' });
         playlistService.setActive('c');
         expect([...hiddenChannels.get()]).toEqual([10]);
-        expect(aceitarHeranca(marcaDe('painel-b'))).toBe(true);
+        expect(aceitarHerancaComResumo(marcaDe('painel-b')).ok).toBe(true);
         expect([...hiddenChannels.get()]).toEqual([10]);
     });
 });
@@ -109,7 +109,7 @@ describe('responder a pergunta não devolve ao Kids o que os pais ocultaram', ()
 describe('as categorias do Kids com a pergunta da herança no meio', () => {
     const esperado = { liberadas: ['filmes'], bloqueadas: ['kids barulhento'] };
 
-    it.each([['Trazer', () => aceitarHeranca()], ['Não trazer', () => recusarHeranca()]])('endereço novo e "%s": tudo o que o adulto escolheu segue valendo', (_nome, responder) => {
+    it.each([['Trazer', () => aceitarHerancaComResumo().ok], ['Não trazer', () => recusarHeranca()]])('endereço novo e "%s": tudo o que o adulto escolheu segue valendo', (_nome, responder) => {
         entrar(A);
         garantirDonoDosDados();
         storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });

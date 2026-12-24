@@ -5,6 +5,7 @@ import { api, aoLimparCacheDeCatalogo } from '../services/api';
 import { storage } from '../services/storage';
 import { searchMovieByName, searchSeriesByName, fetchMovieDetails, fetchSeriesDetails, getImageUrl, formatGenres, type TMDBMovieDetails, type TMDBSeriesDetails, IMAGE_SIZE_FICHA, IMAGE_SIZE_FUNDO } from '../services/tmdb';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import { fetchColecao } from '../services/tmdb';
 import { indexarCatalogo, cruzarComCatalogo } from '../services/tmdbMatch';
 import { abrirExterno, podeAbrirExterno } from '../services/tizenApp';
@@ -65,6 +66,13 @@ interface ContentDetailModalProps {
     }>;
     /** Abrir outro filme do catálogo (um da saga) */
     onOpenRelated?: (streamId: string) => void;
+    /**
+     * Dono das teclas? Sem a prop, vale a zona do App: o aviso de lembrete a
+     * muda pra 'overlay' e a ficha para de ouvir (senão o OK em "Assistir
+     * agora" agiria também no botão focado daqui). Dentro da Busca a zona já é
+     * 'overlay' o tempo todo, então ali a Busca diz por esta prop.
+     */
+    enabled?: boolean;
 }
 
 function formatRuntime(minutes: number): string {
@@ -194,8 +202,11 @@ export function ContentDetailModal({
     versions,
     onSelectVersion,
     catalogoFilmes,
-    onOpenRelated
+    onOpenRelated,
+    enabled
 }: ContentDetailModalProps) {
+    const { focusZone: zonaDoApp } = useFocusZone();
+    const ouveTeclas = enabled ?? zonaDoApp !== 'overlay';
     const [seriesInfo, setSeriesInfo] = useState<SeriesInfo | null>(null);
     // Nascem no ponto SALVO, não em T1 E1: até o painel responder, o OK não
     // pode tocar o começo da série e gravar por cima de onde a pessoa estava
@@ -873,7 +884,7 @@ export function ContentDetailModal({
         // O overlay do trailer tem hook PRÓPRIO. O listener do useTVNavigation
         // é global no window: dois hooks ligados = uma tecla, duas ações — a
         // armadilha mais recorrente deste repositório.
-        enabled: isOpen && !trailerAberto
+        enabled: isOpen && !trailerAberto && ouveTeclas
     });
 
     // Helper function for episode titles
@@ -1257,6 +1268,7 @@ export function ContentDetailModal({
                 <TrailerOverlay
                     youtubeKey={trailerKey}
                     title={contentData.name}
+                    enabled={ouveTeclas}
                     onClose={() => setTrailerAberto(false)}
                 />
             )}

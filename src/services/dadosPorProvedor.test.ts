@@ -9,7 +9,7 @@ import { storage } from './storage';
 import { progressService } from './progressService';
 import { hiddenChannels } from './liveExtras';
 import {
-    scopedKey, garantirDonoDosDados, devoOferecerHeranca, aceitarHeranca, recusarHeranca, purgeProfileData, origemDaHeranca,
+    scopedKey, garantirDonoDosDados, devoOferecerHeranca, aceitarHerancaComResumo, recusarHeranca, purgeProfileData, origemDaHeranca,
     origensDaHeranca, adiarHeranca, provedorAtivoTemDado,
 } from './profileScope';
 import { keysOfGroup, resetGroup } from './dataReset';
@@ -190,7 +190,7 @@ describe('provedor que mudou de endereço', () => {
     it('sim: copia favoritos e progresso (com os campos novos), mantém o A e pergunta uma vez só', () => {
         comDadosNoA();
         expect(devoOferecerHeranca()).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
         const p = progressService.getMovie('500');
         expect(p?.streamId).toBe(77);
@@ -214,7 +214,7 @@ describe('provedor que mudou de endereço', () => {
         for (const [k, v] of Object.entries(foto)) localStorage.setItem(k, v as string);
         installFakeStorage(used() + 20);
         for (const [k, v] of Object.entries(foto)) localStorage.setItem(k, v as string);
-        expect(aceitarHeranca()).toBe(false);
+        expect(aceitarHerancaComResumo().ok).toBe(false);
         expect(devoOferecerHeranca()).toBe(true); // continua pendente
         expect(localStorage.getItem('neostream_favorites')).toContain('Globo'); // o A intacto
     });
@@ -242,7 +242,7 @@ describe('de onde vem a herança: o provedor que a pessoa usava, não o dono', (
         entrar(B2);
         expect(devoOferecerHeranca()).toBe(true);
         expect(origemDaHeranca()?.nome).toBe('painel-b.tv');
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['atual do B']);
     });
 
@@ -253,7 +253,7 @@ describe('de onde vem a herança: o provedor que a pessoa usava, não o dono', (
         storage.addFavorite({ id: '2', type: 'channel', title: 'atual do B' });
         entrar(B2);
         expect(devoOferecerHeranca()).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['atual do B']);
     });
 
@@ -264,12 +264,12 @@ describe('de onde vem a herança: o provedor que a pessoa usava, não o dono', (
         const A2 = { ...A, url: 'http://a2.tv' };
         const A3 = { ...A, url: 'http://a3.tv' };
         entrar(A2);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         storage.addFavorite({ id: '9', type: 'channel', title: 'salvo no A2' });
         progressService.saveMovie(filme('900'));
         entrar(A3);
         expect(devoOferecerHeranca()).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title).sort()).toEqual(['salvo no A2', 'velho']);
         expect(progressService.getMovie('900')).not.toBeNull();
     });
@@ -283,7 +283,7 @@ describe('de onde vem a herança: o provedor que a pessoa usava, não o dono', (
         playlistService.clearAll();
         storage.clearCredentials();
         entrar(B2);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['do B']);
     });
 
@@ -356,14 +356,14 @@ describe('memória cheia', () => {
         dadosNoA(1);
         localStorage.setItem('tmdb_x', 'x'.repeat(5000));
         comTeto(20);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
     });
 
     it('se a segunda chave não cabe, desfaz a primeira e a pergunta continua pendente', () => {
         dadosNoA(20);
         comTeto(500);
-        expect(aceitarHeranca()).toBe(false);
+        expect(aceitarHerancaComResumo().ok).toBe(false);
         expect(storage.getFavorites()).toEqual([]);
         expect(progressService.getMovie('3')).toBeNull();
         expect(devoOferecerHeranca()).toBe(true);
@@ -379,7 +379,7 @@ describe('o que a herança traz', () => {
         storage.addFavorite({ id: '5', type: 'channel', title: 'x' });
         storage.removeFavorite('5', 'channel');
         expect(devoOferecerHeranca()).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
     });
 
@@ -390,7 +390,7 @@ describe('o que a herança traz', () => {
         entrar(B);
         expect(hiddenChannels.get().has(7)).toBe(false);
         expect(devoOferecerHeranca()).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(hiddenChannels.get().has(7)).toBe(true);
     });
 });
@@ -421,7 +421,7 @@ describe('o que decide "este provedor tem dado seu"', () => {
         localStorage.setItem(scopedKey('neostream_reminders'), JSON.stringify([{ id: 'r', startMs: 1 }]));
         entrar(A2);
         expect(origemDaHeranca()?.nome).toContain('painel-a.tv');
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
     });
 
@@ -430,7 +430,7 @@ describe('o que decide "este provedor tem dado seu"', () => {
         selo();
         localStorage.setItem(scopedKey('neostream_reminders'), JSON.stringify([{ id: 'r', startMs: 1 }]));
         entrar(A2);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(localStorage.getItem(scopedKey('neostream_series_lastmod'))).toContain('1700000000');
         expect(localStorage.getItem(scopedKey('neostream_reminders'))).toContain('"r"');
     });
@@ -443,7 +443,7 @@ describe('o que decide "este provedor tem dado seu"', () => {
         progressService.saveMovie(filme('900', 60));
         storage.addFavorite({ id: '5', type: 'channel', title: 'do novo' });
         expect(devoOferecerHeranca()).toBe(true);
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(progressService.getMovie('500')).not.toBeNull();
         expect(progressService.getMovie('900')).not.toBeNull();
         expect(storage.getFavorites().map(f => f.title).sort()).toEqual(['Globo', 'do novo']);
@@ -485,7 +485,7 @@ describe('qual provedor oferecer quando há mais de um com dado', () => {
         expect(devoOferecerHeranca()).toBe(false);
         // O caminho de volta pelas Configurações oferece as duas, e cada uma traz só o que é dela
         expect(origensDaHeranca()).toHaveLength(2);
-        expect(aceitarHeranca(origens[1].marca)).toBe(true);
+        expect(aceitarHerancaComResumo(origens[1].marca).ok).toBe(true);
         expect(storage.getFavorites().map(f => f.title)).toEqual(['do A']);
     });
 
@@ -541,7 +541,7 @@ describe('"sim" que junta: pela identidade do item, não pelo JSON inteiro', () 
         } finally {
             Date.now = agora;
         }
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(storage.getFavorites().map(f => f.id)).toEqual(['120']);
         expect(storage.getWatchLater().map(f => f.id)).toEqual(['500']);
     });
@@ -551,12 +551,12 @@ describe('"sim" que junta: pela identidade do item, não pelo JSON inteiro', () 
         garantirDonoDosDados();
         localStorage.setItem('neostream_lists', JSON.stringify([lista('Clássicos', [{ id: '1', title: 'Um' }])]));
         entrar({ ...A, url: 'http://a2.tv' });
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         const chave = scopedKey('neostream_lists');
         const trazida = JSON.parse(localStorage.getItem(chave) as string);
         trazida[0].itens.push({ id: '2', title: 'Dois', type: 'movie', addedAt: 2 });
         localStorage.setItem(chave, JSON.stringify(trazida));
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         const depois = JSON.parse(localStorage.getItem(chave) as string);
         expect(depois).toHaveLength(1);
         expect(depois[0].itens.map((i: { id: string }) => i.id).sort()).toEqual(['1', '2']);
@@ -567,13 +567,13 @@ describe('"sim" que junta: pela identidade do item, não pelo JSON inteiro', () 
         garantirDonoDosDados();
         progressService.saveMovie(filme('500', 4000));
         entrar({ ...A, url: 'http://a2.tv' });
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         // no A2 o filme ficou mais antigo que o do A
         const chave = scopedKey('neostream_movie_progress');
         const mapa = JSON.parse(localStorage.getItem(chave) as string);
         mapa['500'] = { ...mapa['500'], time: 600, updatedAt: 1 };
         localStorage.setItem(chave, JSON.stringify(mapa));
-        expect(aceitarHeranca()).toBe(true);
+        expect(aceitarHerancaComResumo().ok).toBe(true);
         expect(progressService.getMovieResumeTime('500')).toBe(4000);
     });
 });
