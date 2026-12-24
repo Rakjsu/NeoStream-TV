@@ -40,6 +40,7 @@ export const KEYS_CONTA = [
  */
 export const KEYS_SESSAO = [
     'neostream_autoplay_last',
+    'neostream_reload_keep_profile',
 ] as const;
 
 /** Dado de QUEM assiste — vive por perfil (ver profileScope). */
@@ -84,6 +85,7 @@ export const KEYS_PREFERENCIAS = [
     'neostream_live_only_epg',
     'neostream_group_variants',
     'neostream_boot_last_channel',
+    'neostream_ask_profile_on_boot',
     'neostream_hide_watched',
     'neostream_burnin_dimmer',
 ] as const;

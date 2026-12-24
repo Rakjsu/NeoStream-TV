@@ -84,6 +84,7 @@ export const AnimatedSearchBar = forwardRef<AnimatedSearchBarHandle, AnimatedSea
 
                 <button
                     onClick={handleToggle}
+                    aria-label={isExpanded && value ? 'Limpar a busca' : 'Buscar'}
                     className={`search-btn ${isExpanded ? 'expanded' : ''} ${tvFocused ? 'tv-focused' : ''}`}
                 >
                     {isExpanded && value ? (

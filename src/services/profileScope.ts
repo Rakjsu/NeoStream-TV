@@ -80,6 +80,25 @@ export function purgeProfileData(profileId: string): void {
     }
 }
 
+/**
+ * Último canal e zap valem só no provedor em que foram vistos (os ids se
+ * repetem entre provedores): ao trocar de provedor saem de TODOS os perfis,
+ * não só do ativo, ou outro perfil ligaria um canal errado.
+ */
+export function limparCanalDeTodosOsPerfis(): void {
+    const bases = ['neostream_last_channel', 'neostream_zap_history'];
+    try {
+        const alvo: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const nome = localStorage.key(i);
+            if (nome && bases.some(b => nome === b || nome.startsWith(b + SUFFIX))) alvo.push(nome);
+        }
+        alvo.forEach(n => localStorage.removeItem(n));
+    } catch {
+        // quota — segue sem limpar
+    }
+}
+
 const MIGRATED_KEY = 'neostream_scope_migrated';
 // Bases que entraram no escopo DEPOIS da primeira migração. Quem já rodou a v1
 // tem a flag gravada e nunca mais passaria pelo laço — a ocultação de canais
