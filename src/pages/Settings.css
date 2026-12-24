@@ -384,6 +384,8 @@ html[data-contrast="alto"] .settings-page.sem-foco .focused {
 .settings-page.sem-foco .settings-row.settings-row-foco {
     background: none;
     box-shadow: none;
+    padding-left: 0;
+    padding-right: 0;
 }
 
 .settings-page.sem-foco .settings-input.focused,

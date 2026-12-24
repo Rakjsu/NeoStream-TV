@@ -121,6 +121,7 @@ html[data-contrast="alto"] .agenda-item.tv-focused,
 html[data-contrast="alto"] .epgrid-prog.tv-focused,
 html[data-contrast="alto"] .gs-result.tv-focused,
 html[data-contrast="alto"] .episode-item.focused,
+html[data-contrast="alto"] .category-item.tv-focused,
 html[data-contrast="alto"] .context-item.tv-focused {
     outline-offset: -5px !important;
 }
