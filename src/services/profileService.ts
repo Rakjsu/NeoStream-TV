@@ -384,14 +384,24 @@ export const profileService = {
                 mudou = true;
             }
         }
-        // Quem está dentro do perfil já pode editar e tirar o PIN sem digitá-lo,
-        // então a conta de agora (provedor ou senha trocados) passa a ser a
-        // dona. Com o Kids ativo o PIN do adulto não é tocado.
-        const ativo = data.profiles.find(p => p.id === data.activeProfileId);
-        if (conta && ativo?.pin && ativo.pinConta !== conta) {
-            ativo.pinConta = conta;
-            mudou = true;
-        }
         if (mudou) saveStorageData(data);
+    },
+
+    /**
+     * Quem está DENTRO do perfil já pode editar e tirar o PIN sem digitá-lo,
+     * então a conta de agora (provedor ou senha trocados) passa a ser a dona.
+     * Só vale com o perfil de fato aberto: na pergunta "Quem está assistindo?"
+     * o último perfil é o ativo mas ninguém digitou o PIN, e recarimbar ali
+     * deixava uma conta nova resgatar o PIN de outra. Com o Kids ativo o PIN do
+     * adulto não é tocado.
+     */
+    recarimbarPerfilAtivo(): void {
+        const conta = impressaoDaConta();
+        if (!conta) return;
+        const data = getStorageData();
+        const ativo = data.profiles.find(p => p.id === data.activeProfileId);
+        if (!ativo?.pin || ativo.pinConta === conta) return;
+        ativo.pinConta = conta;
+        saveStorageData(data);
     }
 };

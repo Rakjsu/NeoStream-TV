@@ -350,6 +350,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                             <div className="card-overlay">
                                 <button
                                     className="remove-btn"
+                                    aria-label={`Remover ${item.title} dos favoritos`}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         removeItem(item);

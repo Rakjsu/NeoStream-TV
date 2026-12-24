@@ -63,3 +63,8 @@
     font-size: 18px;
     z-index: 4000;
 }
+
+/* Na escolha de perfil o gerenciador (z-index 10000) cobre tudo: o aviso precisa ficar acima dele */
+.app-exit-toast-sobre-tela {
+    z-index: 10001;
+}

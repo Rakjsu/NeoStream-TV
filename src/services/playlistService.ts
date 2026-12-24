@@ -4,7 +4,7 @@
 
 import { storage } from './storage';
 import { normalizarUrlDoServidor } from './api';
-import { scopedKey } from './profileScope';
+import { limparCanalDeTodosOsPerfis } from './profileScope';
 import { removeKey, writeJson } from './safeStorage';
 import type { Credentials } from '../types';
 
@@ -152,6 +152,7 @@ export const playlistService = {
         const existing = data.playlists.find(
             p => urlComparavel(p.url) === alvo && p.username === credentials.username
         );
+        const anterior = data.activeId;
         // Flags do Login (o app esconde TV/VOD por playlist)
         const includeTV = localStorage.getItem('includeTV') !== 'false';
         const includeVOD = localStorage.getItem('includeVOD') !== 'false';
@@ -173,6 +174,8 @@ export const playlistService = {
             data.playlists.push(entry);
             data.activeId = entry.id;
         }
+        // Outro provedor: o último canal e o zap dos perfis eram do anterior
+        if (data.activeId !== anterior) limparCanalDeTodosOsPerfis();
         // Sem espaço nem depois da poda, a credencial ativa segue no espelho
         // do storage.credentials (gravado antes pelo Login): o app funciona,
         // só a lista de playlists fica sem a entrada
@@ -197,8 +200,7 @@ export const playlistService = {
             // Tem que ser a chave ESCOPADA: com um perfil próprio ativo, o
             // dado real mora em `..__p_<id>` e apagar a base crua não fazia
             // nada — "ligar e assistir" abria um canal do provedor anterior.
-            removeKey(scopedKey('neostream_last_channel'));
-            removeKey(scopedKey('neostream_zap_history'));
+            limparCanalDeTodosOsPerfis();
         } catch {
             // quota — segue sem limpar
         }
