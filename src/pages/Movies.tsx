@@ -21,6 +21,7 @@ import { groupVodVersions, tagsOf, hasTag, versionLabel, ALL_VOD_TAGS, type VodT
 import { storage } from '../services/storage';
 import { kidsFilter } from '../services/kidsFilter';
 import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
+import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
 import { progressService } from '../services/progressService';
 import { readCatalog, writeCatalog, dropCatalog, trimVod, trimCategory, type CachedVodStream } from '../services/catalogCache';
 import './Movies.css';
@@ -289,6 +290,27 @@ export function Movies() {
 
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeMovieIndex = Math.min(focusedMovieIndex, Math.max(0, filteredStreams.length - 1));
+
+    // Escolher uma categoria no menu leva o foco ao primeiro filme — mas só se
+    // houver filme nela: com a grade vazia o anel sumiria da tela, então o foco
+    // fica no botão do menu (item 39). Ajuste durante o render, como o resto.
+    const [focarGradeAoEscolher, setFocarGradeAoEscolher] = useState(false);
+    if (focarGradeAoEscolher) {
+        setFocarGradeAoEscolher(false);
+        if (filteredStreams.length > 0) {
+            setFocusArea('movies');
+            setFocusedMovieIndex(0);
+        } else {
+            setFocusArea('categories');
+            setFocusedCategoryIndex(1);
+        }
+    }
+    const escolherCategoria = (id: string) => {
+        if (id !== selectedCategory) setFocarGradeAoEscolher(true);
+        setSelectedCategory(id);
+    };
+    const nomeDaCategoria = selectedCategory === 'all' ? ''
+        : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
 
     // A lista de hoje chegou por baixo do foco: procura o filme que estava em
     // foco NA LISTA JÁ FILTRADA E AGRUPADA. O representante do grupo de versões
@@ -732,11 +754,13 @@ export function Movies() {
                 ref={categoryMenuRef}
                 categories={categories}
                 selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
+                onSelectCategory={escolherCategoria}
                 type="vod"
                 tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
+
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular="filme" plural="filmes" />
 
             {/* Toolbar: ordenar + esconder assistidos */}
             <div className="catalog-toolbar">

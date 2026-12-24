@@ -31,6 +31,7 @@ import { favoriteOrder, isRadioChannel, isSportsCategory, umCanalPorChave, type 
 import { AnimatedSearchBar, type AnimatedSearchBarHandle } from '../components/AnimatedSearchBar';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { COLUNAS_DA_GRADE } from './liveTvGrade';
+import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
 import './LiveTV.css';
 import { readCatalog, writeCatalog, dropCatalog, trimLive, trimCategory, type CachedLiveStream } from '../services/catalogCache';
 import { ErrorScreen } from '../components/ErrorScreen';
@@ -1301,12 +1302,7 @@ export function LiveTV() {
             />
 
             {/* Qual categoria está aberta: sem isto a grade filtrada não diz o que é */}
-            {nomeDaCategoria && (
-                <div className="livetv-categoria-titulo">
-                    {nomeDaCategoria}
-                    {' · '}{filteredStreams.length} {filteredStreams.length === 1 ? 'canal' : 'canais'}
-                </div>
-            )}
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular="canal" plural="canais" />
 
             {/* Nome do botão da barra que está com o foco (item 38) */}
             {itemDaBarraFocado && etiquetaDaBarra[itemDaBarraFocado] && (

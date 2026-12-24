@@ -257,6 +257,8 @@ describe('Filmes e Séries — 🔵 limpa a busca', () => {
             await waitFor(() => expect(document.querySelectorAll('.category-item').length).toBe(0));
             await waitFor(() => expect(textos(titulo)).toEqual(acao));
 
+            // Escolher a categoria leva o foco ao primeiro card (item 39): ▲ volta ao topo
+            await tecla('ArrowUp');
             // Busca pela lupa (◀ volta do menu pra lupa, OK abre o campo)
             await tecla('ArrowLeft');
             await waitFor(() => expect(document.querySelector('.search-btn.tv-focused')).not.toBeNull());

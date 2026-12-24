@@ -802,23 +802,6 @@
     transform: scale(1.06);
 }
 
-/* Título da categoria aberta, na altura do botão do menu (topo 16-64 px), entre
-   ele e a busca (que ocupa os ~420 px da direita quando aberta). */
-.livetv-categoria-titulo {
-    position: absolute;
-    top: 16px;
-    left: 80px;
-    right: 420px;
-    z-index: 20;
-    line-height: 48px;
-    font-size: 24px;
-    font-weight: 700;
-    color: #fff;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
 /* Nome do botão focado da barra, na faixa vazia à esquerda dela (altura 88 px) */
 .livetv-toolbar-etiqueta {
     position: absolute;

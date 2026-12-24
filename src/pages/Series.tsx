@@ -19,6 +19,7 @@ import {
 } from '../services/catalogExtras';
 import { kidsFilter } from '../services/kidsFilter';
 import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
+import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
 import { progressService } from '../services/progressService';
 import { storage } from '../services/storage';
 import { readCatalog, writeCatalog, dropCatalog, trimSeries, trimCategory, type CachedSeries } from '../services/catalogCache';
@@ -276,6 +277,27 @@ export function Series() {
 
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeSeriesIndex = Math.min(focusedSeriesIndex, Math.max(0, filteredSeries.length - 1));
+
+    // Escolher uma categoria no menu leva o foco à primeira série — mas só se
+    // houver série nela: com a grade vazia o anel sumiria da tela, então o foco
+    // fica no botão do menu (item 39). Ajuste durante o render, como o resto.
+    const [focarGradeAoEscolher, setFocarGradeAoEscolher] = useState(false);
+    if (focarGradeAoEscolher) {
+        setFocarGradeAoEscolher(false);
+        if (filteredSeries.length > 0) {
+            setFocusArea('series');
+            setFocusedSeriesIndex(0);
+        } else {
+            setFocusArea('categories');
+            setFocusedCategoryIndex(1);
+        }
+    }
+    const escolherCategoria = (id: string) => {
+        if (id !== selectedCategory) setFocarGradeAoEscolher(true);
+        setSelectedCategory(id);
+    };
+    const nomeDaCategoria = selectedCategory === 'all' ? ''
+        : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
 
     // A lista de hoje chegou por baixo do foco: procura a série que estava em
     // foco NA LISTA JÁ FILTRADA. Sumiu: a posição antiga fica, limitada ao fim
@@ -687,11 +709,13 @@ export function Series() {
                 ref={categoryMenuRef}
                 categories={categories}
                 selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
+                onSelectCategory={escolherCategoria}
                 type="series"
                 tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
+
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredSeries.length} singular="série" plural="séries" />
 
             {/* Toolbar: ordenar + esconder assistidos */}
             <div className="catalog-toolbar">

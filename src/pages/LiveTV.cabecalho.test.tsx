@@ -218,12 +218,12 @@ describe('item 39 — qual categoria está aberta', () => {
             CATEGORIAS[2],
         ]);
         await escolherCategoria(3); // Esportes
-        expect(document.querySelector('.livetv-categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
+        expect(document.querySelector('.categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
 
         // Hoje Esportes tem outro id e a lista guardada não casa mais
         const hoje = antigos.map(c => c.category_id === '2' ? { ...c, category_id: '20' } : c);
         await entregar(hoje);
-        await waitFor(() => expect(document.querySelector('.livetv-categoria-titulo')).toBeNull());
+        await waitFor(() => expect(document.querySelector('.categoria-titulo')).toBeNull());
         expect(document.querySelectorAll('.channel-card').length).toBe(5);
         expect(anel(), 'primeiro canal, não o antigo').toBe('Canal n1');
     });
@@ -232,11 +232,11 @@ describe('item 39 — qual categoria está aberta', () => {
 
     it('o título diz a categoria e quantos canais ela tem, e o foco vai para o primeiro canal', async () => {
         await montar(CANAIS);
-        expect(document.querySelector('.livetv-categoria-titulo'), 'em Todos não há título').toBeNull();
+        expect(document.querySelector('.categoria-titulo'), 'em Todos não há título').toBeNull();
 
         // all, ⭐ Favoritos, Variedades, Esportes
         await escolherCategoria(3);
-        expect(document.querySelector('.livetv-categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
+        expect(document.querySelector('.categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
         expect(anel()).toBe('Canal n4');
         expect(botaoFocado()).toBeNull();
     });
@@ -244,7 +244,7 @@ describe('item 39 — qual categoria está aberta', () => {
     it('categoria sem canal: o título aparece e o foco fica no botão do menu, não some', async () => {
         await montar(CANAIS);
         await escolherCategoria(4); // Vazia
-        expect(document.querySelector('.livetv-categoria-titulo')?.textContent).toBe('Vazia · 0 canais');
+        expect(document.querySelector('.categoria-titulo')?.textContent).toBe('Vazia · 0 canais');
         expect(anel()).toBeNull();
         expect(document.querySelector('.category-toggle-btn.tv-focused')).not.toBeNull();
     });
@@ -418,7 +418,7 @@ describe('lista de hoje que chega com a Agenda aberta ou durante a carga', () =>
         });
 
         await entregar(antigos.map(c => c.category_id === '2' ? { ...c, category_id: '20' } : c));
-        await waitFor(() => expect(document.querySelector('.livetv-categoria-titulo')).toBeNull());
+        await waitFor(() => expect(document.querySelector('.categoria-titulo')).toBeNull());
         expect(anel()).toBe('Canal n1');
         await tecla('ArrowRight');
         expect(anel(), 'o D-pad da página voltou a mover o anel').toBe('Canal n2');
@@ -448,10 +448,10 @@ describe('lista de hoje que chega com a Agenda aberta ou durante a carga', () =>
         const antigos = [canal(1), canal(2, '2'), canal(3, '2')];
         const entregar = await segundaVisita(antigos, []);
         await escolherCategoria(3); // Esportes, pela lista guardada
-        expect(document.querySelector('.livetv-categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
+        expect(document.querySelector('.categoria-titulo')?.textContent).toBe('Esportes · 2 canais');
         await entregar(antigos);
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
-        const titulo = document.querySelector('.livetv-categoria-titulo')?.textContent;
+        const titulo = document.querySelector('.categoria-titulo')?.textContent;
         expect(titulo === undefined || !titulo.startsWith(' · ')).toBe(true);
     });
 });

@@ -214,6 +214,12 @@ const TV_GRADE = `
 </div></div>
 <div class="no-results"><span>Nada</span></div></div></div>`;
 
+const MENU_DE_CATEGORIAS = `
+<div class="movies-page"><div class="categoria-titulo">Esportes · 2 filmes</div>
+<div class="category-panel open"><div class="category-panel-header"><div class="header-content"><h2>Categorias</h2><p>Explore por gênero</p></div></div>
+  <div class="category-list"><button class="category-item selected"><span class="category-name">Esportes</span>
+    <span class="category-hide-toggle">🙈</span></button></div></div></div>`;
+
 const PERFIS = `
 <div class="pm-container"><div class="pm-profile-card"><div class="pm-active-badge">Ativo</div>
   <div class="pm-pin-indicator">🔒 PIN</div>
@@ -320,6 +326,10 @@ const PISOS: Array<[string, string, number]> = [
     ['tv ao vivo', '.livetv-page .channel-name', LEITURA],
     ['tv ao vivo', '.livetv-page .channel-catchup', SELO],
     ['tv ao vivo', '.livetv-page .no-results span', SELO],
+    ['menu de categorias', '.categoria-titulo', LEITURA],
+    ['menu de categorias', '.category-panel .category-name', LEITURA],
+    ['menu de categorias', '.category-panel .header-content p', SELO],
+    ['menu de categorias', '.category-panel .category-hide-toggle', SELO],
     ['perfis', '.pm-container .pm-pin-indicator', SELO],
     ['perfis', '.pm-container .pm-btn', SELO],
     ['perfis', '.pm-container .pm-add-label', SELO],
@@ -331,7 +341,8 @@ const PISOS: Array<[string, string, number]> = [
 
 const TELAS: Record<string, string> = { home: HOME, 'minha lista': MINHA_LISTA, favoritos: FAVORITOS, ficha: FICHA, login: LOGIN,
     'boas-vindas': WELCOME, 'ficha do canal': TV_FICHA, guia: GUIA, agenda: AGENDA, 'busca global': BUSCA, 'painéis': PAINEIS,
-    filmes: FILMES, 'séries': SERIES, 'tv ao vivo': TV_GRADE, perfis: PERFIS, assistente: ASSISTENTE };
+    filmes: FILMES, 'séries': SERIES, 'tv ao vivo': TV_GRADE, perfis: PERFIS, assistente: ASSISTENTE,
+    'menu de categorias': MENU_DE_CATEGORIAS };
 
 let estilos: HTMLStyleElement[] = [];
 
