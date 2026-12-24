@@ -24,6 +24,7 @@ import { WrappedOverlay } from '../components/WrappedOverlay';
 import { KidsCategoriasEditor } from '../components/KidsCategoriasEditor';
 import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { metadadosDoIdioma, type Language } from '../i18n';
 import './Settings.css';
 
 type FocusZone =
@@ -55,12 +56,9 @@ function formatDate(epochMs: number | null): string {
     return new Date(epochMs).toLocaleDateString('pt-BR');
 }
 
-type LanguageId = 'pt' | 'en' | 'es';
-const LANGUAGES: Array<{ id: LanguageId; label: string }> = [
-    { id: 'pt', label: 'Português' },
-    { id: 'en', label: 'English' },
-    { id: 'es', label: 'Español' },
-];
+type LanguageId = Language;
+const LANGUAGES: Array<{ id: LanguageId; label: string }> =
+    (Object.keys(metadadosDoIdioma) as Language[]).map(id => ({ id, label: metadadosDoIdioma[id].nome }));
 
 /**
  * Gravação de conta que não coube nem depois de podar os caches (T107). Dizer

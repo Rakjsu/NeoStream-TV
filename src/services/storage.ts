@@ -1,6 +1,7 @@
 // Storage service for TV platforms (localStorage-based)
 
 import type { Credentials } from '../types';
+import type { Language } from '../i18n';
 import { scopedKey } from './profileScope';
 import { writeJson, writeRaw, removeKey } from './safeStorage';
 
@@ -37,7 +38,7 @@ const watchLaterKey = () => scopedKey(STORAGE_KEYS.WATCH_LATER);
 const lastChannelKey = () => scopedKey(STORAGE_KEYS.LAST_CHANNEL);
 
 interface Settings {
-    language: 'pt' | 'en' | 'es';
+    language: Language;
 }
 
 const DEFAULT_SETTINGS: Settings = {
