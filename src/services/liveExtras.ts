@@ -58,8 +58,13 @@ export const zapHistory = {
     get(): number[] {
         return readJson<number[]>(ZAP_KEY(), []);
     },
-    push(streamId: number): void {
-        const list = this.get().filter(id => id !== streamId);
+    /**
+     * `mesmoGrupo`: ids das outras qualidades (FHD/HD/SD) do mesmo canal. Saem
+     * do histórico, senão trocar de qualidade ou cair para outra faria o
+     * "anterior" ser o próprio canal que está tocando.
+     */
+    push(streamId: number, mesmoGrupo: readonly number[] = []): void {
+        const list = this.get().filter(id => id !== streamId && !mesmoGrupo.includes(id));
         list.unshift(streamId);
         writeJson(ZAP_KEY(), list.slice(0, ZAP_MAX));
     },
