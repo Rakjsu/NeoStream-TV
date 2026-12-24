@@ -26,6 +26,13 @@ const TV_KEYS = {
     YELLOW: ['ColorF2Yellow', '405'],
     BLUE: ['ColorF3Blue', '406'],
 
+    // GUIA e INFO do controle Samsung. O código numérico NÃO está aqui de
+    // propósito: muda de modelo para modelo, então o App pergunta à TV, em
+    // tempo de execução, por tizen.tvinputdevice.getKey(nome).code e o guarda
+    // com `aprenderCodigoDaTecla`. O nome (event.key) é a segunda via.
+    GUIDE: ['Guide'],
+    INFO: ['Info'],
+
     // CH+/CH− (427/428 no Tizen, registradas em App.tsx como 'ChannelUp'/
     // 'ChannelDown') e PageUp/PageDown do teclado: paginam listas longas.
     // 'MediaChannelUp' fica pela convenção do player e da grade de filmes.
@@ -34,7 +41,15 @@ const TV_KEYS = {
 };
 
 type Direction = 'up' | 'down' | 'left' | 'right';
-type TVAction = 'enter' | 'back' | 'play' | 'pause' | 'stop' | 'red' | 'green' | 'yellow' | 'blue';
+type TVAction = 'enter' | 'back' | 'play' | 'pause' | 'stop' | 'red' | 'green' | 'yellow' | 'blue' | 'guide' | 'info';
+
+/** Guarda o código que a própria TV informou para GUIA/INFO (ver TV_KEYS). */
+export function aprenderCodigoDaTecla(tecla: 'Guide' | 'Info', codigo: unknown): void {
+    if (typeof codigo !== 'number' || !Number.isInteger(codigo) || codigo <= 0) return;
+    const lista = tecla === 'Guide' ? TV_KEYS.GUIDE : TV_KEYS.INFO;
+    const texto = String(codigo);
+    if (!lista.includes(texto)) lista.push(texto);
+}
 type TizenHardwareKeyEvent = Event & { keyName?: string };
 
 interface UseTVNavigationOptions {
@@ -95,6 +110,7 @@ export function teclaFechaCampo(event: Pick<KeyboardEvent, 'key' | 'keyCode'>): 
 const TECLAS_QUE_MEXEM_O_FOCO = [
     TV_KEYS.UP, TV_KEYS.DOWN, TV_KEYS.LEFT, TV_KEYS.RIGHT,
     TV_KEYS.PAGE_UP, TV_KEYS.PAGE_DOWN, TV_KEYS.ENTER, TV_KEYS.BACK,
+    TV_KEYS.GUIDE, TV_KEYS.INFO,
 ];
 
 /** Quanto tempo o elemento focado fica "apertado" depois do OK. */
@@ -201,7 +217,8 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
         }
         // Actions
         else if (event.repeat && (matchKey(event, TV_KEYS.ENTER) || matchKey(event, TV_KEYS.RED)
-            || matchKey(event, TV_KEYS.GREEN) || matchKey(event, TV_KEYS.YELLOW) || matchKey(event, TV_KEYS.BLUE))) {
+            || matchKey(event, TV_KEYS.GREEN) || matchKey(event, TV_KEYS.YELLOW) || matchKey(event, TV_KEYS.BLUE)
+            || matchKey(event, TV_KEYS.GUIDE) || matchKey(event, TV_KEYS.INFO))) {
             // Segurar OK ou uma tecla colorida repete o keydown: cada repetição
             // valia como um novo toque e confirmava sozinha o "aperte de novo"
             // de ações sem volta (🔴 remover playlist, restaurar ponto, Sair)
@@ -238,6 +255,12 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
             if (onAction) { event.preventDefault(); onAction('yellow'); }
         } else if (matchKey(event, TV_KEYS.BLUE)) {
             if (onAction) { event.preventDefault(); onAction('blue'); }
+        }
+        // GUIA e INFO (o repeat já foi engolido acima: segurar não abre e fecha)
+        else if (matchKey(event, TV_KEYS.GUIDE)) {
+            if (onAction) { event.preventDefault(); onAction('guide'); }
+        } else if (matchKey(event, TV_KEYS.INFO)) {
+            if (onAction) { event.preventDefault(); onAction('info'); }
         }
     }, [enabled, onNavigate, onAction, onBack, onEnter, onPage]);
 

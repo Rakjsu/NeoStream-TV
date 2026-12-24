@@ -212,6 +212,14 @@ describe('RemoteGuide — toda tela que atende tecla colorida está no guia', ()
         expect(texto('Durante a reprodução')).toMatch(/🔴[^|]*canal anterior/);
     });
 
+    it('T044: ensina GUIA e INFO na TV ao Vivo, e GUIA fechando o guia', () => {
+        const secoes = secoesRenderizadas();
+        const aoVivo = (secoes.get('TV ao Vivo') ?? []).join(' | ');
+        expect(aoVivo).toMatch(/GUIA[^|]*guia de programação/);
+        expect(aoVivo).toMatch(/INFO[^|]*agenda do canal/);
+        expect((secoes.get('Guia de programação') ?? []).join(' | ')).toMatch(/GUIA[^|]*Fechar/);
+    });
+
     it('o rodapé não promete que o rodapé de cada tela mostra as teclas dela', () => {
         const { container } = render(<RemoteGuide onClose={() => { /* não interessa */ }} />);
         const rodape = container.querySelector('.guide-footer')?.textContent ?? '';
