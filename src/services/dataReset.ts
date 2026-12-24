@@ -5,7 +5,7 @@
 // e com prefixo dinâmico (ordenação por aba, offset de EPG por playlist).
 // Uma lista fixa deixaria lixo para trás na primeira chave nova.
 
-import { scopedKey, partesDaChave } from './profileScope';
+import { scopedKey, partesDaChave, aoApagarDadosDeTodosOsPerfis } from './profileScope';
 import {
     KEYS_CONTA,
     KEYS_PROGRESSO,
@@ -130,6 +130,7 @@ export function resetGroup(group: DataGroup): ResetResult {
             // segue removendo as outras
         }
     }
+    if (group === 'perfis') aoApagarDadosDeTodosOsPerfis();
     return { removed: keys.length, bytes };
 }
 

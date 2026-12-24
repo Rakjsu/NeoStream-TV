@@ -311,7 +311,8 @@ function ReminderToast({ reminder, jaComecou, onWatch, onDismiss }: {
   onWatch: () => void;
   onDismiss: () => void;
 }) {
-  useTVNavigation({ onEnter: onWatch, onBack: onDismiss });
+  // O OK que fecha o teclado da TV (veio de um campo de texto) não é "Assistir agora": o segundo OK é
+  useTVNavigation({ onEnter: (deCampoDeTexto) => { if (!deCampoDeTexto) onWatch(); }, onBack: onDismiss });
   return (
     <div className="reminder-toast">
       <span className="reminder-toast-text">
@@ -353,6 +354,8 @@ function App() {
   // app (e de novo depois de uma noite de espera)
   // (um reload do próprio app, como trocar de playlist, não é ligar a TV de novo)
   const perfilDecidido = useRef(escolhaDePerfil.veioDeRecarga());
+  // Recarregar (trocar de playlist, aplicar um ajuste) não liga a TV: não abre o player sozinho
+  const bootVeioDeRecarga = useRef(escolhaDePerfil.veioDeRecarga());
   useEffect(() => {
     escolhaDePerfil.gastarMarcaDeRecarga();
   }, []);
@@ -657,7 +660,10 @@ function App() {
   // teclas e cada OK dispararia duas ações
   const openWizard = useCallback(() => {
     setShowWizard(true);
-    setFocusZone('overlay');
+    // Aviso de lembrete já no ar: ele é o dono da zona e a devolve ao fechar. Devolver 'content'
+    // deixaria o assistente na tela com a página por baixo recebendo as mesmas teclas
+    if (abertoRef.current) zoneBeforeReminder.current = 'overlay';
+    else setFocusZone('overlay');
   }, []);
 
   const closeWizard = useCallback(() => {
@@ -719,9 +725,12 @@ function App() {
     // O perfil está aberto (PIN digitado na escolha, ou nada a perguntar): a
     // conta de agora passa a ser a dona do PIN dele
     profileService.recarimbarPerfilAtivo();
-    // "Ligar e assistir": abre direto na TV ao vivo tocando o último canal
-    // (trocar de provedor já apagou o canal do anterior, de todos os perfis)
-    if (bootLastChannel.get() && storage.getLastChannel()) {
+    // "Ligar e assistir": abre direto na TV ao vivo tocando o último canal (o do provedor ativo,
+    // que cada provedor guarda separado). Só ao LIGAR a TV: o recarregar() do app (trocar de
+    // playlist nas Configurações) abre na Home, como sempre abriu
+    const deRecarga = bootVeioDeRecarga.current;
+    bootVeioDeRecarga.current = false;
+    if (!deRecarga && bootLastChannel.get() && storage.getLastChannel()) {
       sessionStorage.setItem('neostream_autoplay_last', '1');
       abriuTocandoCanal.current = true;
       setCurrentPage('live');

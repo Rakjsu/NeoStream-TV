@@ -88,17 +88,28 @@ function somarEscolhas(partes: readonly EscolhasKids[], soBloqueios = false): Es
 
 /**
  * Copia a escolha antiga para a chave nova, de todos os perfis que ainda não
- * têm a nova. Com várias reservas (contas diferentes no mesmo servidor), junta
- * todas e o bloqueio vence. Devolve true se gravou (ou se nada havia a fazer).
+ * têm a nova. Com várias reservas (contas diferentes no mesmo servidor) os
+ * bloqueios de todas valem; a LIBERAÇÃO vem só da conta em uso (`reservaAtiva`)
+ * e, sem ela, só do que todas liberaram: a conta que nunca liberou nada não
+ * passa a ver a categoria que só a outra tinha liberado. Devolve true se gravou
+ * (ou se nada havia a fazer).
  */
-export function semearEscolhas(listaId: string, reservas: readonly string[]): boolean {
+export function semearEscolhas(listaId: string, reservas: readonly string[], reservaAtiva?: string): boolean {
     const tabela = lerTabelaKids();
     let mudou = false;
     for (const porLista of Object.values(tabela)) {
         if (porLista[listaId]) continue;
         const antigas = reservas.map(r => porLista[r]).filter((e): e is EscolhasKids => !!e);
         if (antigas.length === 0) continue;
-        porLista[listaId] = somarEscolhas(antigas);
+        const soma = somarEscolhas(antigas);
+        if (reservas.length > 1) {
+            const vazia: EscolhasKids = { liberadas: [], bloqueadas: [] };
+            const liberacao = reservaAtiva && reservas.includes(reservaAtiva)
+                ? (porLista[reservaAtiva] ?? vazia).liberadas
+                : soma.liberadas.filter(c => reservas.every(r => (porLista[r] ?? vazia).liberadas.includes(c)));
+            soma.liberadas = liberacao.filter(c => !soma.bloqueadas.includes(c));
+        }
+        porLista[listaId] = soma;
         mudou = true;
     }
     return mudou ? gravarTabelaKids(tabela) : true;

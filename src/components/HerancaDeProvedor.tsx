@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
-import { aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado, ativoEraDoLegado } from '../services/profileScope';
+import { aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado, legadoTemDadoCompartilhado } from '../services/profileScope';
 import { MAX_LISTAS } from '../services/listsService';
 import './SystemOverlays.css';
 
@@ -37,7 +37,7 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
     // Dado de antes da separação: era o mesmo para todas as playlists, não "de outro provedor"
     // (só para o provedor que já estava na lista na hora da separação, qualquer que seja o
     // número de origens; um provedor de verdade novo recebe o conselho do Não)
-    const [doLegado] = useState(() => origens.length > 0 && origens[0].legado && ativoEraDoLegado());
+    const [doLegado] = useState(() => origens.length > 0 && origens[0].legado && legadoTemDadoCompartilhado());
     const [passouOPrimeiroSegundo, setPassou] = useState(false);
     useEffect(() => {
         if (semOrigem) onDone(false);
@@ -63,7 +63,11 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
             return;
         }
         if (!passouOPrimeiroSegundo) return;
-        recusarHeranca();
+        // Sem espaço para guardar os ocultos do Kids no provedor, não responde: pergunta de novo
+        if (!recusarHeranca()) {
+            setAviso('Sem espaço na TV para guardar sua escolha. Tente de novo depois de limpar algo em Configurações.');
+            return;
+        }
         onDone(false);
     };
 

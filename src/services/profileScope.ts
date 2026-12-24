@@ -71,6 +71,10 @@ const LEGADO_KEY = 'neostream_heranca_legado';
 // As marcas que estavam na lista nesse momento: só elas "eram do legado". Um provedor que
 // entra depois da atualização é outro provedor de verdade, mesmo que o dado venha do legado.
 const LEGADO_LISTA_KEY = 'neostream_heranca_legado_lista';
+// Depois de apagar favoritos e progresso de TODOS os perfis só sobram os ocultos: a marca do
+// legado segue (protege o Kids enquanto a pergunta pende), mas já não há favorito "de antes"
+// para a pergunta falar dele.
+const LEGADO_SO_OCULTOS_KEY = 'neostream_heranca_legado_so_ocultos';
 
 /** Bases cujo conteúdo é id do provedor. O tempo assistido (usage_stats) é do gosto da pessoa. */
 const BASES_POR_PROVEDOR: readonly string[] = [...KEYS_PROGRESSO, ...KEYS_LISTAS].filter(
@@ -168,6 +172,15 @@ export function ativoEraDoLegado(): boolean {
     return !!marca && !!legadoDosDados() && lerMarcas(LEGADO_LISTA_KEY).includes(marca);
 }
 
+/** Há favoritos, listas ou progresso de antes da separação para a pergunta mencionar (não só ocultos). */
+export function legadoTemDadoCompartilhado(): boolean {
+    try {
+        return ativoEraDoLegado() && localStorage.getItem(LEGADO_SO_OCULTOS_KEY) === null;
+    } catch {
+        return false;
+    }
+}
+
 function donoDosDados(): string | null {
     try {
         return localStorage.getItem(DONO_KEY);
@@ -203,15 +216,28 @@ function marcasDaLista(): Set<string> {
     return marcas;
 }
 
-/** Grava o dono (pela memória que poda cache). Devolve false só se o dono era preciso e não coube. */
+/**
+ * Grava o dono (pela memória que poda cache). Devolve false só se o dono era preciso e não coube.
+ * Com dado de antes da separação e mais de um servidor na lista, esse dado é de TODAS as playlists,
+ * não só do dono: as marcas do legado entram ANTES do dono e, se não couberem, o dono também fica
+ * de fora. Como o dono é o que diz "já gravei", o próximo boot tenta tudo de novo, em vez de nunca
+ * mais gravar as marcas.
+ */
 function gravarDono(marca: string | null): boolean {
     if (!marca || donoDosDados()) return true;
+    if (marcasDaLista().size > 1 && chavesComDado(marca, BASES_QUE_CONTAM, marca).length > 0) {
+        const gravouMarcas = writeRaw(LEGADO_KEY, marca).ok
+            && writeJson(LEGADO_LISTA_KEY, Array.from(marcasDaLista())).ok;
+        if (!gravouMarcas) {
+            removeKey(LEGADO_KEY);
+            removeKey(LEGADO_LISTA_KEY);
+            return false;
+        }
+    }
     const gravou = writeRaw(DONO_KEY, marca).ok;
-    // Primeira vez com dado de antes da separação e mais de um servidor na lista:
-    // esse dado é de TODAS as playlists, não só do dono (uma gravação minúscula)
-    if (gravou && marcasDaLista().size > 1 && chavesComDado(marca, BASES_QUE_CONTAM).length > 0) {
-        writeRaw(LEGADO_KEY, marca);
-        writeJson(LEGADO_LISTA_KEY, Array.from(marcasDaLista()));
+    if (!gravou) {
+        removeKey(LEGADO_KEY);
+        removeKey(LEGADO_LISTA_KEY);
     }
     return gravou;
 }
@@ -219,14 +245,23 @@ function gravarDono(marca: string | null): boolean {
 /**
  * Copia a escolha do Kids (chave de antes: URL + usuário) para a chave do provedor de
  * CADA playlist da lista, pela marca do servidor da própria playlist (a credencial pode
- * já ser a de outro provedor, no login). Contas diferentes do mesmo servidor se juntam,
- * e o bloqueio vence.
+ * já ser a de outro provedor, no login). Contas diferentes do mesmo servidor se juntam:
+ * o bloqueio de todas vale, a liberação é só a da conta em uso.
  */
 function semearKidsDoProvedor(): void {
     try {
         const dados = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) || '{}') as {
             playlists?: Array<{ url?: string; username?: string }>;
         };
+        // A conta em uso: só a liberação dela vale quando há mais de uma conta no mesmo servidor
+        let reservaAtiva: { marca: string; id: string } | null = null;
+        try {
+            const c = JSON.parse(localStorage.getItem(CREDENTIALS_KEY) || 'null') as { url?: string; username?: string } | null;
+            const e = c?.url ? enderecoDoServidor(c.url) : null;
+            if (c?.url && e) reservaAtiva = { marca: marcaDoEndereco(e), id: idAntigoDaLista(c.url, c.username ?? '') };
+        } catch {
+            reservaAtiva = null;
+        }
         const porMarca = new Map<string, string[]>();
         for (const pl of dados.playlists ?? []) {
             const e = pl?.url ? enderecoDoServidor(pl.url) : null;
@@ -234,7 +269,8 @@ function semearKidsDoProvedor(): void {
             const marca = marcaDoEndereco(e);
             porMarca.set(marca, [...(porMarca.get(marca) ?? []), idAntigoDaLista(pl.url as string, pl.username ?? '')]);
         }
-        porMarca.forEach((reservas, marca) => semearEscolhas(idDoProvedor(marca), reservas));
+        porMarca.forEach((reservas, marca) =>
+            semearEscolhas(idDoProvedor(marca), reservas, reservaAtiva?.marca === marca ? reservaAtiva.id : undefined));
     } catch {
         // é uma cópia de cortesia: a leitura de reserva do kidsFilter cobre o resto
     }
@@ -266,6 +302,28 @@ export function garantirDonoDosDados(de?: Provedor | null): boolean {
         return gravou;
     } catch {
         return false;
+    }
+}
+
+/**
+ * Depois de apagar favoritos e progresso de TODOS os perfis: sem mais dado de antes da separação
+ * (nem ocultos), a marca do legado perde o sentido e a pergunta volta ao texto normal. Sobrando
+ * ocultos, a marca fica só para protegê-los (o Kids segue lendo por reserva), mas a pergunta
+ * já não fala de favoritos que não existem.
+ */
+export function aoApagarDadosDeTodosOsPerfis(): void {
+    try {
+        if (!legadoDosDados()) return;
+        const sobrou = Array.from(marcasConhecidas().keys()).some(m => chavesComDado(m, BASES_QUE_CONTAM).length > 0);
+        if (sobrou) {
+            writeRaw(LEGADO_SO_OCULTOS_KEY, '1');
+        } else {
+            removeKey(LEGADO_KEY);
+            removeKey(LEGADO_LISTA_KEY);
+            removeKey(LEGADO_SO_OCULTOS_KEY);
+        }
+    } catch {
+        // é limpeza: a marca a mais só faz a pergunta falar do legado
     }
 }
 
@@ -305,24 +363,86 @@ export function chaveDoConteudo(contentKey: string): string {
     return `${marca}:${contentKey}`;
 }
 
+const BASES_OCULTAS = ['neostream_hidden_channels', 'neostream_hidden_categories'] as const;
+
+/** Perfis guardados (o escopo não pode depender do profileService). */
+function perfisGuardados(): Array<{ id: string; kids: boolean }> {
+    try {
+        const dados = JSON.parse(localStorage.getItem(PROFILES_KEY) || 'null') as
+            { profiles?: Array<{ id?: unknown; isKids?: unknown }> } | null;
+        return (dados?.profiles ?? [])
+            .filter(p => typeof p?.id === 'string')
+            .map(p => ({ id: p.id as string, kids: p.isKids === true }));
+    } catch {
+        return [];
+    }
+}
+
 /**
- * Chave de LEITURA dos ocultos (canais e categorias). Num provedor que já existia antes da
- * separação e ainda não respondeu a pergunta de trazer dados, o perfil sem ocultos próprios
- * lê os do dono: antes da separação a ocultação valia para todas as playlists, e o perfil
- * Kids (que não vê a pergunta) não pode ver de volta o que os pais esconderam. Ocultar a mais
- * é o lado seguro. A escrita segue sempre na chave do provedor ativo.
+ * De onde o provedor ATIVO lê os ocultos de um perfil enquanto não tem os seus, ou null quando
+ * não há reserva (ele já respondeu a pergunta, é o dono, ou nada a ler). Antes da separação a
+ * ocultação valia para todas as playlists, e o perfil Kids (que não vê a pergunta) não pode ver
+ * de volta o que os pais esconderam:
+ * - provedor que já existia na separação: lê os do dono, para qualquer perfil;
+ * - qualquer outro provedor ainda sem resposta (endereço novo): só o Kids, e lê os da origem que a
+ *   pergunta ofereceria primeiro.
+ * Ocultar a mais é o lado seguro. A escrita segue sempre na chave do provedor ativo.
+ */
+function reservaDosOcultos(base: string, perfilId: string | null, ehKids: boolean): string | null {
+    const marca = marcaDoProvedorAtivo();
+    const dono = donoDosDados();
+    if (!marca || !dono || marca === dono || lerMarcas(HERANCA_KEY).includes(marca)) return null;
+    const chaveDoPerfil = (m: string) =>
+        `${scopedKeyFor(base, perfilId || 'default')}${m === dono ? '' : `${SUFIXO_PROVEDOR}${m}`}`;
+    if (ativoEraDoLegado()) return chaveDoPerfil(dono);
+    if (!ehKids) return null;
+    const origem = origemDaHeranca();
+    return origem ? chaveDoPerfil(origem.marca) : null;
+}
+
+/**
+ * Chave de LEITURA dos ocultos (canais e categorias): a própria do provedor ativo e, enquanto ele
+ * não tem a sua (nunca gravou nada, nem um "[]" de quem mostrou de volta o último), a reserva.
  */
 export function chaveDeLeituraDosOcultos(base: string): string {
     const propria = scopedKey(base);
     try {
-        const marca = marcaDoProvedorAtivo();
-        if (!marca || marca === donoDosDados() || !ativoEraDoLegado() || lerMarcas(HERANCA_KEY).includes(marca)) return propria;
-        if (!vazio(localStorage.getItem(propria))) return propria;
+        if (localStorage.getItem(propria) !== null) return propria;
         const id = activeProfileId();
-        return !id || id === 'default' ? base : `${base}${SUFFIX}${id}`;
+        const kids = !!id && perfisGuardados().some(p => p.id === id && p.kids);
+        return reservaDosOcultos(base, id, kids) ?? propria;
     } catch {
         return propria;
     }
+}
+
+/**
+ * O que o provedor ativo lê por reserva (perfis Kids, e todos no legado) e ainda não tem na chave
+ * própria, antes de responder a pergunta: depois da resposta a reserva acaba, e sem esta cópia o
+ * "Não" (ou o "Sim" de outra origem) devolveria à criança o que os pais ocultaram.
+ */
+function ocultosDeReservaPendentes(): Array<{ base: string; propria: string; reserva: string }> {
+    const marca = marcaDoProvedorAtivo();
+    const achados: Array<{ base: string; propria: string; reserva: string }> = [];
+    if (!marca) return achados;
+    try {
+        const perfis = new Map<string, boolean>([['default', false]]);
+        perfisGuardados().forEach(p => perfis.set(p.id, p.kids));
+        const ativo = activeProfileId();
+        if (ativo && !perfis.has(ativo)) perfis.set(ativo, false);
+        for (const [id, kids] of perfis) {
+            for (const base of BASES_OCULTAS) {
+                const propria = `${scopedKeyFor(base, id)}${SUFIXO_PROVEDOR}${marca}`;
+                const origem = reservaDosOcultos(base, id, kids);
+                if (!origem || localStorage.getItem(propria) !== null) continue;
+                const valor = localStorage.getItem(origem);
+                if (!vazio(valor)) achados.push({ base, propria, reserva: valor as string });
+            }
+        }
+    } catch {
+        // sem leitura, sem reserva
+    }
+    return achados;
 }
 
 /** Chave de dado no escopo do perfil (e do provedor) ativo. */
@@ -496,8 +616,8 @@ const BASES_QUE_CONTAM = BASES_DA_HERANCA.filter(
 const vazio = (valor: string | null) => !valor || valor === '[]' || valor === '{}';
 
 /** Chaves com conteúdo de verdade deste provedor (o dono guarda as sem marca). */
-function chavesComDado(marca: string, bases: readonly string[] = BASES_DA_HERANCA): string[] {
-    const dono = donoDosDados();
+function chavesComDado(marca: string, bases: readonly string[] = BASES_DA_HERANCA, donoSupondo?: string): string[] {
+    const dono = donoSupondo ?? donoDosDados();
     const achadas: string[] = [];
     try {
         for (let i = 0; i < localStorage.length; i++) {
@@ -601,10 +721,25 @@ export function adiarHeranca(): void {
     if (marca && !lerMarcas(HERANCA_KEY).includes(marca)) anexarMarca(PENDENTE_KEY, marca);
 }
 
-/** Responde "não": não pergunta mais para este provedor (as Configurações reabrem). */
-export function recusarHeranca(): void {
+/**
+ * Responde "não": não pergunta mais para este provedor (as Configurações reabrem). Os ocultos que
+ * ele lia por reserva (os do Kids) passam para a chave dele: o "Não" não mostra de volta à criança
+ * o que os pais esconderam; o adulto mostra de volta com o PIN. Sem espaço para isso, não marca
+ * como respondida (pergunta de novo) e devolve false.
+ */
+export function recusarHeranca(): boolean {
     const marca = marcaDoProvedorAtivo();
-    if (marca) anexarMarca(HERANCA_KEY, marca);
+    if (!marca) return true;
+    const copiadas: string[] = [];
+    for (const { propria, reserva } of ocultosDeReservaPendentes()) {
+        if (!writeRaw(propria, reserva).ok) {
+            copiadas.forEach(removeKey);
+            return false;
+        }
+        copiadas.push(propria);
+    }
+    anexarMarca(HERANCA_KEY, marca);
+    return true;
 }
 
 /** Identidade do item guardado: o mesmo favorito tem addedAt diferente a cada vez que é favoritado */
@@ -705,6 +840,8 @@ export function aceitarHerancaComResumo(marcaDaOrigem?: string): ResultadoDaHera
         : origemDaHeranca();
     if (!atual || !origem) return falhou;
     const sufixo = atual === donoDosDados() ? '' : `${SUFIXO_PROVEDOR}${atual}`;
+    // Calculado ANTES de copiar: depois, a chave própria já teria dado e a reserva sumiria do cálculo
+    const reservas = ocultosDeReservaPendentes();
     const relatorio = { listasDeFora: 0 };
     const feitas: Array<{ chave: string; antes: string | null }> = [];
     const desfazer = () => {
@@ -731,10 +868,23 @@ export function aceitarHerancaComResumo(marcaDaOrigem?: string): ResultadoDaHera
             return falhou;
         }
     }
+    // Quem lia os ocultos por reserva (Kids) e trouxe de OUTRA origem não perde os da reserva
+    for (const { base, propria, reserva } of reservas) {
+        try {
+            const antes = localStorage.getItem(propria);
+            const novo = vazio(antes) ? reserva : juntar(base, antes as string, reserva);
+            if (novo === antes) continue;
+            if (!writeRaw(propria, novo).ok) throw new Error('sem espaço');
+            feitas.push({ chave: propria, antes });
+        } catch {
+            desfazer();
+            return falhou;
+        }
+    }
     // O que o adulto liberou e bloqueou no Kids é por provedor: sem isto a categoria
     // bloqueada voltaria a aparecer para a criança no endereço novo
     const kidsAntes = localStorage.getItem(KIDS_KEY);
-    if (!mesclarKidsDaOrigem(origem.marca, atual, origem.legado && ativoEraDoLegado())) {
+    if (!mesclarKidsDaOrigem(origem.marca, atual, ativoEraDoLegado() && lerMarcas(LEGADO_LISTA_KEY).includes(origem.marca))) {
         desfazer();
         if (kidsAntes === null) removeKey(KIDS_KEY);
         else writeRaw(KIDS_KEY, kidsAntes);
