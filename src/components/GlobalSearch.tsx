@@ -3,12 +3,13 @@
 // ficha. Acessível pela sidebar (🔍) — a página atrás fica com foco 'overlay'.
 
 import { useState, useEffect, useRef, useMemo, Fragment } from 'react';
-import { loadSearchCatalog, searchGroup, searchTypo, type SearchCatalogData } from '../services/searchCatalog';
+import { loadSearchCatalog, searchGroup, searchMovies, searchTypo, type SearchCatalogData } from '../services/searchCatalog';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useWatchSession } from '../hooks/useWatchSession';
 import { api } from '../services/api';
 import { zapHistory } from '../services/liveExtras';
 import { storage } from '../services/storage';
+import { progressService } from '../services/progressService';
 import type { LiveStream, VODStream, Series } from '../types';
 import { VideoPlayer } from './VideoPlayer';
 import { MoviePlayer } from './MoviePlayer';
@@ -65,7 +66,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         const nenhum = { channel: 0, movie: 0, series: 0 };
         if (!catalog || query.trim().length < 2) return { results: [], mais: nenhum };
         const canais = searchGroup(catalog.channels, query, GROUP_LIMIT);
-        const filmes = searchGroup(catalog.movies, query, GROUP_LIMIT);
+        const filmes = searchMovies(catalog, query, GROUP_LIMIT);
         const series = searchGroup(catalog.series, query, GROUP_LIMIT);
         // Erro de digitação só se as três listas voltaram vazias.
         const vazio = canais.items.length + filmes.items.length + series.items.length === 0;
@@ -87,6 +88,11 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         if (safeIndex < 0) return;
         const focused = listRef.current?.querySelector('.gs-result.tv-focused');
         focused?.scrollIntoView({ block: 'nearest' });
+        // No último resultado o aviso "+ N resultados" fica logo abaixo da borda
+        // e o 'nearest' para antes dele: rola até o fim
+        const lista = listRef.current;
+        if (lista && safeIndex === results.length - 1) lista.scrollTop = lista.scrollHeight;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [safeIndex]);
 
     const activateResult = (item: ResultItem) => {
@@ -95,10 +101,21 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
             zapHistory.push(item.channel.stream_id);
             setPlayingChannel(item.channel);
         } else if (item.kind === 'movie') {
-            setPlayingMovie(item.movie);
+            setPlayingMovie(versaoParaTocar(item.movie));
         } else {
             setModalSeries(item.series);
         }
+    };
+
+    // Qual versão toca. Versão pedida pelo nome ('duna dub'): ela. Senão o
+    // grupo (mesmo id do card em Filmes; o player retoma na versão em que a
+    // pessoa parou); quem parou numa versão pelo id dela, em busca de antes,
+    // continua dali, com o container dela.
+    const versaoParaTocar = (filme: VODStream): VODStream => {
+        const id = String(filme.stream_id);
+        const versoes = catalog?.versionsOf.get(id);
+        if (!versoes || progressService.getMovieResumeTime(id) != null) return filme;
+        return versoes.find(v => progressService.getMovieResumeTime(String(v.stream_id)) != null) ?? filme;
     };
 
     // Sem fila, devolve o aviso — a ficha continua aberta e o mostra (T135)

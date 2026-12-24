@@ -13,7 +13,14 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export interface SearchCatalogData {
     channels: LiveStream[];
+    /** Um por título: o melhor de cada grupo de versões */
     movies: VODStream[];
+    /** Todas as versões que este perfil enxerga (a busca casa o nome de cada uma) */
+    allMovies: VODStream[];
+    /** Versões de cada grupo com 2+ versões, chaveadas pelo id do melhor (melhor primeiro) */
+    versionsOf: Map<string, VODStream[]>;
+    /** id de cada versão -> id do grupo (só para quem está num grupo de 2+) */
+    groupOf: Map<string, string>;
     series: Series[];
     /** Ids de TODAS as versões de filme que este perfil enxerga (movies só tem o melhor de cada grupo) */
     movieIds: Set<string>;
@@ -77,14 +84,20 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
             const ocultos = ocultosDoKids();
             const canaisVisiveis = kidsFilter.apply(channels, liveCats).items;
             const filmesVisiveis = kidsFilter.apply(movies, vodCats).items;
+            // Uma vez por carga, não por tecla: DUB/LEG/4K do mesmo filme viram
+            // um resultado só, com o mesmo id do card em Filmes
+            const { groups, versionsOf } = groupVodVersions(filmesVisiveis);
+            const groupOf = new Map<string, string>();
+            versionsOf.forEach((versoes, grupo) => versoes.forEach(v => groupOf.set(String(v.stream_id), grupo)));
             const data: SearchCatalogData = {
                 movieIds: new Set(filmesVisiveis.map(m => String(m.stream_id))),
                 channels: ocultos
                     ? canaisVisiveis.filter(c => !ocultos.canais.has(c.stream_id) && !ocultos.categorias.has(c.category_id))
                     : canaisVisiveis,
-                // Uma vez por carga, não por tecla: DUB/LEG/4K do mesmo filme viram
-                // um resultado só (o melhor), com o mesmo id do card em Filmes
-                movies: groupVodVersions(filmesVisiveis).groups,
+                movies: groups,
+                allMovies: filmesVisiveis,
+                versionsOf,
+                groupOf,
                 series: kidsFilter.apply(series, seriesCats).items,
             };
             if (minhaGeracao !== geracao || assinaturaDaBusca() !== assinatura) return data;
@@ -158,6 +171,32 @@ export function searchGroup<T extends { name: string }>(items: T[], query: strin
     }
     scored.sort((a, b) => b.score - a.score);
     return { items: scored.slice(0, limit).map(entry => entry.item), mais: Math.max(0, scored.length - limit) };
+}
+
+/**
+ * Busca de filmes por nome de QUALQUER versão, mostrando uma por título:
+ * 'duna' acha a melhor; 'duna dub' acha a dublada (e é ela que toca).
+ */
+export function searchMovies(catalog: SearchCatalogData, query: string, limit: number): { items: VODStream[]; mais: number } {
+    if (catalog.versionsOf.size === 0) return searchGroup(catalog.movies, query, limit);
+    const { items: achados } = searchGroup(catalog.allMovies, query, Infinity);
+    // Ordem dos grupos = ordem do melhor resultado; a versão mostrada é a
+    // melhor entre as que casaram
+    const casados = new Map<string, Set<string>>();
+    const ordem: VODStream[] = [];
+    for (const filme of achados) {
+        const id = String(filme.stream_id);
+        const grupo = catalog.groupOf.get(id) ?? id;
+        const set = casados.get(grupo);
+        if (set) set.add(id);
+        else { casados.set(grupo, new Set([id])); ordem.push(filme); }
+    }
+    const grupos = ordem.map(primeiro => {
+        const grupo = catalog.groupOf.get(String(primeiro.stream_id));
+        const set = grupo ? casados.get(grupo) : undefined;
+        return (grupo && set && catalog.versionsOf.get(grupo)?.find(v => set.has(String(v.stream_id)))) || primeiro;
+    });
+    return { items: grupos.slice(0, limit), mais: Math.max(0, grupos.length - limit) };
 }
 
 /** Palpite para erro de digitação ('vingadres'). Fica FORA do searchIn de

@@ -5,6 +5,8 @@
 import { api } from './api';
 import { progressService } from './progressService';
 
+const ESPERA_MAXIMA_MS = 3000;
+
 export interface AberturaDoFilme {
     name: string;
     container?: string;
@@ -26,7 +28,11 @@ export async function decidirVersaoDoFilme(id: string, name: string, container?:
     if (salvo == null) return base;
     let lista;
     try {
-        lista = await api.getVODStreams();
+        // Teto curto: o servidor pode levar até 30 s e a pessoa está olhando a tela
+        lista = await Promise.race([
+            api.getVODStreams(),
+            new Promise<never>((_, rejeitar) => setTimeout(() => rejeitar(new Error('demorou')), ESPERA_MAXIMA_MS)),
+        ]);
     } catch {
         // Sem a lista, o player decide sozinho pelo "não existe"
         return base;

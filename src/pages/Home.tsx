@@ -647,7 +647,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         );
         // A fileira some → o foco vai pra seção seguinte; senão fica na mesma
         // posição, agora no card seguinte
-        reancorarContinue(progressService.getContinueWatching());
+        reancorarContinue(doPerfil(progressService.getContinueWatching()));
     };
 
     // Roleta 🎲: filme não visto, ponderado pelas categorias que o usuário curte

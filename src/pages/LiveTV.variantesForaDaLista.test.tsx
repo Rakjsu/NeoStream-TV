@@ -12,7 +12,7 @@ import { installFakeStorage } from '../testing/fakeStorage';
 import { api } from '../services/api';
 import { storage } from '../services/storage';
 import { epgService } from '../services/epgService';
-import { hiddenChannels } from '../services/liveExtras';
+import { hiddenChannels, hiddenCategories } from '../services/liveExtras';
 import { FocusContext } from '../contexts/FocusContext';
 import type { LiveStream, Category } from '../types';
 
@@ -123,6 +123,17 @@ describe('queda automática para qualidade fora da lista filtrada', () => {
         expect(dublê.currentChannelId).toBe(3);
     });
 
+    it('o Guia abre na linha da ESPN, não na primeira', async () => {
+        await caiParaHD();
+        act(() => dublê.onClose!());
+        await assentar();
+        tecla('ArrowUp'); tecla('ArrowUp'); // ...até o cabeçalho (menu)
+        for (let i = 0; i < 3; i++) tecla('ArrowRight'); // 🧬, 📅, 📊
+        tecla('Enter');
+        await assentar();
+        expect(document.querySelector('.epgrid-row.is-focused-row .epgrid-channel-name')?.textContent).toBe('ESPN FHD');
+    });
+
     it('ao fechar, a ficha da ESPN HD ainda tem os botões de qualidade', async () => {
         await caiParaHD();
         act(() => dublê.onClose!());
@@ -144,5 +155,16 @@ describe('ocultar com a lista mostrando só parte das qualidades', () => {
         tecla('ColorF3Blue');
         await assentar();
         expect([...hiddenChannels.get()].sort()).toEqual([1, 2, 3]);
+    });
+});
+
+describe('qualidade de categoria oculta não aparece na ficha', () => {
+    it('a ficha da ESPN FHD não oferece a ESPN HD que está numa categoria oculta', async () => {
+        hiddenCategories.toggle('2');
+        await abrir([canal(1, 'Alfa'), canal(2, 'ESPN FHD'), canal(3, 'ESPN HD', '2')], 'Alfa');
+        tecla('ArrowRight');
+        tecla('Enter'); // ficha da ESPN FHD
+        await assentar();
+        expect(botoesDeQualidade()).toBe(0);
     });
 });

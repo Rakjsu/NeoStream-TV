@@ -430,15 +430,23 @@ export function LiveTV() {
     // O failover enxerga o catálogo inteiro e pode cair numa qualidade que a lista
     // filtrada não tem (a FHD está na categoria aberta, a HD em outra): sem achar
     // o canal na lista, o CH± partia do começo dela. Cai no irmão que está nela.
-    const playerCurrentChannelId = (() => {
-        if (!playingChannel) return undefined;
+    const idNaLista = (canal: LiveStream): number => {
         const doGrupo = (id: number) => representativeOf.get(id) ?? id;
-        const atual = doGrupo(playingChannel.stream_id);
+        const atual = doGrupo(canal.stream_id);
         if (filteredStreams.some(s => s.stream_id === atual)) return atual;
-        const irmao = failoverVariantsOf.get(String(playingChannel.stream_id))
+        const irmao = failoverVariantsOf.get(String(canal.stream_id))
             ?.find(v => filteredStreams.some(s => s.stream_id === doGrupo(v.stream_id)));
         return irmao ? doGrupo(irmao.stream_id) : atual;
-    })();
+    };
+    const playerCurrentChannelId = playingChannel ? idNaLista(playingChannel) : undefined;
+
+    // Canal ou categoria que o adulto ocultou. No Kids ele só volta pelo PIN: o
+    // 🔴 do player e os lembretes não podem ser outra porta. Vale a exceção do
+    // failover: com um canal oculto já tocando (aberto com PIN), nada se barra.
+    const barradoNoKids = (canal: LiveStream) =>
+        kidsAtivo
+        && (hiddenIds.has(canal.stream_id) || hiddenCatIds.has(canal.category_id))
+        && !(playingChannel && (hiddenIds.has(playingChannel.stream_id) || hiddenCatIds.has(playingChannel.category_id)));
 
     // Índice focado sempre dentro do range (a lista encolhe ao ocultar/
     // desfavoritar/agrupar sem passar pelo effect de reset)
@@ -506,10 +514,14 @@ export function LiveTV() {
     // representante do grupo)
     // Canal que a lista filtrada não conhece (a queda automática foi parar nele):
     // as qualidades vêm do catálogo inteiro, sem as ocultas
+    // (canal ou categoria oculta fica de fora, como no failover, salvo se o
+    // próprio canal da ficha for oculto)
     const selectedVariants = selectedChannel
         ? variantsOf.get(String(representativeOf.get(selectedChannel.stream_id) ?? selectedChannel.stream_id))
-            || (groupVariantsOn
-                ? failoverVariantsOf.get(String(selectedChannel.stream_id))?.filter(v => !hiddenIds.has(v.stream_id)) ?? []
+            || (groupVariantsOn && !filteredStreams.some(s => s.stream_id === (representativeOf.get(selectedChannel.stream_id) ?? selectedChannel.stream_id))
+                ? failoverVariantsOf.get(String(selectedChannel.stream_id))?.filter(v =>
+                    !(hiddenIds.has(v.stream_id) || hiddenCatIds.has(v.category_id))
+                    || hiddenIds.has(selectedChannel.stream_id) || hiddenCatIds.has(selectedChannel.category_id)) ?? []
                 : [])
         : [];
 
@@ -691,8 +703,9 @@ export function LiveTV() {
     // Zapping vindo do player (CH±, dígitos, overlay)
     const handleSwitchChannel = useCallback((streamId: number) => {
         const found = streams.find(s => s.stream_id === streamId);
-        if (found) playChannel(found);
-    }, [streams, playChannel]);
+        if (found && !barradoNoKids(found)) playChannel(found);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [streams, playChannel, kidsAtivo, hiddenIds, hiddenCatIds, playingChannel]);
 
     // Ações dos atalhos coloridos
     const toggleChannelFavorite = useCallback((stream: LiveStream) => {
@@ -1548,7 +1561,7 @@ export function LiveTV() {
                 <EpgGrid
                     channels={filteredStreams}
                     initialChannelId={selectedChannel
-                        ? (representativeOf.get(selectedChannel.stream_id) ?? selectedChannel.stream_id)
+                        ? idNaLista(selectedChannel)
                         : filteredStreams[safeChannelIndex]?.stream_id}
                     onClose={() => setShowGuide(false)}
                     onPlay={(canal) => {
@@ -1595,7 +1608,10 @@ export function LiveTV() {
             {/* ⏰ Meus lembretes: ver e cancelar o que está marcado */}
             {showRemindersPanel && (
                 <RemindersPanel
-                    resolveChannel={(streamId) => streams.find(s => s.stream_id === streamId)}
+                    resolveChannel={(streamId) => {
+                        const canal = streams.find(s => s.stream_id === streamId);
+                        return canal && !barradoNoKids(canal) ? canal : undefined;
+                    }}
                     onClose={() => setShowRemindersPanel(false)}
                     onPlay={(channel) => {
                         setShowRemindersPanel(false);
@@ -1611,6 +1627,7 @@ export function LiveTV() {
                     title={pedindoPin.titulo}
                     hint={pedindoPin.dica}
                     parental
+                    enabled={focusZone === 'content'}
                     onSubmit={async (pin) => {
                         if (!(await parentalService.verify(pin))) return false;
                         const { seguir } = pedindoPin;

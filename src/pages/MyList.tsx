@@ -7,7 +7,8 @@ import { useRolarAteOFocado } from '../hooks/useRolarAteOFocado';
 import { useFocusZone } from '../contexts/FocusContext';
 import { kidsFilter } from '../services/kidsFilter';
 import { useCatalogoDoKids, soOQueOKidsEnxerga } from '../hooks/useCatalogoDoKids';
-import { decidirVersaoDoFilme, precisaConferirVersao, type AberturaDoFilme } from '../services/versaoDoFilme';
+import { useAbrirFilme } from '../hooks/useAbrirFilme';
+import type { AberturaDoFilme } from '../services/versaoDoFilme';
 import { listsService, NOMES_SUGERIDOS, MAX_LISTAS, type ListaNomeada } from '../services/listsService';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
@@ -62,25 +63,12 @@ export function MyList({ onNavigate }: MyListProps) {
     // Playback / modal
     const [modalItem, setModalItem] = useState<WatchLaterItem | null>(null);
     const [playingMovie, setPlayingMovie] = useState<(AberturaDoFilme & { item: WatchLaterItem }) | null>(null);
-    const abrindoFilmeRef = useRef(false);
-    // Decide a versão ANTES de abrir o player (ele congela a escolha)
-    const abrirFilme = async (item: WatchLaterItem) => {
-        if (abrindoFilmeRef.current) return;
-        // Sem versão salva não há o que conferir: abre na hora, sem esperar rede
-        if (!precisaConferirVersao(item.id)) {
-            setPlayingMovie({ name: item.title, container: item.container, item });
+    const { abrir: abrirFilme, cancelar: cancelarAbertura, esperando: abrindoFilme } = useAbrirFilme<WatchLaterItem>(
+        useCallback(abertura => {
+            setPlayingMovie(abertura);
             setModalItem(null);
-            return;
-        }
-        abrindoFilmeRef.current = true;
-        try {
-            const abertura = await decidirVersaoDoFilme(item.id, item.title, item.container);
-            setPlayingMovie({ ...abertura, item });
-            setModalItem(null);
-        } finally {
-            abrindoFilmeRef.current = false;
-        }
-    };
+        }, [])
+    );
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
 
     // Focus states for TV navigation
@@ -122,7 +110,9 @@ export function MyList({ onNavigate }: MyListProps) {
     };
 
     const clearAll = () => {
-        storage.clearWatchLater();
+        // No Kids a tela esconde parte da lista: apaga só o que a pessoa vê
+        if (kidsActive) items.forEach(item => storage.removeWatchLater(item.id, item.type));
+        else storage.clearWatchLater();
         loadItems();
     };
 
@@ -179,7 +169,7 @@ export function MyList({ onNavigate }: MyListProps) {
     //  - uma lista nomeada VAZIA deixava focusArea='items' sem card nenhum,
     //    e a tela inteira ficava sem realce.
     if (focusedTabIndex > headerSlots - 1) setFocusedTabIndex(Math.max(0, headerSlots - 1));
-    if (focusArea === 'items' && displayItems.length === 0) setFocusArea('tabs');
+    if (!kidsEsperando && focusArea === 'items' && displayItems.length === 0) setFocusArea('tabs');
 
     useRolarAteOFocado(gradeRef, {
         naGrade: focusArea === 'items',
@@ -190,6 +180,7 @@ export function MyList({ onNavigate }: MyListProps) {
 
     // Abrir item: ambos os tipos abrem a ficha (o modal resolve episódios)
     const openItem = (item: WatchLaterItem) => {
+        cancelarAbertura();
         setModalItem(item);
     };
 
@@ -226,6 +217,9 @@ export function MyList({ onNavigate }: MyListProps) {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        // Esperando o filme abrir só o Voltar vale: ← abriria o menu lateral e,
+        // quando o player surgisse, as setas mexeriam nos dois
+        if (abrindoFilme) return;
         setAviso('');
         setExcluirArmado(null); // mover o foco cancela a confirmacao
         // Overlays são donos exclusivos das teclas enquanto estão na tela
@@ -288,7 +282,7 @@ export function MyList({ onNavigate }: MyListProps) {
     };
 
     const handleEnter = () => {
-        if (kidsEsperando) return;
+        if (kidsEsperando || abrindoFilme) return;
         if (items.length === 0 && listas.length === 0) {
             onNavigate?.(emptyFocusIndex === 0 ? 'movies' : 'series');
             return;
@@ -342,6 +336,7 @@ export function MyList({ onNavigate }: MyListProps) {
         onNavigate: handleNavigate,
         onEnter: handleEnter,
         onBack: () => {
+            if (abrindoFilme) { cancelarAbertura(); return; }
             // Voltar fecha primeiro o que está por cima
             if (criandoLista) { setCriandoLista(false); return; }
             if (addAlvo) { setAddAlvo(null); return; }
@@ -350,7 +345,7 @@ export function MyList({ onNavigate }: MyListProps) {
             setFocusZone('sidebar');
         },
         onAction: (action) => {
-            if (kidsEsperando || criandoLista || addAlvo) return;
+            if (kidsEsperando || abrindoFilme || criandoLista || addAlvo) return;
             // 🔵 na aba de uma lista nomeada: exclui a lista (dois toques).
             // Sem isto, lista criada nunca mais saia — e uma lista criada por
             // engano ficava ocupando uma aba pra sempre.
@@ -536,7 +531,9 @@ export function MyList({ onNavigate }: MyListProps) {
                 )}
             </div>
 
-            {aviso && <div className="mylist-aviso">{aviso}</div>}
+            {abrindoFilme
+                ? <div className="mylist-aviso" role="status">Abrindo {abrindoFilme}... (Voltar cancela)</div>
+                : aviso && <div className="mylist-aviso">{aviso}</div>}
 
             {/* Criar lista: sugestões navegáveis por ←→. Sem digitação livre —
                 o IME nativo do Tizen já rendeu quatro armadilhas neste repo. */}
@@ -668,7 +665,7 @@ export function MyList({ onNavigate }: MyListProps) {
             {modalItem && (
                 <ContentDetailModal
                     isOpen={true}
-                    onClose={() => { setModalItem(null); loadItems(); }}
+                    onClose={() => { cancelarAbertura(); setModalItem(null); loadItems(); }}
                     contentId={modalItem.id}
                     contentType={modalItem.type === 'series' ? 'series' : 'movie'}
                     contentData={{
@@ -679,7 +676,7 @@ export function MyList({ onNavigate }: MyListProps) {
                     }}
                     onPlay={(season, episode, ctx) => {
                         if (modalItem.type === 'movie') {
-                            void abrirFilme(modalItem);
+                            return abrirFilme(modalItem, ctx?.vale);
                         } else {
                             return playSeriesEpisode(modalItem, season, episode, ctx);
                         }

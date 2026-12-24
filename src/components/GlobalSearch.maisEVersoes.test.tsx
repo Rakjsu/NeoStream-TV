@@ -8,7 +8,13 @@ import { render, cleanup, act, fireEvent, waitFor } from '@testing-library/react
 import { api } from '../services/api';
 import { clearSearchCatalogCache } from '../services/searchCatalog';
 import type { LiveStream, VODStream, Category } from '../types';
+import { progressService } from '../services/progressService';
 import { GlobalSearch } from './GlobalSearch';
+
+const player = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
+vi.mock('./MoviePlayer', () => ({
+    MoviePlayer: (props: Record<string, unknown>) => { player.props = props; return <div data-testid="player" />; },
+}));
 
 const canais = Array.from({ length: 11 }, (_, i) => ({
     name: `Globo Esporte ${i + 1}`, stream_id: i + 1, stream_icon: '', category_id: '1', direct_source: '',
@@ -30,6 +36,7 @@ const linhas = () => Array.from(document.querySelectorAll('.gs-result')).map(el 
 
 beforeEach(() => {
     localStorage.clear();
+    player.props = null;
     clearSearchCatalogCache();
     Element.prototype.scrollIntoView = function () { /* jsdom */ };
     vi.spyOn(api, 'getLiveStreams').mockResolvedValue(canais);
@@ -56,5 +63,40 @@ describe('busca global: sobra e versões', () => {
     it('Duna DUB, LEG e 4K viram um resultado só, o da melhor qualidade', async () => {
         await buscar('duna');
         expect(linhas()).toEqual(['🎬Duna 4KFilme']);
+    });
+
+    it('pelo nome da versão ("duna dub", "duna leg") acha e toca a versão pedida', async () => {
+        await buscar('duna dub');
+        expect(linhas()).toEqual(['🎬Duna DUBFilme']);
+        act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+        act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
+        act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+        expect(player.props).toMatchObject({ movieId: '1', title: 'Duna DUB' });
+        cleanup();
+        await buscar('duna leg');
+        expect(linhas()).toEqual(['🎬Duna LEGFilme']);
+    });
+
+    it('sem etiqueta toca o grupo (mesmo id do card em Filmes)', async () => {
+        await buscar('duna');
+        act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
+        act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+        expect(player.props).toMatchObject({ movieId: '3', title: 'Duna 4K' });
+    });
+
+    it('quem parou numa versão pelo id dela continua dali', async () => {
+        progressService.saveMovie({ id: '1', name: 'Duna DUB', container: 'mp4', time: 600, duration: 6000 });
+        await buscar('duna');
+        act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
+        act(() => { fireEvent.keyDown(window, { key: 'Enter' }); });
+        expect(player.props).toMatchObject({ movieId: '1', title: 'Duna DUB' });
+    });
+
+    it('o aviso "+ N resultados" do último grupo entra na rolagem', async () => {
+        const rolagem = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(999);
+        await buscar('globo');
+        for (let i = 0; i < 8; i++) act(() => { fireEvent.keyDown(window, { key: 'ArrowDown' }); });
+        expect((document.querySelector('.gs-results') as HTMLElement).scrollTop).toBe(999);
+        rolagem.mockRestore();
     });
 });

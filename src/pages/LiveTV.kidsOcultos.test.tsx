@@ -15,11 +15,18 @@ import { epgService } from '../services/epgService';
 import { parentalService } from '../services/parentalService';
 import { hiddenChannels, hiddenCategories } from '../services/liveExtras';
 import { clearSearchCatalogCache, loadSearchCatalog } from '../services/searchCatalog';
+import { reminderService } from '../services/reminderService';
 import { FocusContext } from '../contexts/FocusContext';
 import type { LiveStream, Category } from '../types';
 
+const dublê = vi.hoisted(() => ({
+    onSwitchChannel: undefined as undefined | ((id: number) => void),
+}));
 vi.mock('../components/VideoPlayer', () => ({
-    VideoPlayer: (props: { title: string }) => <div data-testid="player">{props.title}</div>,
+    VideoPlayer: (props: { title: string; onSwitchChannel?: (id: number) => void }) => {
+        dublê.onSwitchChannel = props.onSwitchChannel;
+        return <div data-testid="player">{props.title}</div>;
+    },
 }));
 
 import { LiveTV } from './LiveTV';
@@ -143,6 +150,57 @@ describe('Kids com PIN: ocultos só voltam com o PIN (#55)', () => {
         expect(pedindoPin()).toBe(true);
         await digitarPin('1234');
         await waitFor(() => expect(nomesNaGrade()).toEqual(['Canal Charlie']));
+    });
+
+    it('o 🔴 do player (canal anterior) não volta ao canal oculto', async () => {
+        await abrir();
+        tecla('Enter'); tecla('Enter'); // ficha e Assistir: Canal Alfa
+        await assentar();
+        expect(screen.getByTestId('player').textContent).toBe('Canal Alfa');
+        act(() => dublê.onSwitchChannel!(2)); // o que o 🔴 faz com o canal oculto no histórico
+        await assentar();
+        expect(screen.getByTestId('player').textContent).toBe('Canal Alfa');
+        // e um canal liberado continua trocando
+        act(() => dublê.onSwitchChannel!(3));
+        await assentar();
+        expect(screen.getByTestId('player').textContent).toBe('Canal Charlie');
+    });
+
+    it('lembrete NO AR de canal oculto não toca pelo painel ⏰', async () => {
+        reminderService.toggle({ streamId: 2, channelName: 'Canal Bravo', programTitle: 'Jogo', startMs: Date.now() - 2 * 60_000 });
+        await abrir();
+        tecla('ArrowUp');
+        for (let i = 0; i < 7; i++) tecla('ArrowRight'); // ...🙈, ⏰
+        tecla('Enter'); // abre o painel
+        await assentar();
+        tecla('Enter');
+        await assentar();
+        expect(screen.queryByTestId('player')).toBeNull();
+    });
+
+    it('com um aviso por cima (zona overlay), as teclas não chegam ao PIN', async () => {
+        vi.spyOn(api, 'getLiveStreams').mockResolvedValue(CANAIS);
+        vi.spyOn(api, 'getLiveCategories').mockResolvedValue(CATEGORIAS);
+        vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue({ now: null, next: null, programs: [] });
+        const ui = (zona: 'content' | 'overlay') => (
+            <FocusContext.Provider value={{ focusZone: zona, setFocusZone: () => { /* não interessa */ } }}>
+                <LiveTV />
+            </FocusContext.Provider>
+        );
+        const { rerender } = render(ui('content'));
+        await screen.findByText('Canal Alfa');
+        await assentar();
+        tecla('ArrowUp');
+        for (let i = 0; i < 6; i++) tecla('ArrowRight');
+        tecla('Enter');
+        await assentar();
+        expect(pedindoPin()).toBe(true);
+        rerender(ui('overlay'));
+        tecla('Enter');
+        tecla('Backspace');
+        await assentar();
+        expect(pedindoPin()).toBe(true);
+        expect(document.querySelectorAll('.pin-dot.filled').length).toBe(0);
     });
 
     it('o painel ⭐ Agora não traz canal oculto', async () => {

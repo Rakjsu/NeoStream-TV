@@ -8,7 +8,8 @@ import { useRolarAteOFocado } from '../hooks/useRolarAteOFocado';
 import { useFocusZone } from '../contexts/FocusContext';
 import { kidsFilter } from '../services/kidsFilter';
 import { useCatalogoDoKids, soOQueOKidsEnxerga } from '../hooks/useCatalogoDoKids';
-import { decidirVersaoDoFilme, precisaConferirVersao, type AberturaDoFilme } from '../services/versaoDoFilme';
+import { useAbrirFilme } from '../hooks/useAbrirFilme';
+import type { AberturaDoFilme } from '../services/versaoDoFilme';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
@@ -36,25 +37,12 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     // Playback / modal
     const [modalItem, setModalItem] = useState<FavoriteItem | null>(null);
     const [playingMovie, setPlayingMovie] = useState<(AberturaDoFilme & { item: FavoriteItem }) | null>(null);
-    const abrindoFilmeRef = useRef(false);
-    // Decide a versão ANTES de abrir o player (ele congela a escolha)
-    const abrirFilme = async (item: FavoriteItem) => {
-        if (abrindoFilmeRef.current) return;
-        // Sem versão salva não há o que conferir: abre na hora, sem esperar rede
-        if (!precisaConferirVersao(item.id)) {
-            setPlayingMovie({ name: item.title, container: item.container, item });
+    const { abrir: abrirFilme, cancelar: cancelarAbertura } = useAbrirFilme<FavoriteItem>(
+        useCallback(abertura => {
+            setPlayingMovie(abertura);
             setModalItem(null);
-            return;
-        }
-        abrindoFilmeRef.current = true;
-        try {
-            const abertura = await decidirVersaoDoFilme(item.id, item.title, item.container);
-            setPlayingMovie({ ...abertura, item });
-            setModalItem(null);
-        } finally {
-            abrindoFilmeRef.current = false;
-        }
-    };
+        }, [])
+    );
     const [playingChannel, setPlayingChannel] = useState<FavoriteItem | null>(null);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
 
@@ -90,7 +78,9 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     };
 
     const clearAll = () => {
-        storage.clearFavorites();
+        // No Kids a tela esconde parte da lista: apaga só o que a pessoa vê
+        if (kidsActive) items.forEach(item => storage.removeFavorite(item.id, item.type));
+        else storage.clearFavorites();
         loadItems();
     };
 
@@ -410,7 +400,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
             {modalItem && (
                 <ContentDetailModal
                     isOpen={true}
-                    onClose={() => { setModalItem(null); loadItems(); }}
+                    onClose={() => { cancelarAbertura(); setModalItem(null); loadItems(); }}
                     contentId={modalItem.id}
                     contentType={modalItem.type === 'series' ? 'series' : 'movie'}
                     contentData={{
@@ -421,7 +411,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                     }}
                     onPlay={(season, episode, ctx) => {
                         if (modalItem.type === 'movie') {
-                            void abrirFilme(modalItem);
+                            return abrirFilme(modalItem, ctx?.vale);
                         } else {
                             return playSeriesEpisode(modalItem, season, episode, ctx);
                         }

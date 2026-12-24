@@ -18,7 +18,12 @@ vi.mock('../components/MoviePlayer', () => ({
     MoviePlayer: (props: Record<string, unknown>) => { player.props = props; return <div data-testid="player" />; },
 }));
 vi.mock('../components/ContentDetailModal', () => ({
-    ContentDetailModal: (props: { onPlay: () => void }) => <button data-testid="assistir" onClick={() => props.onPlay()} />,
+    ContentDetailModal: (props: { onPlay: (...a: unknown[]) => unknown; onClose: () => void }) => (
+        <div>
+            <button data-testid="assistir" onClick={() => { void props.onPlay(undefined, undefined, { info: null, vale: () => true }); }} />
+            <button data-testid="fechar" onClick={() => props.onClose()} />
+        </div>
+    ),
 }));
 
 import { Favorites } from './Favorites';
@@ -82,5 +87,63 @@ describe.each(casos)('%s: versão salva do filme', (_nome, pagina, abrir) => {
         await assistir();
         expect(lista).not.toHaveBeenCalled();
         expect(player.props).toMatchObject({ movieId: '1', title: 'Duna LEG', container: 'mp4' });
+    });
+});
+
+describe.each(casos)('%s: lista do provedor demorando', (_nome, pagina) => {
+    const pendente = () => {
+        let chegar: (l: VODStream[]) => void = () => { /* trocado abaixo */ };
+        const lista = new Promise<VODStream[]>(r => { chegar = r; });
+        vi.spyOn(api, 'getVODStreams').mockReturnValue(lista);
+        return chegar;
+    };
+    async function abrirFicha() {
+        tela(pagina());
+        tecla('Enter');
+        await waitFor(() => expect(document.querySelector('[data-testid="assistir"]')).not.toBeNull());
+    }
+
+    it('Voltar da ficha cancela: a lista que chega depois não abre o player sozinha', async () => {
+        salvarVersao(5);
+        const chegar = pendente();
+        await abrirFicha();
+        act(() => { (document.querySelector('[data-testid="assistir"]') as HTMLElement).click(); });
+        act(() => { (document.querySelector('[data-testid="fechar"]') as HTMLElement).click(); });
+        chegar([grupo]);
+        await espera(10);
+        expect(player.props).toBeNull();
+    });
+
+    it('lista que não chega em 3 s: abre com a versão principal em vez de esperar', async () => {
+        salvarVersao(5);
+        pendente();
+        await abrirFicha();
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
+        try {
+            act(() => { (document.querySelector('[data-testid="assistir"]') as HTMLElement).click(); });
+            await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+        } finally { vi.useRealTimers(); }
+        expect(player.props).toMatchObject({ movieId: '1' });
+    });
+});
+
+describe('Minha Lista: 🟢 com a lista do provedor demorando', () => {
+    it('mostra "Abrindo", ignora as setas e o Voltar cancela', async () => {
+        salvarVersao(5);
+        storage.addWatchLater({ id: '9', type: 'movie', title: 'Outro Filme' });
+        let chegar: (l: VODStream[]) => void = () => { /* trocado abaixo */ };
+        vi.spyOn(api, 'getVODStreams').mockReturnValue(new Promise<VODStream[]>(r => { chegar = r; }));
+        tela(<MyList />);
+        tecla('ColorF1Green');
+        await waitFor(() => expect(document.body.textContent).toContain('Abrindo'));
+        const focoAntes = document.querySelector('.tv-focused')?.textContent;
+        tecla('ArrowRight');
+        tecla('ColorF1Green');
+        expect(document.querySelector('.tv-focused')?.textContent).toBe(focoAntes);
+        tecla('Backspace');
+        expect(document.body.textContent).not.toContain('Abrindo');
+        chegar([grupo]);
+        await espera(10);
+        expect(player.props).toBeNull();
     });
 });

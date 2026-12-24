@@ -22,6 +22,7 @@ const CATEGORIAS = [cat('1', 'INFANTIL'), cat('2', 'TERROR PESADO')];
 const filmes = [
     { stream_id: 1, name: 'Desenho Bom', category_id: '1', container_extension: 'mp4' },
     { stream_id: 2, name: 'Filme Adulto', category_id: '2', container_extension: 'mp4' },
+    { stream_id: 3, name: 'Outro Desenho', category_id: '1', container_extension: 'mp4' },
 ] as unknown as VODStream[];
 const series = [
     { series_id: 7, name: 'Série Infantil', category_id: '1', cover: '', last_modified: '1' },
@@ -107,5 +108,38 @@ describe('Kids: Favoritos e Minha Lista só com o que o catálogo filtrado tem (
         await waitFor(() => expect(document.querySelector('#home-continue')).not.toBeNull());
         const nomes = Array.from(document.querySelectorAll('#home-continue .card-title')).map(t => t.textContent);
         expect(nomes).toEqual(['Desenho Bom']);
+    });
+
+    it('🔴 na fileira Continuar Assistindo do Kids não traz de volta o título adulto guardado', async () => {
+        progressService.saveMovie({ id: '2', name: 'Filme Adulto', time: 100, duration: 1000 });
+        progressService.saveMovie({ id: '1', name: 'Desenho Bom', time: 100, duration: 1000 });
+        progressService.saveMovie({ id: '3', name: 'Outro Desenho', time: 100, duration: 1000 });
+        tela(<Home onNavigate={() => {}} onRequestExit={() => {}} onCancelExit={() => {}} />);
+        await waitFor(() => expect(document.querySelector('#home-continue')).not.toBeNull());
+        const nomes = () => Array.from(document.querySelectorAll('#home-continue .card-title')).map(t => t.textContent);
+        expect(nomes()).not.toContain('Filme Adulto');
+        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+        act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ColorF0Red', bubbles: true })); });
+        await espera(10);
+        expect(nomes().length).toBe(1);
+        expect(nomes()).not.toContain('Filme Adulto');
+    });
+
+    it('Limpar Tudo no Kids apaga só o que a tela mostra, não o que ela esconde', async () => {
+        tela(<Favorites />);
+        await waitFor(() => expect(titulos().length).toBe(3));
+        const tecla = (key: string) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+        tecla('ArrowUp');
+        for (let i = 0; i < 6; i++) tecla('ArrowRight');
+        tecla('Enter');
+        tecla('Enter');
+        await espera(10);
+        expect(storage.getFavorites().map(f => f.title).sort()).toEqual(['Canal Adulto', 'Filme Adulto', 'Série Adulta']);
+    });
+
+    it('Minha Lista do Kids abre com o foco no primeiro título, não na aba', async () => {
+        tela(<MyList />);
+        await waitFor(() => expect(titulos().length).toBeGreaterThan(0));
+        expect(document.querySelector('.tv-focused')?.classList.contains('card')).toBe(true);
     });
 });
