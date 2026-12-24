@@ -35,7 +35,7 @@ describe('Favoritos — sem palavra repetida', () => {
     it('a tela vazia sugere "Explorar Filmes" e "Explorar Séries" sem repetir o nome', () => {
         montar();
         const botoes = Array.from(document.querySelectorAll('.suggestion-btn')).map(b => b.textContent);
-        expect(botoes).toEqual(['🎬Explorar Filmes', '📺Explorar Séries']);
+        expect(botoes).toEqual(['🎬Explorar Filmes', '🍿Explorar Séries']);
     });
 
     it.each([['movie', 'Filme'], ['series', 'Série'], ['channel', 'Canal']] as const)(
@@ -46,5 +46,14 @@ describe('Favoritos — sem palavra repetida', () => {
             const placeholder = document.querySelector('.poster-placeholder')?.textContent ?? '';
             expect(placeholder).not.toBe('');
             expect(placeholder).not.toContain(palavra);
+        });
+});
+
+describe('Favoritos — logo de canal inteiro, capa de filme preenchida', () => {
+    it.each([['channel', true], ['movie', false], ['series', false]] as const)(
+        'o cartão de %s %s marcado como logo (object-fit: contain com respiro)', (type, logo) => {
+            storage.addFavorite({ id: '1', type, title: 'Qualquer' });
+            montar();
+            expect(document.querySelector('.card-poster')?.classList.contains('card-poster-logo')).toBe(logo);
         });
 });

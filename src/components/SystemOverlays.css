@@ -61,7 +61,7 @@
     align-items: baseline;
     padding: 9px 18px 9px 0;
     font-size: 17px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
 }
 
 .sysov-row b {
@@ -98,7 +98,7 @@
 
 .sysov-error-time {
     flex: 0 0 78px;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
 }
 
 .sysov-error-msg {
@@ -109,7 +109,7 @@
 
 .sysov-error-src {
     flex: 0 0 auto;
-    color: rgba(255, 255, 255, 0.35);
+    color: var(--text-muted);
     max-width: 30%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -117,7 +117,7 @@
 }
 
 .sysov-empty {
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-muted);
     font-size: 16px;
     padding: 10px 0;
     line-height: 1.5;
@@ -143,12 +143,12 @@
 
 .sysov-btn.tv-focused {
     background: var(--ns-accent);
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.55);
+    box-shadow: var(--ns-focus-ring-vao);
 }
 
 .sysov-hint {
     margin-top: 16px;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 14px;
 }
 
@@ -170,7 +170,7 @@
 .sysov-qr-caption {
     margin-top: 18px;
     max-width: 480px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 15px;
     line-height: 1.6;
 }

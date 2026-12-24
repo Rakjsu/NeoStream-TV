@@ -94,7 +94,7 @@
 .pm-close-btn.focused {
     background: rgba(var(--ns-accent-rgb), 0.6);
     border-color: var(--ns-accent);
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.85);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.1);
 }
 
@@ -149,7 +149,7 @@
 .pm-profile-card.focused {
     transform: translateY(-8px) scale(1.02);
     border-color: var(--ns-accent);
-    box-shadow: 0 20px 40px rgba(var(--ns-accent-rgb), 0.3);
+    box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(var(--ns-accent-rgb), 0.3);
 }
 
 .pm-profile-card.active {
@@ -162,7 +162,7 @@
    (que vem depois) vencia a do foco e os dois estados pareciam um só. */
 .pm-profile-card.active.focused {
     border-color: var(--ns-accent);
-    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.85), 0 20px 40px rgba(16, 185, 129, 0.3);
+    box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(16, 185, 129, 0.3);
 }
 
 /* Active Badge */
@@ -226,7 +226,7 @@
 /* PIN Indicator */
 .pm-pin-indicator {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     display: flex;
     align-items: center;
     gap: 4px;
@@ -298,6 +298,10 @@
     border-color: var(--ns-accent);
     background: rgba(var(--ns-accent-rgb), 0.1);
     transform: scale(1.02);
+}
+
+.pm-add-card.focused {
+    box-shadow: var(--ns-focus-ring);
 }
 
 .pm-add-icon {
@@ -395,7 +399,7 @@
 }
 
 .pm-input::placeholder {
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--text-muted);
 }
 
 /* Avatar Grid */
@@ -433,7 +437,7 @@
    igual ao do escolhido sem foco e esconderia onde o controle está). */
 .pm-avatar-option.selected.focused {
     border-color: var(--ns-accent);
-    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.85);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* PIN de perfil digitado na sala: bolinhas, como no Login e no PinPrompt */
@@ -461,7 +465,7 @@
 
 .pm-kids-toggle.tv-focused {
     border-color: var(--ns-accent);
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* Modal Buttons */
@@ -486,6 +490,12 @@
     transform: scale(1.05);
 }
 
+/* Depois do bloco com :hover de propósito: o foco do Cancelar precisa do anel
+   (OK nessa posição cancela o formulário) e não pode parecer que está no Salvar. */
+.pm-btn-cancel.focused {
+    box-shadow: var(--ns-focus-ring);
+}
+
 .pm-btn-save {
     background: linear-gradient(135deg, var(--ns-accent), #ec4899);
     color: white;
@@ -497,7 +507,7 @@
 .pm-btn-save.focused {
     filter: brightness(1.1);
     transform: translateY(-2px) scale(1.05);
-    box-shadow: 0 0 20px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring-vao);
 }
 
 .pm-btn-save:disabled {
@@ -562,13 +572,13 @@
 /* Foco de D-pad nos inputs do formulário (nome/PIN) */
 .pm-input.tv-focused {
     border-color: var(--ns-accent) !important;
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* Foco de D-pad nos botões do card e do diálogo de exclusão.
    Antes eram só-mouse: não havia como excluir um perfil pela TV. */
 .pm-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.85);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.06);
 }
 
@@ -578,7 +588,7 @@
 
 .pm-hint {
     margin: 6px 0 0;
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 14px;
     text-align: center;
 }

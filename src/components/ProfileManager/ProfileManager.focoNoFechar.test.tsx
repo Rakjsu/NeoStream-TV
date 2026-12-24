@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { render, cleanup, fireEvent, screen, act, waitFor } from '@testing-library/react';
 import { ProfileManager } from './ProfileManager';
+import { expandirVariaveis } from '../../testing/variaveisDoTema';
 
 const ENTER = { key: 'Enter', keyCode: 13 };
 const CIMA = { key: 'ArrowUp', keyCode: 38 };
@@ -75,7 +76,7 @@ function aparencia(el: HTMLElement): Aparencia {
     const s = getComputedStyle(el);
     return {
         transform: s.transform,
-        boxShadow: s.boxShadow,
+        boxShadow: expandirVariaveis(s.boxShadow),
         borderColor: s.borderColor,
         background: s.background,
     };

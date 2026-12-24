@@ -80,7 +80,14 @@ html[data-contrast="alto"] .ns-surface-decor {
     display: none;
 }
 
-/* Texto secundário do app inteiro sobe pra branco quase puro */
+/* Texto secundário do app inteiro sobe pra branco quase puro: as duas
+   variáveis de texto valem em toda folha que usa var(--text-secondary) e
+   var(--text-muted). A lista abaixo cobre o que ainda crava a cor na folha. */
+html[data-contrast="alto"] {
+    --text-secondary: #f2f2f2;
+    --text-muted: #d9d9d9;
+}
+
 html[data-contrast="alto"] .settings-muted,
 html[data-contrast="alto"] .settings-label,
 html[data-contrast="alto"] .agenda-time,
@@ -112,7 +119,8 @@ html[data-contrast="alto"] .sports-row.tv-focused,
 html[data-contrast="alto"] .reminders-row.tv-focused,
 html[data-contrast="alto"] .agenda-item.tv-focused,
 html[data-contrast="alto"] .epgrid-prog.tv-focused,
-html[data-contrast="alto"] .gs-result.tv-focused {
+html[data-contrast="alto"] .gs-result.tv-focused,
+html[data-contrast="alto"] .episode-item.focused {
     outline-offset: -5px !important;
 }
 
@@ -121,6 +129,29 @@ html[data-contrast="alto"] .gs-result.tv-focused {
 html[data-contrast="alto"] .seek-focused .progress-handle {
     background: #ffe600;
     box-shadow: 0 0 0 3px #000;
+}
+
+/* Botão focado com o fundo na cor de destaque: o branco sobre ela chegava a
+   3,96:1 (roxo padrão) e piorava com cores mais claras. No alto contraste o
+   fundo vira preto; o anel amarelo já diz onde está o foco. */
+html[data-contrast="alto"] .sysov-btn.tv-focused,
+html[data-contrast="alto"] .pin-key.tv-focused,
+html[data-contrast="alto"] .wizard-option.tv-focused,
+html[data-contrast="alto"] .error-screen-retry.tv-focused,
+html[data-contrast="alto"] .pin-forgot.tv-focused,
+html[data-contrast="alto"] .welcome-card-primary.focused,
+html[data-contrast="alto"] .login-btn-primary.focused,
+html[data-contrast="alto"] .settings-button.primary.focused,
+html[data-contrast="alto"] .pm-btn-save.focused,
+html[data-contrast="alto"] .play-btn.focused {
+    /* `background` inteiro: o degradê da página também sai */
+    background: #000;
+    color: #fff;
+}
+
+/* A descrição do cartão principal das Boas-vindas era branco a 80% sobre o degradê */
+html[data-contrast="alto"] .welcome-card-primary .welcome-card-desc {
+    color: #fff;
 }
 
 html[data-contrast="alto"] .settings-option.selected,
