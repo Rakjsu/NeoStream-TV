@@ -846,9 +846,15 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
 
     // Aviso de validade da lista (item 68). Adiável: 🔴 some por 24h — a Home
     // é a primeira tela do app e um aviso que não some vira ruído permanente.
-    const [expiryWarning, setExpiryWarning] = useState(() =>
-        accountService.shouldWarnExpiry() ? accountService.daysUntilExpiry() : null
-    );
+    // Conta bloqueada, ou 'Expired' sem data/com data futura, conta como vencida (-1)
+    const [expiryWarning, setExpiryWarning] = useState<number | null>(() => {
+        if (!accountService.shouldWarnExpiry()) return null;
+        const dias = accountService.daysUntilExpiry();
+        const situacao = accountService.situacao();
+        if (situacao === 'vencida' || situacao === 'bloqueada') return dias !== null && dias < 0 ? dias : -1;
+        return dias;
+    });
+    const [contaBloqueada] = useState(() => accountService.situacao() === 'bloqueada');
 
     // Only enable navigation when content is focused and no player is open
     useTVNavigation({
@@ -943,11 +949,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             {expiryWarning !== null && (
                 <div className={`home-expiry ${expiryWarning < 0 ? 'expired' : ''}`}>
                     <span className="home-expiry-text">
-                        {expiryWarning < 0
-                            ? '⚠️ Sua lista venceu — fale com o provedor pra renovar.'
-                            : expiryWarning === 0
-                                ? '⚠️ Sua lista vence hoje.'
-                                : `⚠️ Sua lista vence em ${expiryWarning} dia(s).`}
+                        {contaBloqueada
+                            ? '⚠️ Sua lista está bloqueada — fale com o provedor.'
+                            : expiryWarning < 0
+                                ? '⚠️ Sua lista venceu — fale com o provedor pra renovar.'
+                                : expiryWarning === 0
+                                    ? '⚠️ Sua lista vence hoje.'
+                                    : `⚠️ Sua lista vence em ${expiryWarning} dia(s).`}
                     </span>
                     <span className="home-expiry-hint">🔴 lembrar depois</span>
                 </div>

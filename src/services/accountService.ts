@@ -110,8 +110,8 @@ export const accountService = {
     /** Deve mostrar o aviso na Home agora? (respeita o "lembrar depois") */
     shouldWarnExpiry(): boolean {
         const info = accountService.get();
-        const days = accountService.daysUntilExpiry(info);
-        if (days === null || days > EXPIRY_WARN_DAYS) return false;
+        // Conta bloqueada ou 'Expired' sem data também avisa: a data sozinha não vê
+        if (accountService.situacao(info) === 'ok') return false;
         try {
             const raw = localStorage.getItem(SNOOZE_KEY);
             if (raw) {
