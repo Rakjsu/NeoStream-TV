@@ -456,9 +456,12 @@ export function VideoPlayer({
         // O botão Voltar ao vivo some com a troca: o foco volta ao play de verdade
         setFocusedControl(prev => prev === 'golive' ? 'play' : prev);
         if (canZap && title) {
-            // O número é o do canal que abriu: o representante do grupo só vale se o nome for o dele
-            const rep = channelList?.find(c => c.stream_id === currentChannelId);
-            const dono = rep?.name === title ? rep : [...(channelList ?? []), ...(variantesDaLista ?? [])].find(c => c.name === title);
+            // O número é o do canal que abriu (o id vem no contentKey), não o do representante
+            // do grupo. Nome é só a reserva: há canais diferentes com o mesmo nome
+            const todos = [...(channelList ?? []), ...(variantesDaLista ?? [])];
+            const dono = todos.find(c => `live-${c.stream_id}` === contentKey)
+                ?? todos.find(c => c.stream_id === currentChannelId && c.name === title)
+                ?? todos.find(c => c.name === title);
             setZapBanner({ num: dono?.num, name: title });
         }
         setLoading(true);
@@ -1879,7 +1882,7 @@ export function VideoPlayer({
             )}
 
             {/* Onde eu caí? (banner curto na troca de canal) */}
-            {canZap && zapBanner && !showControls && (
+            {canZap && zapBanner && !showControls && playerFocus !== 'zap-list' && (
                 <div className="zap-banner">
                     {zapBanner.num != null && <span className="zap-banner-num">{zapBanner.num}</span>}
                     <span className="zap-banner-name">{zapBanner.name}</span>

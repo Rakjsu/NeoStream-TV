@@ -460,6 +460,30 @@ describe('29 — variante digitada com a lista aberta: o OK só troca enquanto o
         expect(trocas).toEqual([1000]);
     });
 
+    it('CH− na lista cancela o OK troca', () => {
+        const trocas = abrirAoVivo({ variantesDaLista: [VARIANTE] });
+        abrirLista();
+        digitar('402');
+        passar(1400);
+        tecla('ChannelDown', 428);
+        expect(osd()).toBeNull();
+        ok();
+        expect(trocas).toHaveLength(1);
+        expect(trocas).not.toContain(7777);
+    });
+
+    it('fechar com Voltar e reabrir a lista: sem aviso, e o OK abre a linha acesa', () => {
+        const trocas = abrirAoVivo({ variantesDaLista: [VARIANTE] });
+        abrirLista();
+        digitar('402');
+        passar(1400);
+        tecla('Escape', 27);
+        abrirLista();
+        expect(osd()).toBeNull();
+        ok();
+        expect(trocas).toEqual([1000]);
+    });
+
     it('← fecha a lista e leva o aviso junto', () => {
         abrirAoVivo({ variantesDaLista: [VARIANTE] });
         abrirLista();
@@ -484,6 +508,33 @@ describe('29 — número digitado com a lista fechada', () => {
         passar(3100); // o banner só aparece com a barra escondida
         rerender(<VideoPlayer {...props} src="http://provedor.invalid/live/7777.ts" title="Canal 402 HD" currentChannelId={1000} />);
         expect(document.querySelector('.zap-banner-num')?.textContent).toBe('402');
+    });
+
+    it('dois canais com o MESMO nome: o banner mostra o número do que abriu', () => {
+        const gemeo = (id: number, num: number) => ({ stream_id: id, num, name: 'Globo SP HD' }) as PlayerChannel;
+        const props = {
+            isLive: true, contentType: 'live', autoPlay: true, channelList: [...canais(5), gemeo(2002, 402)] as PlayerChannel[],
+            variantesDaLista: [gemeo(2003, 403)] as PlayerChannel[], onSwitchChannel: () => {}, onClose: () => {}, currentChannelId: 2002,
+        } as const;
+        const { rerender } = render(<VideoPlayer {...props} src="http://provedor.invalid/live/1.ts" title="Canal 1" contentKey="live-1000" />);
+        tocando();
+        passar(3100);
+        rerender(<VideoPlayer {...props} src="http://provedor.invalid/live/2003.ts" title="Globo SP HD" contentKey="live-2003" />);
+        expect(document.querySelector('.zap-banner-num')?.textContent).toBe('403');
+    });
+
+    it('com a lista de canais aberta o banner da troca não aparece por cima dela', () => {
+        const props = {
+            isLive: true, contentType: 'live', autoPlay: true, channelList: canais(30), onSwitchChannel: () => {}, onClose: () => {},
+        } as const;
+        const { rerender } = render(<VideoPlayer {...props} src="http://provedor.invalid/live/1.ts" title="Canal 1" currentChannelId={1000} />);
+        tocando();
+        rerender(<VideoPlayer {...props} src="http://provedor.invalid/live/2.ts" title="Canal 2" currentChannelId={1001} />);
+        abrirLista();
+        tocando();
+        passar(3100);
+        expect(document.querySelector('.zap-overlay')).not.toBeNull();
+        expect(document.querySelector('.zap-banner')).toBeNull();
     });
 
     it('número + OK na barra troca de canal e não pausa', () => {
@@ -522,6 +573,8 @@ describe('28 — erro: um único foco aceso', () => {
     }
 
     it('filme que cai com a barra focada: o foco da barra se apaga', () => {
+        // O pause() do navegador dispara o evento: sem ele o prazo de 6 s tirava o foco da barra antes do erro
+        vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) { this.dispatchEvent(new Event('pause')); });
         abrirFilme();
         cima();
         erro();
