@@ -430,6 +430,30 @@ export function purgeProfileData(profileId: string): void {
     }
 }
 
+/**
+ * Último canal e histórico de zap guardam números de canal (que se repetem entre provedores):
+ * quem entra num provedor sem dono nem provedor de antes (saiu da conta e voltou outra) não pode
+ * herdar o canal do anterior. Sai de TODOS os perfis.
+ */
+export function limparCanalDeTodosOsPerfis(): void {
+    const bases = ['neostream_last_channel', 'neostream_zap_history'];
+    try {
+        const alvo: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const nome = localStorage.key(i);
+            if (nome && bases.some(b => nome === b || nome.startsWith(b + SUFFIX))) alvo.push(nome);
+        }
+        alvo.forEach(n => localStorage.removeItem(n));
+    } catch {
+        // quota: segue sem limpar
+    }
+}
+
+/** Há um dono gravado para o dado de agora? */
+export function temDonoGravado(): boolean {
+    return donoDosDados() !== null;
+}
+
 const MIGRATED_KEY = 'neostream_scope_migrated';
 // Bases que entraram no escopo DEPOIS da primeira migração. Quem já rodou a v1
 // tem a flag gravada e nunca mais passaria pelo laço — a ocultação de canais

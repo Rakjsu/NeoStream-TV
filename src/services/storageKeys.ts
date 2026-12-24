@@ -58,6 +58,7 @@ export const KEYS_ESCOPO_PROVEDOR = [
 export const KEYS_SESSAO = [
     'neostream_autoplay_last',
     'neostream_reload_keep_profile',
+    'neostream_reload_switch_playlist',
 ] as const;
 
 /** Dado de QUEM assiste — vive por perfil (ver profileScope). */

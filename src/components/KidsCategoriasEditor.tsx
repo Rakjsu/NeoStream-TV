@@ -7,8 +7,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../services/api';
 import { profileService } from '../services/profileService';
 import { parentalService } from '../services/parentalService';
+import { playlistService } from '../services/playlistService';
 import {
-    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId,
+    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId, listaIdDe,
     type EstadoDaCategoria,
 } from '../services/kidsFilter';
 import { useTVNavigation, teclaAtualRepete } from '../hooks/useTVNavigation';
@@ -137,7 +138,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
             const outraBloqueia = parentalService.bloqueiosDeOutrasListas(perfil.id, listaId).includes(linha.chave);
             const alvo = liberar === liberadaPorPadrao(linha.nome) && !(liberar && outraBloqueia)
                 ? 'padrao' : liberar ? 'liberar' : 'bloquear';
-            if (parentalService.setKidsEscolha(perfil.id, listaId, linha.chave, alvo)) {
+            if (parentalService.setKidsEscolha(perfil.id, listaId, linha.chave, alvo, playlistService.list().map(listaIdDe))) {
                 setAviso('');
                 setVersao(v => v + 1);
             } else {

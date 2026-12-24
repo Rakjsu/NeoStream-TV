@@ -10,6 +10,7 @@ import { render, cleanup, act, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { api } from './services/api';
 import { storage } from './services/storage';
+import { profileService } from './services/profileService';
 import { reminderService } from './services/reminderService';
 import { useFocusZone } from './contexts/FocusContext';
 import type { AuthResponse } from './types';
@@ -36,7 +37,8 @@ vi.mock('./pages/LiveTV', () => ({
             sessionStorage.removeItem('neostream_autoplay_last');
             return quer;
         });
-        return <div data-testid="pagina-live">{tocando ? 'tocando' : 'grade'}</div>;
+        const { focusZone } = useFocusZone();
+        return <div data-testid="pagina-live" data-zona={focusZone}>{tocando ? 'tocando' : 'grade'}</div>;
     },
 }));
 vi.mock('./pages/Movies', () => ({ Movies: () => null }));
@@ -44,9 +46,15 @@ vi.mock('./pages/Series', () => ({ Series: () => null }));
 vi.mock('./pages/Favorites', () => ({ Favorites: () => null }));
 vi.mock('./pages/MyList', () => ({ MyList: () => null }));
 vi.mock('./components/Sidebar', () => ({
-    Sidebar: ({ onItemSelect }: { onItemSelect: (p: string) => void }) => (
-        <button data-testid="abrir-busca" onClick={() => onItemSelect('search')} />
-    ),
+    Sidebar: function SidebarFalsa({ onItemSelect, onLogout }: { onItemSelect: (p: string) => void; onLogout: () => void }) {
+        const { setFocusZone } = useFocusZone();
+        return (
+            <>
+                <button data-testid="abrir-busca" onClick={() => onItemSelect('search')} />
+                <button data-testid="sair-pela-barra" onClick={() => { setFocusZone('sidebar'); onLogout(); }} />
+            </>
+        );
+    },
 }));
 vi.mock('./components/GlobalSearch', () => ({
     GlobalSearch: () => <input data-testid="campo-busca" />,
@@ -124,13 +132,58 @@ describe('"Ligar direto no último canal" e o recarregar do app', () => {
         expect((await screen.findByTestId('pagina-live')).textContent).toBe('tocando');
     });
 
-    it('depois de recarregar (trocar de playlist) abre na Home, sem tocar', async () => {
+    it('depois da TROCA de playlist abre na Home, sem tocar', async () => {
         tvComCanal();
         sessionStorage.setItem('neostream_reload_keep_profile', '1');
+        sessionStorage.setItem('neostream_reload_switch_playlist', '1');
         render(<App />);
         await screen.findByTestId('zona');
         expect(screen.queryByTestId('pagina-live')).toBeNull();
         expect(sessionStorage.getItem('neostream_autoplay_last')).toBeNull();
+    });
+
+    it('outra recarga ("Tentar novamente" da TV ao vivo) segue abrindo o último canal', async () => {
+        tvComCanal();
+        sessionStorage.setItem('neostream_reload_keep_profile', '1');
+        render(<App />);
+        expect((await screen.findByTestId('pagina-live')).textContent).toBe('tocando');
+    });
+
+    it('Sair pela barra, noite de espera e entrar de novo: o player que abre sozinho fica com a zona do conteúdo', async () => {
+        localStorage.setItem('neostream_wizard_done', '1');
+        profileService.initialize();
+        await profileService.createProfile({ name: 'Ana', avatar: '👩' });
+        render(<App />);
+        // Três perfis: o boot pergunta quem está assistindo
+        await screen.findByText('Quem está assistindo?');
+        tecla('Enter', 13);
+        await screen.findByTestId('zona');
+        await esvaziar();
+        act(() => { screen.getByTestId('sair-pela-barra').click(); });
+        const irLogin = await screen.findByTestId('ir-login');
+        // Noite parada nas boas-vindas
+        const agora = Date.now();
+        const relogio = vi.spyOn(Date, 'now').mockReturnValue(agora);
+        let estado: DocumentVisibilityState = 'hidden';
+        vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => estado);
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        estado = 'visible';
+        relogio.mockReturnValue(agora + 8 * 3_600_000);
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        act(() => { irLogin.click(); });
+        // O Login de verdade grava a conta; o último canal volta com ela (cada provedor guarda o seu)
+        localStorage.setItem('neostream_credentials', JSON.stringify(CRED));
+        localStorage.setItem('neostream_playlists', JSON.stringify({
+            activeId: 'a', playlists: [{ id: 'a', alias: 'A', addedAt: 1, ...CRED }],
+        }));
+        localStorage.setItem('neostream_boot_last_channel', 'on');
+        storage.setLastChannel(9);
+        act(() => { screen.getByTestId('entrar').click(); });
+        await screen.findByText('Quem está assistindo?');
+        tecla('Enter', 13);
+        const live = await screen.findByTestId('pagina-live');
+        expect(live.textContent).toBe('tocando');
+        expect(live.getAttribute('data-zona')).toBe('content');
     });
 });
 

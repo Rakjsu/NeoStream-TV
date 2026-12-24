@@ -101,7 +101,7 @@ function restaurarCredencialDaLista(): Credentials | null {
   if (lista.length === 0) return null;
   const alvo = lista.find(p => p.id === playlistService.getActiveId()) ?? lista[0];
   // A ativa de sempre: só devolve a credencial. O setActive é para TROCAR de
-  // provedor e apagaria o último canal e o zap deste mesmo.
+  // provedor e não precisa rodar para este mesmo.
   if (alvo.id === playlistService.getActiveId()) {
     storage.saveCredentials({ url: alvo.url, username: alvo.username, password: alvo.password });
   } else {
@@ -354,8 +354,9 @@ function App() {
   // app (e de novo depois de uma noite de espera)
   // (um reload do próprio app, como trocar de playlist, não é ligar a TV de novo)
   const perfilDecidido = useRef(escolhaDePerfil.veioDeRecarga());
-  // Recarregar (trocar de playlist, aplicar um ajuste) não liga a TV: não abre o player sozinho
-  const bootVeioDeRecarga = useRef(escolhaDePerfil.veioDeRecarga());
+  // Só a troca de playlist não liga a TV: não abre o player sozinho. As outras recargas
+  // ("Tentar novamente", restaurar ponto, 🔴 da rede) seguem o "Ligar e assistir"
+  const bootVeioDeRecarga = useRef(escolhaDePerfil.veioDeTrocaDePlaylist());
   useEffect(() => {
     escolhaDePerfil.gastarMarcaDeRecarga();
   }, []);
@@ -529,7 +530,11 @@ function App() {
     if (!devoOferecerHeranca()) return;
     setPerguntaHeranca(true);
     if (abertoRef.current) zoneBeforeReminder.current = 'overlay';
-    else setFocusZone('overlay');
+    else {
+      // O espelho acompanha na hora: o state pode já ser 'overlay' e o effect não rodaria
+      focusZoneRef.current = 'overlay';
+      setFocusZone('overlay');
+    }
   }, []);
 
   useEffect(() => {
@@ -663,7 +668,11 @@ function App() {
     // Aviso de lembrete já no ar: ele é o dono da zona e a devolve ao fechar. Devolver 'content'
     // deixaria o assistente na tela com a página por baixo recebendo as mesmas teclas
     if (abertoRef.current) zoneBeforeReminder.current = 'overlay';
-    else setFocusZone('overlay');
+    else {
+      // O espelho acompanha na hora: o state pode já ser 'overlay' e o effect não rodaria
+      focusZoneRef.current = 'overlay';
+      setFocusZone('overlay');
+    }
   }, []);
 
   const closeWizard = useCallback(() => {
@@ -726,14 +735,22 @@ function App() {
     // conta de agora passa a ser a dona do PIN dele
     profileService.recarimbarPerfilAtivo();
     // "Ligar e assistir": abre direto na TV ao vivo tocando o último canal (o do provedor ativo,
-    // que cada provedor guarda separado). Só ao LIGAR a TV: o recarregar() do app (trocar de
-    // playlist nas Configurações) abre na Home, como sempre abriu
+    // que cada provedor guarda separado). Só a recarga da TROCA de playlist (Configurações)
+    // abre na Home, como sempre abriu; as outras recargas continuam abrindo o canal
     const deRecarga = bootVeioDeRecarga.current;
     bootVeioDeRecarga.current = false;
     if (!deRecarga && bootLastChannel.get() && storage.getLastChannel()) {
       sessionStorage.setItem('neostream_autoplay_last', '1');
       abriuTocandoCanal.current = true;
       setCurrentPage('live');
+      // A zona pode ter ficado em 'sidebar' (Sair pela barra, espera, entrar de novo): o player
+      // e a barra ouviriam o controle juntos. A pergunta e o assistente, se vierem, assumem 'overlay'
+      if (abertoRef.current) {
+        zoneBeforeReminder.current = 'content';
+      } else {
+        focusZoneRef.current = 'content';
+        setFocusZone('content');
+      }
     }
     setAuthState('authenticated');
     // Só agora, com o perfil decidido: a pergunta de trazer dados é do adulto

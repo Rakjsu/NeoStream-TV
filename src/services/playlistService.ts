@@ -4,7 +4,7 @@
 
 import { storage } from './storage';
 import { normalizarUrlDoServidor } from './api';
-import { garantirDonoDosDados, garantirDonoDe, provedorAnterior } from './profileScope';
+import { garantirDonoDosDados, garantirDonoDe, provedorAnterior, limparCanalDeTodosOsPerfis, temDonoGravado } from './profileScope';
 import { removeKey, writeJson } from './safeStorage';
 import type { Credentials } from '../types';
 
@@ -146,6 +146,9 @@ export const playlistService = {
         // O dado de hoje fica com o provedor de hoje, antes de o ativo mudar. O
         // Login já gravou a credencial NOVA: o "de antes" é o da lista.
         const anterior = provedorAnterior();
+        // Sem dono nem provedor de antes (saiu da conta e entrou em outro): o último canal e o
+        // zap que sobraram eram de quem saiu
+        if (!anterior && !temDonoGravado()) limparCanalDeTodosOsPerfis();
         garantirDonoDosDados(anterior);
         const data = read();
         // Compara pela URL NORMALIZADA dos dois lados: entradas antigas

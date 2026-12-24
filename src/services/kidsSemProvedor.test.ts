@@ -10,7 +10,7 @@ import { playlistService } from './playlistService';
 import { storage } from './storage';
 import { parentalService } from './parentalService';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
-import { listaAtivaId, kidsFilter } from './kidsFilter';
+import { listaAtivaId, listaIdDe, kidsFilter } from './kidsFilter';
 import {
     garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, devoOferecerHeranca,
     scopedKey, scopedKeyFor, purgeProfileData,
@@ -147,6 +147,18 @@ const CATS: Category[] = [
 
 const permitidas = () => Array.from(kidsFilter.getAllowedCategoryIds(CATS)).sort();
 
+describe('Sair e entrar em outro provedor', () => {
+    it('o último canal e o zap de quem saiu não passam para o provedor novo', () => {
+        // Dado de antes da separação por provedor: sem dono gravado. A pessoa saiu da conta
+        // e a TV recebeu a atualização com a conta fora
+        storage.setLastChannel(120);
+        garantirDonoDosDados();
+        expect(storage.getLastChannel()).toBe(120);
+        entrar(B);
+        expect(storage.getLastChannel()).toBeNull();
+    });
+});
+
 describe('categorias do Kids: bloquear vale em todas as listas, liberar só na própria', () => {
     const u2 = { ...A, username: 'u2' };
 
@@ -162,7 +174,7 @@ describe('categorias do Kids: bloquear vale em todas as listas, liberar só na p
         expect(permitidas()).toEqual(['1', '4', '5', '6']);
     });
 
-    it('o bloqueio feito em uma lista vale nas outras, e desfazê-lo ali o desfaz, sem ressuscitar em outro boot', () => {
+    it('o bloqueio feito em uma lista vale nas outras; liberar onde foi feito não solta nas outras', () => {
         perfil('kid');
         tvAntiga([{ id: 'a', ...A }, { id: 'a2', ...u2 }], 'a');
         garantirDonoDosDados();
@@ -172,9 +184,12 @@ describe('categorias do Kids: bloquear vale em todas as listas, liberar só na p
         expect(permitidas()).toEqual(['4', '5']);
         playlistService.setActive('a');
         expect(permitidas()).toEqual(['4', '5']);
-        // o adulto desfaz na lista onde bloqueou
-        parentalService.setKidsEscolha('kid', idA2, 'desenhos', 'padrao');
+        // o adulto libera na lista onde bloqueou: a outra continua bloqueada
+        const todas = playlistService.list().map(listaIdDe);
+        expect(parentalService.setKidsEscolha('kid', idA2, 'desenhos', 'padrao', todas)).toBe(true);
         garantirDonoDosDados();
+        expect(permitidas()).toEqual(['4', '5']);
+        playlistService.setActive('a2');
         expect(permitidas()).toEqual(['4', '5', '6']);
     });
 

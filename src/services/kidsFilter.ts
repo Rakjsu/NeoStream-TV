@@ -136,6 +136,11 @@ export function listaAtivaId(): string {
     const id = playlistService.getActiveId();
     const entrada = id ? playlistService.list().find(p => p.id === id) : undefined;
     if (!entrada) return id || 'default';
+    return listaIdDe(entrada);
+}
+
+/** A chave de lista (a mesma de listaAtivaId) de uma playlist qualquer. */
+export function listaIdDe(entrada: { url: string; username: string }): string {
     let url = entrada.url;
     try { url = normalizarUrlDoServidor(entrada.url); } catch { /* fica a URL como veio */ }
     const texto = `${url}|${entrada.username}`;

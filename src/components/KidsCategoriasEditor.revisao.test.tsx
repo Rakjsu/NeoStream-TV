@@ -6,6 +6,7 @@ import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import { api } from '../services/api';
 import { parentalService } from '../services/parentalService';
 import { playlistService } from '../services/playlistService';
+import { listaAtivaId, listaIdDe } from '../services/kidsFilter';
 import { KidsCategoriasEditor } from './KidsCategoriasEditor';
 
 const cat = (id: string, name: string) => ({ category_id: id, category_name: name, parent_id: 0 });
@@ -134,6 +135,27 @@ describe('KidsCategoriasEditor (revisão)', () => {
         expect(nesta().liberadas).toEqual([]);
         // a outra lista continua como estava
         expect(parentalService.getKidsEscolhas('k1', 'lista-0').bloqueadas).toEqual(['infantil', 'esportes']);
+    });
+
+    it('liberar na lista onde bloqueou não solta nas outras: bloquear vale em todas, liberar só nesta', async () => {
+        const entradas = [
+            { id: 'a', alias: 'A', addedAt: 1, url: 'http://a.tv:8080', username: 'u', password: 'p' },
+            { id: 'b', alias: 'B', addedAt: 2, url: 'http://b.tv:8080', username: 'u', password: 'p' },
+        ];
+        vi.spyOn(playlistService, 'list').mockReturnValue(entradas);
+        vi.spyOn(playlistService, 'getActiveId').mockReturnValue('a');
+        const idA = listaAtivaId();
+        const idB = listaIdDe(entradas[1]);
+        mock([cat('1', 'DESENHOS')]);
+        const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        await assentar();
+        tecla('Enter'); // bloqueia na A (liberada de fábrica)
+        expect(parentalService.getKidsEscolhas('k1', idB).bloqueadas).toEqual(['desenhos']);
+        tecla('Enter'); // libera na A
+        expect(linhas(container)[0].querySelector('.kids-cats-estado')?.textContent).toContain('Liberada');
+        expect(parentalService.getKidsEscolhas('k1', idA).bloqueadas).toEqual([]);
+        // a B continua bloqueada, sem o adulto ter aberto o editor nela
+        expect(parentalService.getKidsEscolhas('k1', idB).bloqueadas).toEqual(['desenhos']);
     });
 
     it('um dos três pedidos falhando avisa qual faltou; lista vazia por falha não diz que a lista não tem categorias', async () => {

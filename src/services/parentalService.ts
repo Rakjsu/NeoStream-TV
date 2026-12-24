@@ -209,8 +209,10 @@ export const parentalService = {
     /**
      * Guarda a escolha de UMA categoria ('padrao' apaga a escolha e volta à
      * regra de fábrica). FALSE quando não coube: a tela mantém o estado.
+     * `outrasListas`: ao tirar o bloqueio que esta lista guardava, as outras listas que só o
+     * herdavam passam a guardar o seu (num único gravar): liberar vale só nesta lista.
      */
-    setKidsEscolha(perfilId: string, listaId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao'): boolean {
+    setKidsEscolha(perfilId: string, listaId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao', outrasListas: string[] = []): boolean {
         if (!chave) return false;
         const tabela = lerTabelaKids();
         const atual = tabela[perfilId]?.[listaId] ?? { liberadas: [], bloqueadas: [] };
@@ -218,7 +220,18 @@ export const parentalService = {
         const bloqueadas = atual.bloqueadas.filter(c => c !== chave);
         if (estado === 'liberar') liberadas.push(chave);
         if (estado === 'bloquear') bloqueadas.push(chave);
+        const soltou = estado !== 'bloquear' && atual.bloqueadas.includes(chave);
+        // Quando o bloqueio passa a ficar escrito nas outras, esta lista precisa da liberação escrita
+        if (soltou && estado === 'padrao' && outrasListas.some(o => o !== listaId)) liberadas.push(chave);
         tabela[perfilId] = { ...tabela[perfilId], [listaId]: { liberadas, bloqueadas } };
+        if (soltou) {
+            for (const outra of outrasListas) {
+                if (outra === listaId) continue;
+                const o = tabela[perfilId]?.[outra] ?? { liberadas: [], bloqueadas: [] };
+                if (o.liberadas.includes(chave) || o.bloqueadas.includes(chave)) continue;
+                tabela[perfilId] = { ...tabela[perfilId], [outra]: { liberadas: o.liberadas, bloqueadas: [...o.bloqueadas, chave] } };
+            }
+        }
         return writeRaw(KIDS_CATS_KEY, JSON.stringify(tabela)).ok;
     },
 

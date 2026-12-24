@@ -7,7 +7,7 @@
 //
 // "Desfazer" tem o sentido do editor: o canal oculto volta quando os pais o mostram; a categoria
 // bloqueada numa lista volta quando os pais a liberam NAQUELA lista (bloquear vale em todas as listas
-// do perfil, liberar só na própria).
+// do perfil, liberar só na própria: liberar onde estava bloqueada não solta nas outras).
 
 import { describe, it, expect } from 'vitest';
 import { installFakeStorage } from '../testing/fakeStorage';
@@ -15,7 +15,7 @@ import { playlistService } from './playlistService';
 import { storage } from './storage';
 import { parentalService } from './parentalService';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
-import { kidsFilter, listaAtivaId } from './kidsFilter';
+import { kidsFilter, listaAtivaId, listaIdDe } from './kidsFilter';
 import {
     garantirDonoDosDados, aceitarHeranca, recusarHeranca, adiarHeranca, origensDaHeranca, devoOferecerHeranca,
 } from './profileScope';
@@ -188,11 +188,24 @@ function rodar(semente: number, passos: number) {
                 const chave = escolher(CHAVES);
                 const m = modelo(ativa);
                 const estado = acao === 'bloquear' ? 'bloquear' : acao === 'liberar' ? 'liberar' : 'padrao';
-                expect(parentalService.setKidsEscolha('kid', listaAtivaId(), chave, estado), passo).toBe(true);
+                const outras = playlistService.list();
+                expect(parentalService.setKidsEscolha('kid', listaAtivaId(), chave, estado, outras.map(listaIdDe)), passo).toBe(true);
+                // Liberar aqui o que esta lista bloqueava não solta nas outras: elas guardam o bloqueio
+                let soltou = false;
+                if (estado !== 'bloquear' && m.blo.has(chave)) {
+                    soltou = outras.some(p => `${new URL(p.url).hostname}|${p.username}` !== ativa);
+                    for (const p of outras) {
+                        const k = `${new URL(p.url).hostname}|${p.username}`;
+                        if (k === ativa) continue;
+                        const o = modelo(k);
+                        if (!o.lib.has(chave) && !o.blo.has(chave)) o.blo.add(chave);
+                        idsReais.set(k, listaIdDe(p));
+                    }
+                }
                 m.lib.delete(chave);
                 m.blo.delete(chave);
                 if (estado === 'bloquear') m.blo.add(chave);
-                if (estado === 'liberar') m.lib.add(chave);
+                if (estado === 'liberar' || (estado === 'padrao' && soltou)) m.lib.add(chave);
                 idsReais.set(ativa, listaAtivaId());
             }
         } else if (acao === 'resposta') {

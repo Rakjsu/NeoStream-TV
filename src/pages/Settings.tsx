@@ -237,7 +237,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const switchPlaylist = (entry: PlaylistEntry) => {
         if (entry.id === activePlaylistId) return;
         if (playlistService.setActive(entry.id)) {
-            escolhaDePerfil.recarregar();
+            escolhaDePerfil.recarregar({ trocaDePlaylist: true });
         } else {
             setMessage(SEM_ESPACO);
         }
@@ -625,9 +625,6 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const hasSavedKey = savedKey.length > 0;
     const expiryDays = accountService.daysUntilExpiry(account);
 
-    // Entrar com OUTRA conta troca quem resgata o PIN (a senha da conta ativa):
-    // com PIN definido e a página destravada sem ele (trava de entrada
-    // desligada), o ➕ pede o PIN, como Sair e "Usar outro login" já pedem.
     // Relê as origens ao abrir: o perfil que guardava o dado pode ter sido apagado com esta página montada
     const abrirHeranca = () => {
         const ainda = origensDaHeranca().length > 0;
@@ -636,6 +633,9 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         else setMessage('Não há mais favoritos nem progresso de outro provedor para trazer.');
     };
 
+    // Entrar com OUTRA conta troca quem resgata o PIN (a senha da conta ativa):
+    // com PIN definido e a página destravada sem ele (trava de entrada
+    // desligada), o ➕ pede o PIN, como Sair e "Usar outro login" já pedem.
     const pedirAdicionar = () => {
         if (parentalService.isSet() && !parentalUnlocked) {
             setAfterUnlock({ kind: 'addplaylist' });
