@@ -6,11 +6,24 @@ Created by **Rakjsu**.
 
 ## Unreleased
 
-Everything below entered after the August entries further down, up to PR #123. The version number is
+Everything below entered after the August entries further down, up to PR #140. The version number is
 unchanged: cutting the release is the owner's call.
 
 ### Added
 
+- "Who's watching?" when the TV is turned on, for homes with an extra profile or a profile PIN: the PIN
+  is respected, and a night in standby asks again. It can be turned off in Settings.
+- Favorites, lists, progress, reminders and the last channel are kept per provider. A provider with
+  nothing of its own offers, once, to bring a copy from another. What the parents hid or blocked for
+  the Kids profile is never split: it holds on every playlist and survives a change of address.
+- Voice Guide: with the TV's Voice Guide on, the app speaks the focused item, and icon-only buttons
+  have names.
+- The GUIDE and INFO keys of the remote open and close the program guide and the channel's schedule.
+- Movies and Series show which category is open and how many titles it has.
+- Typing a channel number that does not exist says so; a hidden FHD/HD/SD variant is found too.
+- The global search says how many results are left and groups the versions of a movie.
+- Movies and episodes offer an audio track choice when the TV exposes more than one.
+- A banner on Home for a blocked account, even when the provider sends no expiry date.
 - Series now have the A-Z letter bar and CH+/CH- page jumps that Movies already had: reaching the
   letter M no longer takes hundreds of D-pad presses.
 - Movies and Series paint yesterday's catalog instantly on open and refresh it in the background,
@@ -39,6 +52,19 @@ unchanged: cutting the release is the owner's call.
 
 ### Changed
 
+- The player's reconnection is now a pure state machine (`docs/RECONEXAO.md`), tested with random
+  sequences: a dropped channel comes back by itself, your pause always wins, and nothing hangs
+  without a message.
+- The TV bundle lost 86 KB: DRM, telemetry and ads were cut from hls.js, which the app never used.
+  `scripts/hls-enxuto.mjs` fails the build if an hls.js update changes the lines it relies on.
+- Text you read to choose is at least 18 px and supporting text 16 px on every screen. Live TV has five
+  columns, the movie detail is wider, and the player's channel list shows twelve rows.
+- One focus ring everywhere, in the accent color; High contrast reaches the guide, the hints and the
+  player.
+- Arrow keys re-render two cards instead of the whole grid in Movies, Series and Live TV.
+- Kids works by permission: only children's categories show, plus what the adult allows.
+- Login errors, the connection-failure screen, TMDB synopses and the first screen follow the chosen
+  language; the first run suggests the TV's own.
 - Build targets real Chromium 69 now, the produced JavaScript is checked, a missing signing
   certificate is reported, and one command packages the widget. The Tizen bundle no longer lives in
   git.
@@ -47,7 +73,7 @@ unchanged: cutting the release is the owner's call.
 - Poster grids no longer download every cover at once (`loading="lazy"` does not exist on the TV);
   Movies, Series and Live TV keep a fixed number of cards mounted however long the D-pad is held.
 - Text of 12-13 px on Home, My List and the detail modal grew to something readable at three metres.
-- Live TV grid has six columns, labeled toolbar buttons, a visible open category and a stable focus;
+- Live TV has labeled toolbar buttons, a visible open category and a stable focus;
   Movies and Series grids keep the focus ring whole.
 - The sidebar menu shows names again and Series has its own icon.
 - Network layer: odd provider responses, slow catalogs, passwords containing `#` or `?` and TMDB
@@ -61,6 +87,15 @@ unchanged: cutting the release is the owner's call.
 
 ### Fixed
 
+- Player: opening a channel no longer fills the screen with its logo; the controls hide again after a
+  seek; the sleep timer survives the next episode and the catch-up queue; a finished movie closes by
+  itself; a paused or finished video lets the TV rest its screen; hours with the TV off or paused no
+  longer count as watched.
+- Kids: a hidden channel only comes back with the PIN, from any path, and hiding it also hides its
+  H265 copy, which the grid shows as another card.
+- The key that wakes the dimmed screen only wakes it, instead of also opening the focused item.
+- With a reminder on screen, OK and Back no longer act on the screen underneath.
+- The NEW EPISODES badge goes away when the series is opened from Favorites, My List or the search.
 - Leaving and errors: signing out of the account asks for OK twice, so one stray press does not do
   it; Back closes the app on the error screen instead of looping; the digit 8 on the remote no
   longer closes the app on that screen; "Try again" in the player no longer restarts the movie from
@@ -123,7 +158,7 @@ unchanged: cutting the release is the owner's call.
 
 ### Tests
 
-- The suite grew from 226 to more than 1,200 tests, with fixes covered by tests that fail without
+- The suite grew from 226 to more than 2,700 tests, with fixes covered by tests that fail without
   them. ESLint now rejects `loading="lazy"`, which the TV ignores.
 
 ### Added
