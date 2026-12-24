@@ -349,6 +349,8 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         key={`${item.type}-${item.id}`}
                         className={`card ${removingId === item.id ? 'removing' : ''} ${noConteudo && focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
                         style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
+                        // O Guia de Voz lê o card em foco: sem o nome, falava os emojis junto do título
+                        aria-label={`${item.title}${item.year ? `, ${item.year}` : ''}, ${item.type === 'movie' ? 'filme' : item.type === 'series' ? 'série' : 'canal'}`}
                         onClick={() => openItem(item)}
                     >
                         {/* A capa só existe com o card perto da tela: `loading="lazy"`

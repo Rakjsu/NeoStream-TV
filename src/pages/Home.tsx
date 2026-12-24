@@ -1,6 +1,6 @@
 // Home Page - Matching NeoStream Desktop
 
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { api } from '../services/api';
 import type { VODStream, Series, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -178,8 +178,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // Séries cuja ficha já foi aberta nesta visita: o selo some ao voltar
     const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
     // A marca pode mudar por fora (ficha aberta pela busca por cima da Home): refaz o selo
-    const [, setMarcaTick] = useState(0);
+    const [marcaTick, setMarcaTick] = useState(0);
     useEffect(() => newEpisodes.subscribe(() => setMarcaTick(t => t + 1)), []);
+    // Calculado uma vez por mudança: por card, relia o localStorage a cada seta (T022)
+    const comNovosEpisodios = useMemo(() => {
+        void marcaTick;
+        return new Set(newEpisodesList.filter(s => newEpisodes.has(String(s.series_id), s.last_modified || '0')).map(s => String(s.series_id)));
+    }, [newEpisodesList, marcaTick]);
     // Ids de stream da lista de filmes que chegou (null = ainda não chegou):
     // o Continuar Assistindo confere se a versão salva ainda existe
     // Lista de filmes que chegou (null = ainda não chegou) e seus stream_id. Sem
@@ -1107,7 +1112,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 >
                                     <div className="card-image card-image-poster">
                                         <CardCapa src={s.cover} alt={s.name} icon="🍿" />
-                                        {!episodiosVistos.has(String(s.series_id)) && newEpisodes.has(String(s.series_id), s.last_modified || '0') && <div className="new-episodes-badge">NOVOS EPS</div>}
+                                        {!episodiosVistos.has(String(s.series_id)) && comNovosEpisodios.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
                                     </div>
                                     <div className="card-title">{s.name}</div>
                                 </button>

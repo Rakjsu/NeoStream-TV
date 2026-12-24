@@ -30,6 +30,13 @@ describe('accountService: o adiamento do aviso vale só para a conta e a situaç
         expect(accountService.shouldWarnExpiry()).toBe(true);
     });
 
+    it('duas listas bloqueadas sem data: adiar o aviso de uma não esconde o da outra', () => {
+        guardar('a', 'Banned', null);
+        accountService.snoozeExpiry();
+        guardar('b', 'Banned', null, 'http://b.invalid');
+        expect(accountService.shouldWarnExpiry()).toBe(true);
+    });
+
     it('adiar "vence em 5 dias" não esconde a faixa de bloqueada com a mesma validade', () => {
         const validade = em5Dias();
         guardar('a', 'Active', validade);

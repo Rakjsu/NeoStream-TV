@@ -13,6 +13,7 @@ import { FocusContext } from '../contexts/FocusContext';
 import { Sidebar } from './Sidebar';
 import { ContentDetailModal } from './ContentDetailModal';
 import { MyList } from '../pages/MyList';
+import { Favorites } from '../pages/Favorites';
 
 vi.mock('../services/tmdb', async (importOriginal) => {
     const original = await importOriginal<typeof import('../services/tmdb')>();
@@ -102,6 +103,14 @@ describe('o que o Guia de Voz fala', () => {
     it('Minha Lista: o card em foco fala título, ano e tipo, sem os emojis do overlay', async () => {
         storage.addWatchLater({ id: '9', type: 'movie', title: 'Duna', year: '2021' });
         render(<FocusContext.Provider value={foco}><MyList /></FocusContext.Provider>);
+        tecla(40); // ↓ da barra de ações para o primeiro card
+        await waitFor(() => expect(fala()).not.toBe(''));
+        expect(fala()).toBe('Duna, 2021, filme');
+    });
+
+    it('Favoritos: o card em foco fala título, ano e tipo, sem os emojis do overlay', async () => {
+        storage.addFavorite({ id: '9', type: 'movie', title: 'Duna', year: '2021' });
+        render(<FocusContext.Provider value={foco}><Favorites /></FocusContext.Provider>);
         tecla(40); // ↓ da barra de ações para o primeiro card
         await waitFor(() => expect(fala()).not.toBe(''));
         expect(fala()).toBe('Duna, 2021, filme');
