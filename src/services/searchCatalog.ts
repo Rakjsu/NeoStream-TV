@@ -5,6 +5,8 @@
 import { api, aoLimparCacheDeCatalogo } from './api';
 import { kidsFilter } from './kidsFilter';
 import { searchNameOf, fuzzyMatches } from './catalogExtras';
+import { groupVodVersions } from './vodVariants';
+import { hiddenChannels, hiddenCategories } from './liveExtras';
 import type { LiveStream, VODStream, Series } from '../types';
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -13,6 +15,8 @@ export interface SearchCatalogData {
     channels: LiveStream[];
     movies: VODStream[];
     series: Series[];
+    /** Ids de TODAS as versões de filme que este perfil enxerga (movies só tem o melhor de cada grupo) */
+    movieIds: Set<string>;
 }
 
 let cache: { at: number; assinatura: string; data: SearchCatalogData } | null = null;
@@ -32,9 +36,23 @@ export function normalizeText(value: string): string {
         .trim();
 }
 
+/** No Kids, o que o adulto ocultou (canais e categorias de TV) também sai da busca. */
+function ocultosDoKids(): { canais: Set<number>; categorias: Set<string> } | null {
+    return kidsFilter.isKidsActive() ? { canais: hiddenChannels.get(), categorias: hiddenCategories.get() } : null;
+}
+
+/** Etiqueta do que este perfil enxerga: o filtro do Kids mais a ocultação do adulto. */
+function assinaturaDaBusca(): string {
+    const base = kidsFilter.assinatura();
+    const ocultos = base ? ocultosDoKids() : null;
+    return ocultos
+        ? `${base}|${[...ocultos.canais].sort().join(',')}|${[...ocultos.categorias].sort().join(',')}`
+        : base;
+}
+
 export async function loadSearchCatalog(): Promise<SearchCatalogData> {
     // Quem enxerga o quê: perfil, lista e escolhas do adulto, não só "é Kids"
-    const assinatura = kidsFilter.assinatura();
+    const assinatura = assinaturaDaBusca();
     if (cache) {
         if (cache.assinatura === assinatura && Date.now() - cache.at < CACHE_TTL_MS) return cache.data;
         // Vencida ou de outro perfil: soltar. Este cache guarda o catálogo
@@ -56,12 +74,20 @@ export async function loadSearchCatalog(): Promise<SearchCatalogData> {
                 api.getVodCategories(),
                 api.getSeriesCategories(),
             ]);
+            const ocultos = ocultosDoKids();
+            const canaisVisiveis = kidsFilter.apply(channels, liveCats).items;
+            const filmesVisiveis = kidsFilter.apply(movies, vodCats).items;
             const data: SearchCatalogData = {
-                channels: kidsFilter.apply(channels, liveCats).items,
-                movies: kidsFilter.apply(movies, vodCats).items,
+                movieIds: new Set(filmesVisiveis.map(m => String(m.stream_id))),
+                channels: ocultos
+                    ? canaisVisiveis.filter(c => !ocultos.canais.has(c.stream_id) && !ocultos.categorias.has(c.category_id))
+                    : canaisVisiveis,
+                // Uma vez por carga, não por tecla: DUB/LEG/4K do mesmo filme viram
+                // um resultado só (o melhor), com o mesmo id do card em Filmes
+                movies: groupVodVersions(filmesVisiveis).groups,
                 series: kidsFilter.apply(series, seriesCats).items,
             };
-            if (minhaGeracao !== geracao || kidsFilter.assinatura() !== assinatura) return data;
+            if (minhaGeracao !== geracao || assinaturaDaBusca() !== assinatura) return data;
             const entrada = { at: Date.now(), assinatura, data };
             cache = entrada;
             if (expiraTimer) clearTimeout(expiraTimer);
@@ -114,8 +140,13 @@ function scoreName(normalizedName: string, query: string, palavras: string[]): n
 }
 
 export function searchIn<T extends { name: string }>(items: T[], query: string, limit: number): T[] {
+    return searchGroup(items, query, limit).items;
+}
+
+/** Como searchIn, mas diz quantos resultados ficaram de fora do teto. */
+export function searchGroup<T extends { name: string }>(items: T[], query: string, limit: number): { items: T[]; mais: number } {
     const normalizedQuery = normalizeText(query);
-    if (normalizedQuery.length < 2) return [];
+    if (normalizedQuery.length < 2) return { items: [], mais: 0 };
     const palavras = palavrasDaConsulta(normalizedQuery);
     const scored: Array<{ item: T; score: number }> = [];
     for (const item of items) {
@@ -126,7 +157,7 @@ export function searchIn<T extends { name: string }>(items: T[], query: string, 
         if (score > 0) scored.push({ item, score });
     }
     scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, limit).map(entry => entry.item);
+    return { items: scored.slice(0, limit).map(entry => entry.item), mais: Math.max(0, scored.length - limit) };
 }
 
 /** Palpite para erro de digitação ('vingadres'). Fica FORA do searchIn de
