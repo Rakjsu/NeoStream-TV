@@ -1020,6 +1020,9 @@ export function LiveTV() {
 
     // Color keys: 🔴 só-EPG · 🟢 aleatório · 🟡 favorito · 🔵 ocultar
     const handleAction = (action: string) => {
+        // Na carga o guia nem monta: abrir agora desligaria o hook da página
+        // (sem Voltar) e subiria por cima do player do autoplay
+        if (loading) return;
         if (action === 'guide') {
             setShowGuide(true);
         } else if (action === 'info') {

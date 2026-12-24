@@ -110,6 +110,7 @@ export function teclaFechaCampo(event: Pick<KeyboardEvent, 'key' | 'keyCode'>): 
 const TECLAS_QUE_MEXEM_O_FOCO = [
     TV_KEYS.UP, TV_KEYS.DOWN, TV_KEYS.LEFT, TV_KEYS.RIGHT,
     TV_KEYS.PAGE_UP, TV_KEYS.PAGE_DOWN, TV_KEYS.ENTER, TV_KEYS.BACK,
+    TV_KEYS.GUIDE, TV_KEYS.INFO,
 ];
 
 /** Quanto tempo o elemento focado fica "apertado" depois do OK. */

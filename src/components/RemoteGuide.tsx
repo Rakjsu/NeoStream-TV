@@ -44,7 +44,7 @@ const SECTIONS: GuideSection[] = [
         title: 'TV ao Vivo',
         rows: [
             { keys: 'GUIA', what: 'Abrir e fechar o guia de programação' },
-            { keys: 'INFO', what: 'Abrir a agenda do canal em foco' },
+            { keys: 'INFO', what: 'Abrir e fechar a agenda do canal em foco' },
             { keys: '🔴 Vermelho', what: 'Mostrar só canais com programação (EPG)' },
             { keys: '🟢 Verde', what: 'Sortear um canal aleatório' },
             { keys: '🟡 Amarelo', what: 'Favoritar o canal em foco' },

@@ -10,9 +10,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, screen } from '@testing-library/react';
 import { installFakeStorage } from '../testing/fakeStorage';
 import { api } from '../services/api';
+import { storage } from '../services/storage';
 import { epgService } from '../services/epgService';
 import { aprenderCodigoDaTecla } from '../hooks/useTVNavigation';
-import { FocusContext } from '../contexts/FocusContext';
+import { FocusContext, type FocusZone } from '../contexts/FocusContext';
 import type { LiveStream, Category } from '../types';
 
 vi.mock('../components/VideoPlayer', () => ({
@@ -32,17 +33,18 @@ function tecla(key: string, keyCode = 0) {
 }
 const assentar = () => act(async () => { await Promise.resolve(); });
 
-async function abrir() {
-    vi.spyOn(api, 'getLiveStreams').mockResolvedValue([canal(1, 'ESPN HD'), canal(2, 'Globo HD')]);
+async function abrir(setFocusZone: (z: FocusZone) => void = () => { /* não interessa */ }, lista?: Promise<LiveStream[]>) {
+    vi.spyOn(api, 'getLiveStreams').mockImplementation(() => lista ?? Promise.resolve([canal(1, 'ESPN HD'), canal(2, 'Globo HD')]));
     vi.spyOn(api, 'getLiveCategories').mockResolvedValue(CATEGORIAS);
     vi.spyOn(api, 'getLiveStreamUrl').mockImplementation(id => `http://provedor.invalid/live/${id}.ts`);
     vi.spyOn(epgService, 'getChannelEpg').mockResolvedValue({ now: null, next: null, programs: [] });
     vi.spyOn(epgService, 'getDayEpg').mockResolvedValue([]);
     render(
-        <FocusContext.Provider value={{ focusZone: 'content', setFocusZone: () => { /* não interessa */ } }}>
+        <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
             <LiveTV />
         </FocusContext.Provider>
     );
+    if (lista) return;
     await screen.findByText('ESPN HD');
     await assentar();
 }
@@ -114,5 +116,36 @@ describe('GUIA e INFO na TV ao vivo', () => {
         act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Guide', repeat: true, bubbles: true, cancelable: true })); });
         await assentar();
         expect(document.querySelector('.epgrid-overlay')).not.toBeNull();
+    });
+
+    it('INFO de novo fecha a agenda', async () => {
+        await abrir();
+        tecla('Info');
+        await assentar();
+        expect(document.querySelector('.agenda-title')).not.toBeNull();
+
+        tecla('Info');
+        await assentar();
+
+        expect(document.querySelector('.agenda-title')).toBeNull();
+    });
+
+    it('GUIA com a lista carregando não trava o Voltar nem sobe por cima do autoplay', async () => {
+        const voltar = vi.fn();
+        let chegou: (l: LiveStream[]) => void = () => { /* trocado abaixo */ };
+        const lista = new Promise<LiveStream[]>(r => { chegou = r; });
+        sessionStorage.setItem('neostream_autoplay_last', '1');
+        storage.setLastChannel(1);
+        await abrir(voltar, lista);
+
+        tecla('Guide');
+        tecla('Backspace', 10009);
+        await assentar();
+        // Sem o conserto o hook da página ficava desligado e o Voltar morria
+        expect(voltar).toHaveBeenCalledWith('sidebar');
+
+        await act(async () => { chegou([canal(1, 'ESPN HD'), canal(2, 'Globo HD')]); await Promise.resolve(); });
+        await assentar();
+        expect(document.querySelector('.epgrid-overlay')).toBeNull();
     });
 });
