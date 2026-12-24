@@ -291,7 +291,9 @@ export function Series() {
     const [focarGradeAoEscolher, setFocarGradeAoEscolher] = useState(false);
     if (focarGradeAoEscolher) {
         setFocarGradeAoEscolher(false);
-        if (filteredSeries.length > 0) {
+        // Pela lista SEM a letra: trocar de categoria solta a letra, mas o
+        // setLetterFilter(null) só vale no render seguinte.
+        if (seriesSemLetra.length > 0) {
             setFocusArea('series');
             setFocusedSeriesIndex(0);
         } else {
@@ -305,6 +307,30 @@ export function Series() {
     };
     const nomeDaCategoria = selectedCategory === 'all' ? ''
         : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
+
+    // A categoria aberta pela lista guardada sumiu da lista de hoje: volta para
+    // Todos, em vez de uma grade vazia sem foco. Ajuste durante o render.
+    const categoriaSumiu = selectedCategory !== 'all' && categories.length > 0
+        && !categories.some(c => c.category_id === selectedCategory);
+    if (categoriaSumiu) {
+        setSelectedCategory('all');
+        setFocusedCategoryIndex(0);
+    }
+    // Grade vazia com o foco nela (categoria sem título, filtro que esvaziou):
+    // não há card para o anel e OK/↓ ficariam mudos. O foco vai para o botão do
+    // menu de categorias, que sempre existe.
+    const [gradeTirouOFoco, setGradeTirouOFoco] = useState(false);
+    if (!loading && !categoriaSumiu && filteredSeries.length === 0 && focusArea === 'series') {
+        setGradeTirouOFoco(true);
+        setFocusArea('categories');
+        setFocusedCategoryIndex(1);
+    }
+    // Foi o ajuste acima que tirou o foco e a pessoa não mexeu desde então: a
+    // grade voltou a ter título (busca limpa), o anel volta ao card.
+    if (gradeTirouOFoco && filteredSeries.length > 0) {
+        setGradeTirouOFoco(false);
+        if (focusArea === 'categories' && focusedCategoryIndex === 1) setFocusArea('series');
+    }
 
     // A lista de hoje chegou por baixo do foco: procura a série que estava em
     // foco NA LISTA JÁ FILTRADA. Sumiu: a posição antiga fica, limitada ao fim
@@ -347,6 +373,7 @@ export function Series() {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        if (gradeTirouOFoco) setGradeTirouOFoco(false);
         if (focusArea === 'categories') {
             // Header: 0 = busca, 1 = categorias, 2 = ordenar, 3 = esconder assistidos
             if (direction === 'left') {
@@ -359,6 +386,8 @@ export function Series() {
             } else if (direction === 'right') {
                 setFocusedCategoryIndex(prev => Math.min(maxHeaderIndex, prev + 1));
             } else if (direction === 'down') {
+                // Sem card, o foco fica no cabeçalho (o anel nunca some)
+                if (filteredSeries.length === 0) return;
                 setFocusArea('series');
                 setFocusedSeriesIndex(0);
             }
@@ -527,7 +556,8 @@ export function Series() {
     // nao fazia nada (o unico onBack estava no menu de contexto, que so liga
     // com o menu aberto).
     const handleBack = () => {
-        if (focusArea !== 'series') {
+        // Grade vazia: não há para onde devolver o foco, segue para a limpeza
+        if (focusArea !== 'series' && filteredSeries.length > 0) {
             setFocusArea('series');
             return;
         }

@@ -292,7 +292,9 @@ export function Movies() {
     const [focarGradeAoEscolher, setFocarGradeAoEscolher] = useState(false);
     if (focarGradeAoEscolher) {
         setFocarGradeAoEscolher(false);
-        if (filteredStreams.length > 0) {
+        // Pela lista SEM a letra: trocar de categoria solta a letra, mas o
+        // setLetterFilter(null) só vale no render seguinte.
+        if (ordenado.length > 0) {
             setFocusArea('movies');
             setFocusedMovieIndex(0);
         } else {
@@ -306,6 +308,30 @@ export function Movies() {
     };
     const nomeDaCategoria = selectedCategory === 'all' ? ''
         : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
+
+    // A categoria aberta pela lista guardada sumiu da lista de hoje: volta para
+    // Todos, em vez de uma grade vazia sem foco. Ajuste durante o render.
+    const categoriaSumiu = selectedCategory !== 'all' && categories.length > 0
+        && !categories.some(c => c.category_id === selectedCategory);
+    if (categoriaSumiu) {
+        setSelectedCategory('all');
+        setFocusedCategoryIndex(0);
+    }
+    // Grade vazia com o foco nela (categoria sem título, filtro que esvaziou):
+    // não há card para o anel e OK/↓ ficariam mudos. O foco vai para o botão do
+    // menu de categorias, que sempre existe.
+    const [gradeTirouOFoco, setGradeTirouOFoco] = useState(false);
+    if (!loading && !categoriaSumiu && filteredStreams.length === 0 && focusArea === 'movies') {
+        setGradeTirouOFoco(true);
+        setFocusArea('categories');
+        setFocusedCategoryIndex(1);
+    }
+    // Foi o ajuste acima que tirou o foco e a pessoa não mexeu desde então: a
+    // grade voltou a ter título (busca limpa), o anel volta ao card.
+    if (gradeTirouOFoco && filteredStreams.length > 0) {
+        setGradeTirouOFoco(false);
+        if (focusArea === 'categories' && focusedCategoryIndex === 1) setFocusArea('movies');
+    }
 
     // A lista de hoje chegou por baixo do foco: procura o filme que estava em
     // foco NA LISTA JÁ FILTRADA E AGRUPADA. O representante do grupo de versões
@@ -353,6 +379,7 @@ export function Movies() {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        if (gradeTirouOFoco) setGradeTirouOFoco(false);
         if (focusArea === 'categories') {
             // Header: 0 busca, 1 categorias, 2 ordenar, 3 assistidos, 4 tags, 5 filtros
             if (direction === 'left') {
@@ -365,6 +392,8 @@ export function Movies() {
             } else if (direction === 'right') {
                 setFocusedCategoryIndex(prev => Math.min(maxHeaderIndex, prev + 1));
             } else if (direction === 'down') {
+                // Sem card, o foco fica no cabeçalho (o anel nunca some)
+                if (filteredStreams.length === 0) return;
                 setFocusArea('movies');
                 setFocusedMovieIndex(0);
             }
@@ -552,7 +581,8 @@ export function Movies() {
     // por letra/genero ficava preso na grade filtrada sem tecla de desfazer, e
     // sem caminho de volta pra sidebar. Degrau igual ao do LiveTV.
     const handleBack = () => {
-        if (focusArea !== 'movies') {
+        // Grade vazia: não há para onde devolver o foco, segue para a limpeza
+        if (focusArea !== 'movies' && filteredStreams.length > 0) {
             setFocusArea('movies');
             return;
         }

@@ -9,6 +9,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, waitFor } from '@testing-library/react';
 import { api } from '../services/api';
 import { installFakeStorage } from '../testing/fakeStorage';
+import { catalogSort } from '../services/catalogExtras';
+import { writeCatalog, trimCategory, trimVod, trimSeries } from '../services/catalogCache';
 import { FocusContext, type FocusZone } from '../contexts/FocusContext';
 import type { Category, Series as SeriesType, VODStream } from '../types';
 import { Movies } from './Movies';
@@ -35,11 +37,11 @@ const serie = (i: number): SeriesType => ({
 });
 
 const TELAS = [
-    { nome: 'Filmes', ui: () => <Movies />, card: '.movie-card', plural: 'filmes', prepara: () => {
+    { nome: 'Filmes', ui: () => <Movies />, card: '.movie-card', plural: 'filmes', tipo: 'movies' as const, prepara: () => {
         vi.spyOn(api, 'getVODStreams').mockResolvedValue(NOMES.map((_, i) => filme(i)));
         vi.spyOn(api, 'getVodCategories').mockResolvedValue(CATEGORIAS);
     } },
-    { nome: 'Séries', ui: () => <Series />, card: '.series-card', plural: 'séries', prepara: () => {
+    { nome: 'Séries', ui: () => <Series />, card: '.series-card', plural: 'séries', tipo: 'series' as const, prepara: () => {
         vi.spyOn(api, 'getSeries').mockResolvedValue(NOMES.map((_, i) => serie(i)));
         vi.spyOn(api, 'getSeriesCategories').mockResolvedValue(CATEGORIAS);
     } },
@@ -120,5 +122,67 @@ describe.each(TELAS)('$nome: qual categoria está aberta (item 39)', (t) => {
         expect(titulo()).toBe(`Vazia · 0 ${t.plural}`);
         expect(anel()).toBeNull();
         expect(document.querySelector('.category-toggle-btn.tv-focused')).not.toBeNull();
+    });
+
+    // Todos os elementos com anel na tela: o foco nunca pode sumir
+    const focados = () => [...document.querySelectorAll('.tv-focused')].map(el => el.className);
+
+    it('com uma letra da barra A-Z ligada, a categoria sem aquela letra abre cheia e o foco vai ao primeiro card', async () => {
+        catalogSort.set(t.tipo, 'name');
+        await montar();
+        // barra A-Z: → na última coluna entra; OK na letra A deixa só 'Alfa'
+        for (let i = 0; i < 7; i++) await tecla('ArrowRight');
+        await tecla('Enter');
+        await waitFor(() => expect(document.querySelectorAll(t.card).length).toBe(1));
+        await escolherCategoria(2); // Esportes: Golf e Hotel, nenhum com A
+        expect(titulo()).toBe(`Esportes · 2 ${t.plural}`);
+        expect(anel()).toContain('Golf');
+    });
+
+    it('categoria vazia: ↓ e Voltar nunca deixam a tela sem foco', async () => {
+        await montar();
+        await escolherCategoria(3); // Vazia
+        await tecla('ArrowDown');
+        expect(focados().length, 'depois do ↓').toBeGreaterThan(0);
+        expect(document.querySelector('.category-toggle-btn.tv-focused')).not.toBeNull();
+        await tecla('Backspace');
+        expect(focados().length, 'depois do Voltar').toBeGreaterThan(0);
+        // o Voltar limpou a categoria (em vez de só trocar o foco para a grade vazia)
+        expect(titulo()).toBeNull();
+    });
+
+    it('lista guardada: a categoria some da lista de hoje e o foco não se perde (volta para Todos)', async () => {
+        const cats = (id: string): Category[] => [CATEGORIAS[0], { ...CATEGORIAS[1], category_id: id }, CATEGORIAS[2]];
+        const antigos = NOMES.map((_, i) => t.tipo === 'movies' ? filme(i) : serie(i));
+        if (t.tipo === 'movies') {
+            writeCatalog('vod', antigos as VODStream[], trimVod);
+            writeCatalog('vod-cats', cats('2'), trimCategory);
+        } else {
+            writeCatalog('series', antigos as SeriesType[], trimSeries);
+            writeCatalog('series-cats', cats('2'), trimCategory);
+        }
+        let chegou!: (lista: never[]) => void;
+        const adiada = new Promise<never[]>(resolve => { chegou = resolve; });
+        const hoje = antigos.map(x => ({ ...x, category_id: x.category_id === '2' ? '20' : x.category_id }));
+        if (t.tipo === 'movies') {
+            vi.spyOn(api, 'getVODStreams').mockReturnValue(adiada as never);
+            vi.spyOn(api, 'getVodCategories').mockResolvedValue(cats('20'));
+        } else {
+            vi.spyOn(api, 'getSeries').mockReturnValue(adiada as never);
+            vi.spyOn(api, 'getSeriesCategories').mockResolvedValue(cats('20'));
+        }
+        render(
+            <FocusContext.Provider value={{ focusZone: 'content', setFocusZone }}>
+                {t.ui()}
+            </FocusContext.Provider>,
+        );
+        await waitFor(() => expect(anel()).toContain('Alfa'));
+        await escolherCategoria(2); // Esportes, pela lista guardada
+        expect(anel()).toContain('Golf');
+
+        await act(async () => { chegou(hoje as never[]); await Promise.resolve(); });
+        await waitFor(() => expect(titulo()).toBeNull());
+        expect(document.querySelectorAll(t.card).length).toBe(8);
+        expect(focados().length).toBeGreaterThan(0);
     });
 });
