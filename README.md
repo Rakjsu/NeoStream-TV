@@ -1,6 +1,6 @@
 # NeoStream TV
 
-IPTV player for Samsung Tizen and LG webOS Smart TVs.
+IPTV player for Samsung Tizen Smart TVs (LG webOS planned).
 
 Created by **Rakjsu**.
 
@@ -127,7 +127,7 @@ Every push and pull request runs [CI](.github/workflows/ci.yml):
 | `npx tsc -b` | The same type-check the build performs. `tsc --noEmit` lets errors through in a project with references. |
 | `npm run lint` | ESLint, including the React Hooks rules the project treats as errors. |
 | `npm test` | Vitest. Node environment by default; a test that needs the DOM declares `// @vitest-environment jsdom` on its first line. |
-| `npm run check:css` | CSS features Chromium 69 ignores. They break neither the build nor the browser — they only disappear on the TV. |
+| `npm run check:css` | CSS features Chromium 69 ignores (they break neither the build nor the browser — they only disappear on the TV), plus CSS classes no screen uses and `@keyframes` names reused with different content. |
 | `npm run build:tizen` | Fails if `tizen/index.html` points at assets the build did not produce (that ships a black screen). |
 | `npm run check:bundle` | Size budget. On a 2019 TV the cost of a large bundle is parse time and heap, not bandwidth. |
 

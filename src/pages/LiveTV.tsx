@@ -10,6 +10,9 @@ import { storage } from '../services/storage';
 import { epgService, type ChannelEpg, type EpgProgram } from '../services/epgService';
 import { zapHistory, hiddenChannels, hiddenCategories, liveToggles } from '../services/liveExtras';
 import { kidsFilter } from '../services/kidsFilter';
+import { parentalService } from '../services/parentalService';
+import { PinPrompt } from '../components/PinPrompt';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
 import { useWatchSession } from '../hooks/useWatchSession';
 import { groupChannelVariants, qualityLabel, variantFailoverIndex, nextFailoverVariant } from '../services/channelVariants';
 import type { LiveStream, Category } from '../types';
@@ -42,6 +45,10 @@ import { PosterPreguicoso } from '../components/PosterPreguicoso';
  */
 const FILEIRAS_DE_CANAL: Fileiras = { acima: 14, abaixo: 14, max: 40 };
 
+// Ids de um grupo de variantes (FHD/HD/SD) pro histórico de zapping
+const idsDoGrupo = (grupo: readonly LiveStream[] | undefined): number[] =>
+    (grupo ?? []).map(variante => variante.stream_id);
+
 function formatClock(ms: number): string {
     const d = new Date(ms);
     return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
@@ -69,6 +76,8 @@ type ItemDoCabecalho = 'search' | 'menu' | ItemDaBarra;
 
 export function LiveTV() {
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da tela fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [streams, setStreams] = useState<LiveStream[]>([]);
@@ -85,14 +94,25 @@ export function LiveTV() {
     const [groupVariantsOn, setGroupVariantsOn] = useState(() => liveToggles.getGroupVariants());
     const [hiddenIds, setHiddenIds] = useState<Set<number>>(() => hiddenChannels.get());
     const [showOnlyHidden, setShowOnlyHidden] = useState(false);
+    // No Kids a ocultação é o controle parental do adulto: ocultar é livre, mas
+    // mostrar de novo (canal, categoria ou a lista dos ocultos) pede o PIN.
+    // Perfil adulto não muda em nada.
+    const [kidsAtivo] = useState(() => kidsFilter.isKidsActive());
+    const [pedindoPin, setPedindoPin] = useState<{ titulo: string; dica: string; seguir: () => void } | null>(null);
+    const exigirPin = (titulo: string, dica: string, seguir: () => void) => {
+        if (kidsAtivo && parentalService.isSet()) setPedindoPin({ titulo, dica, seguir });
+        else seguir();
+    };
     const [favTick, setFavTick] = useState(0);
 
     // EPG
-    const [previewEpg, setPreviewEpg] = useState<ChannelEpg | null>(null);
-    // De QUAL canal é o previewEpg: na troca A→B o dado velho de A não pode
+    // Guia e DONO dele no mesmo estado: na troca A→B o dado velho de A não pode
     // alimentar a ficha nem o ⏮ Reiniciar de B (timeshift do trecho errado)
-    const [previewEpgFor, setPreviewEpgFor] = useState<number | null>(null);
+    const [previewEpgDoCanal, setPreviewEpgDoCanal] = useState<{ id: number; epg: ChannelEpg } | null>(null);
     const [playerEpg, setPlayerEpg] = useState<ChannelEpg | null>(null);
+    // De QUAL canal é o playerEpg: no CH+ o guia de A ainda estava na barra do
+    // player com o nome de B até a resposta chegar
+    const [playerEpgFor, setPlayerEpgFor] = useState<number | null>(null);
 
     // Toast OSD da página (⭐/🙈/failover — R1 item 53)
     const [toast, setToast] = useState<string | null>(null);
@@ -107,6 +127,10 @@ export function LiveTV() {
         channel: LiveStream;
         programs: EpgProgram[];
         index: number;
+        // Trecho pedido ao provedor, calculado UMA vez ao começar: no render ele
+        // mudava a cada minuto e qualquer redesenho (um lembrete) recarregava o vídeo
+        fromMs: number;
+        durationMin: number;
     } | null>(null);
     const [showAgenda, setShowAgenda] = useState(false);
     // Guia multi-canal (item 1): canais nas linhas, tempo nas colunas
@@ -131,10 +155,15 @@ export function LiveTV() {
     // perde botões (🙈, ⭐ Agora, ⚽ Jogos) e um índice cru passava a apontar
     // para outro botão. `indice` é só a posição de antes, para cair no vizinho
     // quando o item some (T017).
+    // O efeito da grade vazia foi quem tirou o foco da grade (ver mais abaixo)
+    const gradeTirouOFoco = useRef(false);
     const [focoDoCabecalho, setFocoDoCabecalho] = useState<{ nome: ItemDoCabecalho; indice: number }>({ nome: 'search', indice: 0 });
     const [focusedChannelIndex, setFocusedChannelIndex] = useState(0);
     /** Canal a focar quando a lista renderizada existir (ver o efeito abaixo). */
     const canalPraFocar = useRef<number | null>(null);
+    // Foco da ficha pelo NOME do botão ('play', 'agenda', 'v:<stream_id>'), não
+    // pela posição: o EPG chega depois e o botão Reiniciar entra no meio
+    const [previewFocus, setPreviewFocus] = useState('play');
     /** focusArea lido dentro de efeitos que não podem reexecutar a cada tecla. */
     const focusAreaRef = useRef(focusArea);
     focusAreaRef.current = focusArea;
@@ -142,7 +171,6 @@ export function LiveTV() {
     const canalEmFoco = useRef<number | null>(null);
     /** A categoria acabou de ser escolhida no menu: o foco vai para a grade (T-39). */
     const focarGradeAoEscolher = useRef(false);
-    const [previewFocusIndex, setPreviewFocusIndex] = useState(0);
     const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
@@ -160,6 +188,14 @@ export function LiveTV() {
     // Escolher categoria no menu leva o foco para a grade — mas só se houver
     // canal nela: com a lista vazia o anel sumiria da tela (item 39)
     const escolherCategoria = (id: string) => {
+        // Categoria oculta no Kids: abrir é "mostrar de novo" e pede o PIN
+        if (id !== selectedCategory && hiddenCategories.get().has(id)) {
+            exigirPin('Categoria oculta', 'Digite o PIN parental para abrir esta categoria.', () => abrirCategoria(id));
+            return;
+        }
+        abrirCategoria(id);
+    };
+    const abrirCategoria = (id: string) => {
         if (id !== selectedCategory) focarGradeAoEscolher.current = true;
         // A escolha da pessoa vale mais que a reancoragem pendente do fetch
         canalPraFocar.current = null;
@@ -193,11 +229,16 @@ export function LiveTV() {
                 if (!lastId) return;
                 const found = items.find(item => item.stream_id === lastId);
                 if (!found) return;
+                // No Kids o canal que o adulto ocultou não volta pelo "último canal"
+                if (kidsFilter.isKidsActive()
+                    && (hiddenChannels.get().has(found.stream_id) || hiddenCategories.get().has(found.category_id))) return;
                 canalPraFocar.current = found.stream_id;
                 if (wantsAutoplay) {
                     setPlayingChannel(found);
                     storage.setLastChannel(found.stream_id);
-                    zapHistory.push(found.stream_id);
+                    // Sem agrupar, FHD e HD são cards separados: o 🔴 tem de poder voltar a um deles
+                    zapHistory.push(found.stream_id, liveToggles.getGroupVariants()
+                        ? idsDoGrupo(variantFailoverIndex(items).get(String(found.stream_id))) : []);
                 }
             };
 
@@ -299,7 +340,7 @@ export function LiveTV() {
 
             // Categorias ocultas somem da visão geral; selecionar a própria
             // categoria no menu ainda mostra (caminho pra rever/desocultar)
-            if (hiddenCatIds.size > 0 && selectedCategory !== 'FAVORITES' && !hiddenCatIds.has(selectedCategory)) {
+            if (hiddenCatIds.size > 0 && (selectedCategory !== 'FAVORITES' || kidsAtivo) && !hiddenCatIds.has(selectedCategory)) {
                 etapa('categoriasOcultas', list.filter(s => !hiddenCatIds.has(s.category_id)));
             }
 
@@ -333,7 +374,7 @@ export function LiveTV() {
                 : filtrar(showOnlyHidden, false).zerou ?? 'provedor';
         }
         return { processedStreams: list, motivoVazio };
-    }, [streams, hiddenIds, hiddenCatIds, showOnlyHidden, onlyWithEpg, selectedCategory, favoriteChannelIds, searchQuery]);
+    }, [streams, hiddenIds, hiddenCatIds, kidsAtivo, showOnlyHidden, onlyWithEpg, selectedCategory, favoriteChannelIds, searchQuery]);
 
     // Agrupamento de variantes FHD/HD/SD (port do desktop)
     const { groups: filteredStreams, variantsOf } = useMemo(() => {
@@ -350,11 +391,12 @@ export function LiveTV() {
 
     // Canais favoritos na ORDEM MANUAL do usuário (item 17)
     const favoriteChannels = useMemo(() => {
-        const list = streams.filter(s => favoriteChannelIds.has(s.stream_id));
+        const list = streams.filter(s => favoriteChannelIds.has(s.stream_id)
+            && !(kidsAtivo && (hiddenIds.has(s.stream_id) || hiddenCatIds.has(s.category_id))));
         return favoriteOrder.apply(list);
         // favOrderTick força recomputo depois de mover um canal
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [streams, favoriteChannelIds, favOrderTick]);
+    }, [streams, favoriteChannelIds, favOrderTick, kidsAtivo, hiddenIds, hiddenCatIds]);
 
     // Canais de esporte pro painel "Jogos de hoje" (item 12)
     const sportsChannels = useMemo(() => {
@@ -389,9 +431,26 @@ export function LiveTV() {
         return map;
     }, [variantsOf]);
 
-    const playerCurrentChannelId = playingChannel
-        ? (representativeOf.get(playingChannel.stream_id) ?? playingChannel.stream_id)
-        : undefined;
+    // O failover enxerga o catálogo inteiro e pode cair numa qualidade que a lista
+    // filtrada não tem (a FHD está na categoria aberta, a HD em outra): sem achar
+    // o canal na lista, o CH± partia do começo dela. Cai no irmão que está nela.
+    const idNaLista = (canal: LiveStream): number => {
+        const doGrupo = (id: number) => representativeOf.get(id) ?? id;
+        const atual = doGrupo(canal.stream_id);
+        if (filteredStreams.some(s => s.stream_id === atual)) return atual;
+        const irmao = failoverVariantsOf.get(String(canal.stream_id))
+            ?.find(v => filteredStreams.some(s => s.stream_id === doGrupo(v.stream_id)));
+        return irmao ? doGrupo(irmao.stream_id) : atual;
+    };
+    const playerCurrentChannelId = playingChannel ? idNaLista(playingChannel) : undefined;
+
+    // Canal ou categoria que o adulto ocultou. No Kids ele só volta pelo PIN: o
+    // 🔴 do player e os lembretes não podem ser outra porta. Vale a exceção do
+    // failover: com um canal oculto já tocando (aberto com PIN), nada se barra.
+    const barradoNoKids = (canal: LiveStream) =>
+        kidsAtivo
+        && (hiddenIds.has(canal.stream_id) || hiddenCatIds.has(canal.category_id))
+        && !(playingChannel && (hiddenIds.has(playingChannel.stream_id) || hiddenCatIds.has(playingChannel.category_id)));
 
     // Índice focado sempre dentro do range (a lista encolhe ao ocultar/
     // desfavoritar/agrupar sem passar pelo effect de reset)
@@ -454,15 +513,51 @@ export function LiveTV() {
         if (filteredStreams.length > 0) setFocusArea('channels');
     }, [selectedCategory, filteredStreams.length]);
 
+    // Grade que esvaziou com o foco nela (ocultou o único canal, ⭐ sem favoritos,
+    // 🔴 só-EPG): não há card para o anel, e OK/↓ ficariam mudos. O foco vai
+    // para o botão do menu de categorias, que sempre existe.
+    useEffect(() => {
+        if (loading || filteredStreams.length > 0 || focusArea !== 'channels') return;
+        // Categoria que sumiu da lista de hoje: o efeito acima a troca por Todos
+        // e o foco fica na grade que volta
+        const categoriaSumiu = selectedCategory !== 'all' && selectedCategory !== 'FAVORITES'
+            && categories.length > 0 && !categoryNameById.has(selectedCategory);
+        if (categoriaSumiu) return;
+        gradeTirouOFoco.current = true;
+        setFocoDoCabecalho({ nome: 'menu', indice: 1 });
+        setFocusArea('categories');
+    }, [loading, filteredStreams.length, focusArea, selectedCategory, categories, categoryNameById]);
+
+    // Foi o efeito acima que tirou o foco da grade, e a pessoa não mexeu desde
+    // então (qualquer direção zera): quando a grade volta a ter canais (🔴 de
+    // novo, busca limpa), o anel volta ao card em vez de ficar no menu.
+    useEffect(() => {
+        if (!gradeTirouOFoco.current || filteredStreams.length === 0) return;
+        gradeTirouOFoco.current = false;
+        if (focusArea === 'categories' && headerItems[headerIndex] === 'menu') setFocusArea('channels');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [filteredStreams.length]);
+
     // Variantes de qualidade do canal selecionado (botões da ficha)
+    // (a variante tocada vira o selectedChannel, mas o mapa só conhece o
+    // representante do grupo)
+    // Canal que a lista filtrada não conhece (a queda automática foi parar nele):
+    // as qualidades vêm do catálogo inteiro, sem as ocultas
+    // (canal ou categoria oculta fica de fora, como no failover, salvo se o
+    // próprio canal da ficha for oculto)
     const selectedVariants = selectedChannel
-        ? variantsOf.get(String(selectedChannel.stream_id)) || []
+        ? variantsOf.get(String(representativeOf.get(selectedChannel.stream_id) ?? selectedChannel.stream_id))
+            || (groupVariantsOn && !filteredStreams.some(s => s.stream_id === (representativeOf.get(selectedChannel.stream_id) ?? selectedChannel.stream_id))
+                ? failoverVariantsOf.get(String(selectedChannel.stream_id))?.filter(v =>
+                    !(hiddenIds.has(v.stream_id) || hiddenCatIds.has(v.category_id))
+                    || hiddenIds.has(selectedChannel.stream_id) || hiddenCatIds.has(selectedChannel.category_id)) ?? []
+                : [])
         : [];
 
     // EPG válido só se pertence ao canal selecionado ATUAL (na troca A→B o
     // dado velho de A não pode alimentar a ficha nem o ⏮ Reiniciar de B)
-    const activePreviewEpg = selectedChannel && previewEpgFor === selectedChannel.stream_id
-        ? previewEpg
+    const activePreviewEpg = selectedChannel && previewEpgDoCanal?.id === selectedChannel.stream_id
+        ? previewEpgDoCanal.epg
         : null;
 
     // Botões da toolbar na ordem do JSX — vira a extensão da zona do header
@@ -491,7 +586,7 @@ export function LiveTV() {
         ? achadoNoCabecalho
         : Math.min(focoDoCabecalho.indice, headerItems.length - 1);
     const focarCabecalho = (indice: number) => setFocoDoCabecalho({ nome: headerItems[indice], indice });
-    const cabecalhoFocado = (item: ItemDoCabecalho) => focusArea === 'categories' && headerItems[headerIndex] === item;
+    const cabecalhoFocado = (item: ItemDoCabecalho) => noConteudo && focusArea === 'categories' && headerItems[headerIndex] === item;
     const itemDaBarraFocado = focusArea === 'categories' ? headerItems[headerIndex] : null;
     // Nome do botão focado, com o estado: os botões são só desenho e o title
     // é dica de mouse (item 38)
@@ -507,9 +602,9 @@ export function LiveTV() {
     };
 
     // Ações da ficha (ordem dos botões navegáveis por D-pad; variantes depois).
-    // 'restart' entra no FIM: o EPG chega assíncrono e inseri-lo no meio
-    // mudaria o significado do índice já focado. tv_archive vem como número
-    // OU string dependendo do painel — coerção obrigatória.
+    // O foco vai pelo NOME do botão, então o guia que chega e acrescenta o
+    // 'restart' no meio não desloca quem já estava focado. tv_archive vem como
+    // número OU string dependendo do painel — coerção obrigatória.
     const canRestart = !!(selectedChannel && Number(selectedChannel.tv_archive) > 0 && activePreviewEpg?.now);
     const previewItems: Array<'play' | 'restart' | 'fav' | 'hide' | 'agenda'> = [
         'play',
@@ -518,34 +613,65 @@ export function LiveTV() {
         ...(canRestart ? (['restart'] as const) : []),
         'agenda',
     ];
-    const previewActionIndex = (action: 'play' | 'restart' | 'fav' | 'hide' | 'agenda') => previewItems.indexOf(action);
+    // Todos os botões navegáveis, na ordem do D-pad (ações, depois qualidades)
+    const previewOrder = [...previewItems as string[], ...selectedVariants.map(v => `v:${v.stream_id}`)];
+    // Botão que sumiu (variante, Reiniciar) devolve o foco ao Assistir
+    const safePreviewFocus = previewOrder.includes(previewFocus) ? previewFocus : 'play';
+    const previewFocused = (key: string) => noConteudo && focusArea === 'preview' && safePreviewFocus === key;
+    // O botão focado sumiu: guarda o 'play' no estado, não só no cálculo. Se
+    // ficasse 'restart' guardado, o foco pularia sozinho para ele quando o
+    // botão voltasse (um guia que falhou e depois chegou)
+    const focoSumiu = !previewOrder.includes(previewFocus);
+    useEffect(() => {
+        if (focoSumiu) setPreviewFocus('play');
+    }, [focoSumiu]);
 
     // Sessão de uso do canal ao vivo (estatísticas)
     useWatchSession('live', playingChannel?.name || '');
 
-    // EPG da ficha do canal selecionado
+    const playerAberto = !!playingChannel;
+
+    // EPG da ficha do canal selecionado. Busca de novo ao fechar o player e a
+    // cada 60 s: o guia tem cache e recalcula o AGORA sem rede, e a ficha
+    // parada mostrava o programa de horas atrás (e o ⏮ Reiniciar abria ele)
     useEffect(() => {
         if (!selectedChannel) return;
         let cancelled = false;
-        epgService.getChannelEpg(selectedChannel.stream_id).then(epg => {
-            if (!cancelled) {
-                setPreviewEpg(epg);
-                setPreviewEpgFor(selectedChannel.stream_id);
-            }
-        });
-        return () => { cancelled = true; };
-    }, [selectedChannel]);
+        const id = selectedChannel.stream_id;
+        const load = () => {
+            epgService.getChannelEpg(id).then(epg => {
+                if (cancelled) return;
+                // Erro de rede devolve guia vazio: não apaga o programa que
+                // ainda está no ar por causa de um tropeço. Só vale o guia
+                // guardado se for DESTE canal (o estado traz o dono): o de outro
+                // canal nunca pode ser carimbado como deste
+                setPreviewEpgDoCanal(prev => prev?.id === id && !epg.now && prev.epg.now && prev.epg.now.end > Date.now()
+                    ? prev
+                    : { id, epg });
+            });
+        };
+        load();
+        const interval = setInterval(load, 60000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+        // playerAberto: fechar o player renova a ficha
+    }, [selectedChannel, playerAberto]);
 
     // EPG do canal tocando (mini-EPG do player, atualiza a cada 60s)
     useEffect(() => {
         if (!playingChannel) {
             setPlayerEpg(null);
+            setPlayerEpgFor(null);
             return;
         }
         let cancelled = false;
         const load = () => {
             epgService.getChannelEpg(playingChannel.stream_id).then(epg => {
-                if (!cancelled) setPlayerEpg(epg);
+                if (cancelled) return;
+                setPlayerEpg(epg);
+                setPlayerEpgFor(playingChannel.stream_id);
             });
         };
         load();
@@ -562,12 +688,17 @@ export function LiveTV() {
     const failoverTriedRef = useRef<Set<string>>(new Set());
 
     // Troca o canal tocando (registra último canal + histórico de zapping)
-    const startChannel = useCallback((stream: LiveStream) => {
+    const startChannel = useCallback((stream: LiveStream, quedaAutomatica = false) => {
         setSelectedChannel(stream);
         setPlayingChannel(stream);
         storage.setLastChannel(stream.stream_id);
-        zapHistory.push(stream.stream_id);
-    }, []);
+        // O 🔴 (canal anterior) não pode cair numa variante do canal que toca:
+        // o histórico guarda a variante tocada e tira as demais do grupo
+        // (inclusive a que acabou de cair, no failover). Sem agrupar, as qualidades
+        // são cards separados e a troca é escolha da pessoa: o 🔴 pode voltar a elas.
+        zapHistory.push(stream.stream_id, quedaAutomatica || groupVariantsOn
+            ? idsDoGrupo(failoverVariantsOf.get(String(stream.stream_id))) : []);
+    }, [failoverVariantsOf, groupVariantsOn]);
 
     // Reproduzir canal por escolha do usuário
     const playChannel = useCallback((stream: LiveStream) => {
@@ -592,7 +723,7 @@ export function LiveTV() {
             v => !tocandoOculto && oculto(v));
         if (next) {
             setToast(`⚠ Falha no stream — trocando para ${qualityLabel(next.name)}`);
-            startChannel(next);
+            startChannel(next, true);
         } else {
             setToast('⚠ Todas as variantes deste canal falharam');
         }
@@ -601,8 +732,9 @@ export function LiveTV() {
     // Zapping vindo do player (CH±, dígitos, overlay)
     const handleSwitchChannel = useCallback((streamId: number) => {
         const found = streams.find(s => s.stream_id === streamId);
-        if (found) playChannel(found);
-    }, [streams, playChannel]);
+        if (found && !barradoNoKids(found)) playChannel(found);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [streams, playChannel, kidsAtivo, hiddenIds, hiddenCatIds, playingChannel]);
 
     // Ações dos atalhos coloridos
     const toggleChannelFavorite = useCallback((stream: LiveStream) => {
@@ -616,11 +748,82 @@ export function LiveTV() {
         setToast(added ? `⭐ ${stream.name} favoritado` : `☆ ${stream.name} removido dos favoritos`);
     }, []);
 
+    // Ids que a última ação de ocultar realmente escondeu (o Mostrar desfaz só isso)
+    const ultimaOcultacaoRef = useRef<number[]>([]);
+
     const toggleChannelHidden = useCallback((stream: LiveStream) => {
-        const set = hiddenChannels.toggle(stream.stream_id);
+        // Com o agrupamento ligado o card é o grupo todo: ocultar uma só
+        // qualidade deixava o card lá, trocado pela HD, depois pela SD
+        const ocultar = !hiddenChannels.get().has(stream.stream_id);
+        // Ao MOSTRAR, o grupo já saiu da lista filtrada (todo oculto): o mapa da
+        // grade não o conhece mais, e só uma qualidade voltaria. O índice do
+        // catálogo inteiro acha o grupo sem depender do que está visível.
+        // Ao ocultar também: em ⭐ Favoritos, na busca ou no 📅 a lista só tem parte
+        // das qualidades, e ocultar só o que está visível deixava o canal em Todos.
+        const grupo = (groupVariantsOn ? failoverVariantsOf.get(String(stream.stream_id)) : undefined)
+            ?? variantsOf.get(String(representativeOf.get(stream.stream_id) ?? stream.stream_id))
+            ?? [stream];
+        // Mostrar devolve só o que a última ocultação deste grupo escondeu: quem já
+        // tinha uma qualidade oculta antes (ex.: só a FHD ruim) não a vê voltar
+        const idsDoGrupoAtual = new Set(grupo.map(v => v.stream_id));
+        const registro = ultimaOcultacaoRef.current;
+        const alvo = !ocultar && registro.length > 0 && registro.every(id => idsDoGrupoAtual.has(id))
+            ? grupo.filter(v => registro.includes(v.stream_id))
+            : grupo;
+        let set = hiddenChannels.get();
+        const mudadas: number[] = [];
+        for (const variante of alvo) {
+            if (hiddenChannels.get().has(variante.stream_id) !== ocultar) {
+                set = hiddenChannels.toggle(variante.stream_id);
+                mudadas.push(variante.stream_id);
+            }
+        }
+        ultimaOcultacaoRef.current = ocultar ? mudadas : [];
         setHiddenIds(new Set(set));
-        setToast(set.has(stream.stream_id) ? `🙈 ${stream.name} oculto` : `👁 ${stream.name} visível de novo`);
-    }, []);
+        const qualidades = mudadas.length > 1 ? ` (${mudadas.length} qualidades)` : '';
+        setToast(ocultar ? `🙈 ${stream.name} oculto${qualidades}` : `👁 ${stream.name} visível de novo${qualidades}`);
+    }, [variantsOf, representativeOf, failoverVariantsOf, groupVariantsOn]);
+
+    // Ocultar é livre; mostrar de novo no Kids com PIN pede o PIN
+    const ocultarOuMostrar = (stream: LiveStream) => {
+        if (hiddenChannels.get().has(stream.stream_id)) {
+            exigirPin('Mostrar canal oculto', 'Digite o PIN parental para mostrar este canal de novo.', () => toggleChannelHidden(stream));
+        } else {
+            toggleChannelHidden(stream);
+            // No Kids o oculto aberto é a exceção do 🔴 e da ficha, que só vale para
+            // quem entrou pelo PIN: a criança não pode ocultar o canal que está
+            // vendo para ganhá-la. Ocultou, a ficha fecha.
+            if (kidsAtivo) {
+                setSelectedChannel(null);
+                setShowAgenda(false);
+                setFocusArea('channels');
+            }
+        }
+    };
+    const alternarOcultos = () => {
+        if (showOnlyHidden) setShowOnlyHidden(false);
+        else exigirPin('Canais ocultos', 'Digite o PIN parental para ver os canais ocultos.', () => setShowOnlyHidden(true));
+    };
+    const alternarCategoriaOculta = (id: string) => {
+        if (hiddenCategories.get().has(id)) {
+            exigirPin('Mostrar categoria oculta', 'Digite o PIN parental para mostrar esta categoria de novo.',
+                () => setHiddenCatIds(new Set(hiddenCategories.toggle(id))));
+        } else {
+            setHiddenCatIds(new Set(hiddenCategories.toggle(id)));
+            // Mesma razão: a grade da categoria recém-oculta não pode ficar aberta
+            if (kidsAtivo && id === selectedCategory) {
+                canalPraFocar.current = null;
+                setSelectedCategory('all');
+            }
+            // A ficha de um canal dessa categoria também fecha: com a categoria
+            // oculta o canal da ficha passaria a contar como "oculto aberto" (a
+            // exceção do ▶ Assistir e do 🔴, que é só de quem entrou pelo PIN)
+            if (kidsAtivo && selectedChannel?.category_id === id) {
+                setSelectedChannel(null);
+                setShowAgenda(false);
+            }
+        }
+    };
 
     // Tocar programas do arquivo como FILA (agenda ou reiniciar): no fim de
     // cada um, avança pro próximo — e ao alcançar o programa no ar, volta ao
@@ -629,11 +832,26 @@ export function LiveTV() {
     // sobreviver ao remount do player, que troca de key a cada programa
     const archiveAutoAdvanceRef = useRef(0);
 
+    // Quantas emendas automáticas a fila já viu: o fim do vídeo soma 1 em
+    // archiveAutoAdvanceRef antes de chamar advanceArchive; o ⏭ do controle não
+    const archiveFimVistoRef = useRef(0);
+
+    // Trecho do programa a pedir ao provedor: de `fromMs` até o fim dele — ou
+    // até o agora, se ainda está no ar. Arredonda pra baixo: a emenda recomeça
+    // exatamente onde este acaba, e o ceil perdia até 1 min a cada emenda. Programa
+    // que JÁ acabou não tem emenda: arredonda pra cima e pede ele inteiro.
+    const trechoDoPrograma = (program: EpgProgram, fromMs: number, nowMs: number) => ({
+        fromMs,
+        durationMin: Math.max(1, (program.end <= nowMs ? Math.ceil : Math.floor)((Math.min(program.end, nowMs) - fromMs) / 60000)),
+    });
+
     const playArchive = (channel: LiveStream, programs: EpgProgram[], index: number) => {
         archiveAutoAdvanceRef.current = 0;
+        archiveFimVistoRef.current = 0;
         setShowAgenda(false);
         setPlayingChannel(null);
-        setArchivePlayback({ channel, programs, index });
+        const program = programs[index];
+        setArchivePlayback({ channel, programs, index, ...trechoDoPrograma(program, program.start, Date.now()) });
     };
 
     // Programa reproduzível na fila: passado e com arquivo (campo ausente
@@ -646,6 +864,27 @@ export function LiveTV() {
     const advanceArchive = () => {
         if (!archivePlayback) return;
         const nowMs = Date.now();
+        // O vídeo acabou no fim do TRECHO pedido, que pode ser antes do fim do
+        // programa (pediu só o já gravado, e o programa seguiu): continua o
+        // MESMO programa de onde parou, em vez de pular o meio. Só o fim natural
+        // do vídeo emenda assim — o ⏭ do controle quer o próximo programa.
+        const fimNatural = archiveAutoAdvanceRef.current !== archiveFimVistoRef.current;
+        archiveFimVistoRef.current = archiveAutoAdvanceRef.current;
+        const atual = archivePlayback.programs[archivePlayback.index];
+        if (fimNatural && atual) {
+            const fimDoTrecho = archivePlayback.fromMs + archivePlayback.durationMin * 60000;
+            // Limite conhecido: quem reinicia logo no começo recebe emendas do
+            // tamanho do atraso (a distância até o agora não encolhe), com um
+            // remount do player a cada uma. O limiar de 1 min é o do item; mudá-lo
+            // é decisão do dono.
+            if (Math.min(atual.end, nowMs) - fimDoTrecho >= 60000) {
+                // Não é "outro episódio": não conta pro "Ainda está assistindo?"
+                archiveAutoAdvanceRef.current = 0;
+                archiveFimVistoRef.current = 0;
+                setArchivePlayback({ ...archivePlayback, ...trechoDoPrograma(atual, fimDoTrecho, nowMs) });
+                return;
+            }
+        }
         // Pula programas sem arquivo no meio da fila (senão a URL dá 404 e trava)
         let nextIndex = archivePlayback.index + 1;
         while (
@@ -664,7 +903,7 @@ export function LiveTV() {
             playChannel(channel);
             return;
         }
-        setArchivePlayback({ ...archivePlayback, index: nextIndex });
+        setArchivePlayback({ ...archivePlayback, index: nextIndex, ...trechoDoPrograma(next, next.start, nowMs) });
     };
 
     const previousArchiveIndex = (): number => {
@@ -679,7 +918,8 @@ export function LiveTV() {
     const previousArchive = () => {
         const prevIndex = previousArchiveIndex();
         if (!archivePlayback || prevIndex < 0) return;
-        setArchivePlayback({ ...archivePlayback, index: prevIndex });
+        const anterior = archivePlayback.programs[prevIndex];
+        setArchivePlayback({ ...archivePlayback, index: prevIndex, ...trechoDoPrograma(anterior, anterior.start, Date.now()) });
     };
 
     // Reiniciar o programa atual via timeshift (só quando tv_archive > 0)
@@ -692,7 +932,7 @@ export function LiveTV() {
 
     // Lembrete de programa (item 3)
     const toggleReminder = useCallback((channel: LiveStream, program: { title: string; start: number }) => {
-        const active = reminderService.toggle({
+        const estado = reminderService.toggle({
             streamId: channel.stream_id,
             channelName: channel.name,
             programTitle: program.title,
@@ -700,10 +940,12 @@ export function LiveTV() {
         });
         // O dia vai na mensagem: a agenda tem vários dias e só o título não diz qual
         const quando = quandoPorExtenso(program.start, Date.now());
-        setToast(active
+        setToast(estado === 'criado'
             ? `🔔 Lembrete criado: ${program.title} · ${quando}`
-            : `🔕 Lembrete removido: ${program.title} · ${quando}`);
-        return active;
+            : estado === 'cheio'
+                ? 'Não foi possível criar o lembrete: a memória da TV está cheia'
+                : `🔕 Lembrete removido: ${program.title} · ${quando}`);
+        return estado === 'criado';
     }, []);
 
     // Reordenar favoritos (item 17)
@@ -744,6 +986,7 @@ export function LiveTV() {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        gradeTirouOFoco.current = false;
         if (focusArea === 'categories') {
             if (direction === 'left') {
                 if (headerIndex === 0) {
@@ -758,11 +1001,11 @@ export function LiveTV() {
                 setFocusedChannelIndex(0);
             }
         } else if (focusArea === 'preview') {
-            const totalPreviewItems = previewItems.length + selectedVariants.length;
+            const posicao = previewOrder.indexOf(safePreviewFocus);
             if (direction === 'left') {
-                setPreviewFocusIndex(prev => Math.max(0, prev - 1));
+                setPreviewFocus(previewOrder[Math.max(0, posicao - 1)]);
             } else if (direction === 'right') {
-                setPreviewFocusIndex(prev => Math.min(totalPreviewItems - 1, prev + 1));
+                setPreviewFocus(previewOrder[Math.min(previewOrder.length - 1, posicao + 1)]);
             } else if (direction === 'down' || direction === 'up') {
                 setFocusArea('channels');
             }
@@ -846,23 +1089,23 @@ export function LiveTV() {
                 else if (item === 'onlyepg') toggleOnlyEpg();
                 else if (item === 'guide') setShowGuide(true);
                 else if (item === 'random') randomZap();
-                else if (item === 'hidden') setShowOnlyHidden(prev => !prev);
+                else if (item === 'hidden') alternarOcultos();
                 else if (item === 'favpanel') setShowFavoritesPanel(true);
                 else if (item === 'sports') setShowSportsPanel(true);
                 else if (item === 'reminders') setShowRemindersPanel(true);
             }
         } else if (focusArea === 'preview') {
             if (!selectedChannel) return;
-            if (previewFocusIndex < previewItems.length) {
-                const action = previewItems[previewFocusIndex];
+            if (!safePreviewFocus.startsWith('v:')) {
+                const action = safePreviewFocus;
                 if (action === 'play') playChannel(selectedChannel);
                 else if (action === 'restart') restartProgram();
                 else if (action === 'fav') toggleChannelFavorite(selectedChannel);
-                else if (action === 'hide') toggleChannelHidden(selectedChannel);
+                else if (action === 'hide') ocultarOuMostrar(selectedChannel);
                 // Sem fallback destrutivo: item novo sem branch não pode ocultar canal
                 else if (action === 'agenda') setShowAgenda(true);
             } else {
-                const variant = selectedVariants[previewFocusIndex - previewItems.length];
+                const variant = selectedVariants.find(v => `v:${v.stream_id}` === safePreviewFocus);
                 if (variant) playChannel(variant);
             }
         } else if (focusArea === 'channels') {
@@ -871,7 +1114,7 @@ export function LiveTV() {
                 // 1º OK abre a ficha com foco no "Assistir"; 2º OK dá play
                 setSelectedChannel(channel);
                 setFocusArea('preview');
-                setPreviewFocusIndex(0);
+                setPreviewFocus('play');
             }
         }
     };
@@ -881,7 +1124,11 @@ export function LiveTV() {
     // Só na grade: VOLTAR de dentro do campo fecha o teclado e chega aqui com
     // o foco no botão da lupa (pelo D-pad, ou pelo onInputFocus quando o campo
     // foi aberto pelo ponteiro) — o texto recém-digitado tem de ficar.
-    const voltarLimpaBusca = focusArea === 'channels' && !selectedChannel && searchQuery !== '';
+    // Grade vazia (busca sem resultado): o foco já saiu da grade para o menu, e
+    // o VOLTAR ainda limpa; só na lupa (teclado aberto) ele não limpa.
+    const voltarLimpaBusca = !selectedChannel && searchQuery !== ''
+        && (focusArea === 'channels'
+            || (filteredStreams.length === 0 && focusArea === 'categories' && headerItems[headerIndex] !== 'search'));
 
     const handleBack = () => {
         if (focusArea === 'preview' || selectedChannel) {
@@ -900,7 +1147,22 @@ export function LiveTV() {
 
     // Color keys: 🔴 só-EPG · 🟢 aleatório · 🟡 favorito · 🔵 ocultar
     const handleAction = (action: string) => {
-        if (action === 'red') {
+        // Na carga o guia nem monta: abrir agora desligaria o hook da página
+        // (sem Voltar) e subiria por cima do player do autoplay
+        if (loading) return;
+        if (action === 'guide') {
+            setShowGuide(true);
+        } else if (action === 'info') {
+            // A agenda é da ficha: no preview o canal já está escolhido; na
+            // grade a ficha abre com o foco no botão da Agenda. Na barra de
+            // cima não há canal em foco: nada a abrir
+            const channel = focusArea === 'preview' ? selectedChannel : focusArea === 'channels' ? filteredStreams[safeChannelIndex] : null;
+            if (!channel) return;
+            setSelectedChannel(channel);
+            setFocusArea('preview');
+            setPreviewFocus('agenda');
+            setShowAgenda(true);
+        } else if (action === 'red') {
             toggleOnlyEpg();
         } else if (action === 'green') {
             randomZap();
@@ -908,7 +1170,7 @@ export function LiveTV() {
             const channel = (focusArea === 'channels' && filteredStreams[safeChannelIndex]) || selectedChannel;
             if (channel) {
                 if (action === 'yellow') toggleChannelFavorite(channel);
-                else toggleChannelHidden(channel);
+                else ocultarOuMostrar(channel);
             }
         }
     };
@@ -919,7 +1181,7 @@ export function LiveTV() {
         onEnter: handleEnter,
         onBack: handleBack,
         onAction: handleAction,
-        enabled: focusZone === 'content' && !error && !playingChannel && !archivePlayback && !showAgenda && !showGuide && !categoryMenuOpen && !showFavoritesPanel && !showSportsPanel && !showRemindersPanel,
+        enabled: focusZone === 'content' && !error && !playingChannel && !archivePlayback && !showAgenda && !showGuide && !categoryMenuOpen && !showFavoritesPanel && !showSportsPanel && !showRemindersPanel && !pedindoPin,
     });
 
     // Logo quebrado: cada `error` de <img> chega num evento separado, e um
@@ -1034,7 +1296,8 @@ export function LiveTV() {
                 onOpenChange={setCategoryMenuOpen}
                 extraCategories={[{ category_id: 'FAVORITES', category_name: '⭐ Favoritos', parent_id: 0 }]}
                 hiddenCategoryIds={hiddenCatIds}
-                onToggleHideCategory={(id) => setHiddenCatIds(new Set(hiddenCategories.toggle(id)))}
+                onToggleHideCategory={alternarCategoriaOculta}
+                pausado={!!pedindoPin}
             />
 
             {/* Qual categoria está aberta: sem isto a grade filtrada não diz o que é */}
@@ -1083,7 +1346,7 @@ export function LiveTV() {
                 {(hiddenIds.size > 0 || showOnlyHidden) && (
                     <button
                         className={`toolbar-btn ${showOnlyHidden ? 'active' : ''} ${cabecalhoFocado('hidden') ? 'tv-focused' : ''}`}
-                        onClick={() => setShowOnlyHidden(prev => !prev)}
+                        onClick={alternarOcultos}
                         title="Ver canais ocultos"
                     >
                         🙈 {hiddenIds.size}
@@ -1123,6 +1386,7 @@ export function LiveTV() {
                         <h2 className="preview-title">{selectedChannel.name}</h2>
                         <button
                             className="preview-close"
+                            aria-label="Fechar"
                             onClick={() => {
                                 setSelectedChannel(null);
                                 setFocusArea('channels');
@@ -1182,10 +1446,10 @@ export function LiveTV() {
                             {/* Variantes de qualidade */}
                             {selectedVariants.length > 1 && (
                                 <div className="preview-variants">
-                                    {selectedVariants.map((variant, vIndex) => (
+                                    {selectedVariants.map(variant => (
                                         <button
                                             key={variant.stream_id}
-                                            className={`variant-btn ${focusArea === 'preview' && previewFocusIndex === previewItems.length + vIndex ? 'tv-focused' : ''}`}
+                                            className={`variant-btn ${previewFocused(`v:${variant.stream_id}`) ? 'tv-focused' : ''}`}
                                             onClick={() => playChannel(variant)}
                                         >
                                             {qualityLabel(variant.name)}
@@ -1196,28 +1460,28 @@ export function LiveTV() {
 
                             <div className="preview-actions">
                                 <button
-                                    className={`play-button ${focusArea === 'preview' && previewFocusIndex === previewActionIndex('play') ? 'tv-focused' : ''}`}
+                                    className={`play-button ${previewFocused('play') ? 'tv-focused' : ''}`}
                                     onClick={() => playChannel(selectedChannel)}
                                 >
                                     ▶ Assistir
                                 </button>
                                 <button
-                                    className={`info-button ${favoriteChannelIds.has(selectedChannel.stream_id) ? 'active' : ''} ${focusArea === 'preview' && previewFocusIndex === previewActionIndex('fav') ? 'tv-focused' : ''}`}
+                                    className={`info-button ${favoriteChannelIds.has(selectedChannel.stream_id) ? 'active' : ''} ${previewFocused('fav') ? 'tv-focused' : ''}`}
                                     onClick={() => toggleChannelFavorite(selectedChannel)}
                                     title="Favorito (🟡)"
                                 >
                                     {favoriteChannelIds.has(selectedChannel.stream_id) ? '⭐ Favorito' : '☆ Favoritar'}
                                 </button>
                                 <button
-                                    className={`info-button ${focusArea === 'preview' && previewFocusIndex === previewActionIndex('hide') ? 'tv-focused' : ''}`}
-                                    onClick={() => toggleChannelHidden(selectedChannel)}
+                                    className={`info-button ${previewFocused('hide') ? 'tv-focused' : ''}`}
+                                    onClick={() => ocultarOuMostrar(selectedChannel)}
                                     title="Ocultar canal (🔵)"
                                 >
                                     🙈 {hiddenIds.has(selectedChannel.stream_id) ? 'Mostrar' : 'Ocultar'}
                                 </button>
                                 {canRestart && (
                                     <button
-                                        className={`info-button ${focusArea === 'preview' && previewFocusIndex === previewActionIndex('restart') ? 'tv-focused' : ''}`}
+                                        className={`info-button ${previewFocused('restart') ? 'tv-focused' : ''}`}
                                         onClick={restartProgram}
                                         title="Reiniciar o programa atual (catch-up)"
                                     >
@@ -1225,7 +1489,7 @@ export function LiveTV() {
                                     </button>
                                 )}
                                 <button
-                                    className={`info-button ${focusArea === 'preview' && previewFocusIndex === previewActionIndex('agenda') ? 'tv-focused' : ''}`}
+                                    className={`info-button ${previewFocused('agenda') ? 'tv-focused' : ''}`}
                                     onClick={() => setShowAgenda(true)}
                                     title="Programação do dia"
                                 >
@@ -1245,8 +1509,10 @@ export function LiveTV() {
                         {/* O texto vem do filtro que esvaziou a grade: "tente
                             buscar" pra quem não digitou nada fazia o 📅 ligado
                             parecer o provedor perdendo os canais (T128) */}
-                        <p>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0]}</p>
-                        <span>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1]}</span>
+                        <KidsSemCategoriaAviso tipo="live">
+                            <p>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][0]}</p>
+                            <span>{TEXTO_GRADE_VAZIA[motivoVazio ?? 'busca'][1]}</span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
                     <div className="channels-grid" ref={janela.gradeRef}>
@@ -1256,7 +1522,7 @@ export function LiveTV() {
                             return (
                             <div
                                 key={stream.stream_id}
-                                className={`channel-card ${focusArea === 'channels' && safeChannelIndex === index ? 'tv-focused' : ''} ${selectedChannel?.stream_id === stream.stream_id ? 'selected' : ''}`}
+                                className={`channel-card ${noConteudo && focusArea === 'channels' && safeChannelIndex === index ? 'tv-focused' : ''} ${selectedChannel?.stream_id === stream.stream_id ? 'selected' : ''}`}
                                 onClick={() => setSelectedChannel(stream)}
                                 style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
                             >
@@ -1330,15 +1596,14 @@ export function LiveTV() {
             {archivePlayback && (() => {
                 const program = archivePlayback.programs[archivePlayback.index];
                 if (!program) return null;
-                // Programa NO AR: pedir só o já gravado (fim clampado ao agora);
-                // painéis variam no tratamento de duração futura
-                const effectiveEnd = Math.min(program.end, Date.now());
-                const durationMin = Math.max(1, Math.ceil((effectiveEnd - program.start) / 60000));
+                // Programa NO AR: pede só o já gravado; o trecho (início e duração)
+                // fica no estado, calculado ao começar — no render ele mudava
+                // sozinho a cada minuto e recarregava o vídeo num redesenho
                 return (
                     <VideoPlayer
-                        key={`${archivePlayback.channel.stream_id}-${program.start}`}
+                        key={`${archivePlayback.channel.stream_id}-${program.start}-${archivePlayback.fromMs}`}
                         autoAdvanceCountRef={archiveAutoAdvanceRef}
-                        src={api.getTimeshiftUrl(archivePlayback.channel.stream_id, program.start, durationMin)}
+                        src={api.getTimeshiftUrl(archivePlayback.channel.stream_id, archivePlayback.fromMs, archivePlayback.durationMin)}
                         title={`⏮ ${program.title} — ${archivePlayback.channel.name}`}
                         poster={archivePlayback.channel.stream_icon || undefined}
                         autoPlay
@@ -1365,7 +1630,9 @@ export function LiveTV() {
             {showGuide && (
                 <EpgGrid
                     channels={filteredStreams}
-                    initialChannelId={selectedChannel?.stream_id ?? filteredStreams[safeChannelIndex]?.stream_id}
+                    initialChannelId={selectedChannel
+                        ? idNaLista(selectedChannel)
+                        : filteredStreams[safeChannelIndex]?.stream_id}
                     onClose={() => setShowGuide(false)}
                     onPlay={(canal) => {
                         setShowGuide(false);
@@ -1411,7 +1678,10 @@ export function LiveTV() {
             {/* ⏰ Meus lembretes: ver e cancelar o que está marcado */}
             {showRemindersPanel && (
                 <RemindersPanel
-                    resolveChannel={(streamId) => streams.find(s => s.stream_id === streamId)}
+                    resolveChannel={(streamId) => {
+                        const canal = streams.find(s => s.stream_id === streamId);
+                        return canal && !barradoNoKids(canal) ? canal : undefined;
+                    }}
                     onClose={() => setShowRemindersPanel(false)}
                     onPlay={(channel) => {
                         setShowRemindersPanel(false);
@@ -1422,6 +1692,23 @@ export function LiveTV() {
 
             {toast && <div className="livetv-toast">{toast}</div>}
 
+            {pedindoPin && (
+                <PinPrompt
+                    title={pedindoPin.titulo}
+                    hint={pedindoPin.dica}
+                    parental
+                    enabled={focusZone === 'content'}
+                    onSubmit={async (pin) => {
+                        if (!(await parentalService.verify(pin))) return false;
+                        const { seguir } = pedindoPin;
+                        setPedindoPin(null);
+                        seguir();
+                        return true;
+                    }}
+                    onCancel={() => setPedindoPin(null)}
+                />
+            )}
+
             {playingChannel && !archivePlayback && (
                 <VideoPlayer
                     src={getLivePlaybackUrl(playingChannel)}
@@ -1430,7 +1717,7 @@ export function LiveTV() {
                     isLive
                     autoPlay
                     contentType="live"
-                    liveEpg={playerEpg}
+                    liveEpg={playerEpgFor === playingChannel.stream_id ? playerEpg : null}
                     channelList={filteredStreams}
                     currentChannelId={playerCurrentChannelId}
                     onSwitchChannel={handleSwitchChannel}

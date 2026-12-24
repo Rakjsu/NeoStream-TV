@@ -380,9 +380,12 @@ export function EpgGrid({
             return;
         }
         // Futuro: lembrete
+        const existia = isReminded(canalAtual, focado);
         const ativo = onToggleReminder(canalAtual, focado);
         setLembreteTick(t => t + 1);
-        setAviso(ativo ? '⏰ Lembrete criado.' : 'Lembrete removido.');
+        // Sem lembrete antes nem depois: não coube na memória, não "removeu"
+        if (!ativo && !existia) setAviso('Não foi possível criar o lembrete: a memória da TV está cheia.');
+        else setAviso(ativo ? '⏰ Lembrete criado.' : 'Lembrete removido.');
     };
 
     useTVNavigation({
@@ -394,7 +397,8 @@ export function EpgGrid({
         // lembrete nem assistir, por baixo, no programa focado do guia
         enabled: focusZone === 'content',
         onAction: (acao) => {
-            if (acao === 'red') moverJanela(-2);          // 🔴 −1 h
+            if (acao === 'guide') onClose();              // GUIA abre e fecha o guia
+            else if (acao === 'red') moverJanela(-2);     // 🔴 −1 h
             else if (acao === 'green') moverJanela(2);    // 🟢 +1 h
             else if (acao === 'yellow') {                 // 🟡 volta pro agora
                 setJanelaInicio(alinhar(nowMs));

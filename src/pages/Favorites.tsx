@@ -1,12 +1,15 @@
 // Favorites Page - Matching NeoStream Desktop Style
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { storage, type FavoriteItem } from '../services/storage';
 import { api } from '../services/api';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useRolarAteOFocado } from '../hooks/useRolarAteOFocado';
 import { useFocusZone } from '../contexts/FocusContext';
 import { kidsFilter } from '../services/kidsFilter';
+import { useCatalogoDoKids, soOQueOKidsEnxerga } from '../hooks/useCatalogoDoKids';
+import { useAbrirFilme } from '../hooks/useAbrirFilme';
+import type { AberturaDoFilme } from '../services/versaoDoFilme';
 import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
@@ -20,15 +23,28 @@ interface FavoritesProps {
 }
 
 export function Favorites({ onNavigate }: FavoritesProps) {
-    const [items, setItems] = useState<FavoriteItem[]>(() => storage.getFavorites());
+    const [guardados, setItems] = useState<FavoriteItem[]>(() => storage.getFavorites());
+    // No Kids só aparece o que o catálogo já filtrado pelo adulto tem
+    const catalogoKids = useCatalogoDoKids();
+    const items = useMemo(() => soOQueOKidsEnxerga(guardados, catalogoKids), [guardados, catalogoKids]);
     const [activeTab, setActiveTab] = useState<'all' | 'movies' | 'series' | 'channels'>('all');
     const [removingId, setRemovingId] = useState<string | null>(null);
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [kidsActive] = useState(() => kidsFilter.isKidsActive());
+    // Kids sem catálogo para conferir (carregando ou falhou): não mostra nada
+    const kidsEsperando = kidsActive && catalogoKids.estado !== 'pronto';
 
     // Playback / modal
     const [modalItem, setModalItem] = useState<FavoriteItem | null>(null);
-    const [playingMovie, setPlayingMovie] = useState<FavoriteItem | null>(null);
+    const [playingMovie, setPlayingMovie] = useState<(AberturaDoFilme & { item: FavoriteItem }) | null>(null);
+    const { abrir: abrirFilme, cancelar: cancelarAbertura } = useAbrirFilme<FavoriteItem>(
+        useCallback(abertura => {
+            setPlayingMovie(abertura);
+            setModalItem(null);
+        }, [])
+    );
     const [playingChannel, setPlayingChannel] = useState<FavoriteItem | null>(null);
     const [seriesQueue, setSeriesQueue] = useState<EpisodeQueue | null>(null);
 
@@ -48,8 +64,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     const [capasQuebradas, setCapasQuebradas] = useState<Set<string>>(() => new Set());
 
     const loadItems = useCallback(() => {
-        const saved = storage.getFavorites();
-        setItems(saved);
+        setItems(storage.getFavorites());
     }, []);
 
     const removeItem = (item: FavoriteItem) => {
@@ -65,7 +80,9 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     };
 
     const clearAll = () => {
-        storage.clearFavorites();
+        // No Kids a tela esconde parte da lista: apaga só o que a pessoa vê
+        if (kidsActive) items.forEach(item => storage.removeFavorite(item.id, item.type));
+        else storage.clearFavorites();
         loadItems();
     };
 
@@ -118,7 +135,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
         setClearArmed(false); // sair da linha cancela a confirmação
-        if (kidsActive) {
+        if (kidsEsperando) {
             if (direction === 'left') setFocusZone('sidebar');
             return;
         }
@@ -166,7 +183,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
     };
 
     const handleEnter = () => {
-        if (kidsActive) return;
+        if (kidsEsperando) return;
         if (items.length === 0) {
             onNavigate?.(emptyFocusIndex === 0 ? 'movies' : 'series');
             return;
@@ -200,16 +217,17 @@ export function Favorites({ onNavigate }: FavoritesProps) {
         },
         onAction: (action) => {
             // 🔴 remove o item em foco — mesma convenção do resto do app
-            if (action !== 'red' || focusArea !== 'items') return;
+            if (kidsEsperando || action !== 'red' || focusArea !== 'items') return;
             const item = displayItems[safeItemIndex];
             if (item) removeItem(item);
         },
         enabled: focusZone === 'content' && !modalItem && !playingMovie && !playingChannel && !seriesQueue,
     });
 
-    // Perfil Kids: listas sao globais do aparelho e podem conter conteudo
-    // adulto salvo por outros perfis — bloqueadas no modo Kids
-    if (kidsActive) {
+    // Perfil Kids: a lista é do perfil, mas pode ter ids de antes da migração de
+    // escopo (de outro perfil). Só aparece o que o catálogo do Kids tem; sem
+    // catálogo para conferir, nada.
+    if (kidsEsperando) {
         return (
             <div className="favorites-page">
                 <div className="favorites-backdrop" />
@@ -218,10 +236,14 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         <div className="empty-icon">👶</div>
                         <div className="empty-icon-glow" />
                     </div>
-                    <h2 className="empty-title">Indisponível no perfil Kids</h2>
-                    <p className="empty-text">
-                        Troque para um perfil adulto para acessar esta página.
-                    </p>
+                    <h2 className="empty-title">
+                        {catalogoKids.estado === 'falhou' ? 'Não deu para conferir os favoritos' : 'Carregando favoritos...'}
+                    </h2>
+                    {catalogoKids.estado === 'falhou' && (
+                        <p className="empty-text">
+                            Sem o catálogo não dá para saber o que este perfil pode ver. Tente de novo mais tarde.
+                        </p>
+                    )}
                 </div>
             </div>
         );
@@ -244,17 +266,17 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                     </p>
                     <div className="empty-suggestions">
                         <button
-                            className={`suggestion-btn ${emptyFocusIndex === 0 ? 'tv-focused' : ''}`}
+                            className={`suggestion-btn ${noConteudo && emptyFocusIndex === 0 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('movies')}
                         >
                             <span>🎬</span>
                             <span>Explorar Filmes</span>
                         </button>
                         <button
-                            className={`suggestion-btn ${emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
+                            className={`suggestion-btn ${noConteudo && emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('series')}
                         >
-                            <span>📺</span>
+                            <span>🍿</span>
                             <span>Explorar Séries</span>
                         </button>
                     </div>
@@ -278,7 +300,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                 </div>
                 {items.length > 0 && (
                     <button
-                        className={`clear-btn ${focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
+                        className={`clear-btn ${noConteudo && focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
                         onClick={clearAll}
                     >
                         <span>🗑️</span>
@@ -290,28 +312,28 @@ export function Favorites({ onNavigate }: FavoritesProps) {
             {/* Tabs */}
             <div className="tabs-container">
                 <button
-                    className={`tab ${activeTab === 'all' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 0 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'all' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 0 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('all')}
                 >
                     <span>Todos</span>
                     <span className="tab-count">{items.length}</span>
                 </button>
                 <button
-                    className={`tab ${activeTab === 'movies' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 1 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'movies' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 1 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('movies')}
                 >
                     <span>Filmes</span>
                     <span className="tab-count">{movies.length}</span>
                 </button>
                 <button
-                    className={`tab ${activeTab === 'series' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 2 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'series' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 2 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('series')}
                 >
                     <span>Séries</span>
                     <span className="tab-count">{series.length}</span>
                 </button>
                 <button
-                    className={`tab ${activeTab === 'channels' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 3 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'channels' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 3 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('channels')}
                 >
                     <span>Canais</span>
@@ -324,14 +346,14 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                 {displayItems.map((item, index) => (
                     <div
                         key={`${item.type}-${item.id}`}
-                        className={`card ${removingId === item.id ? 'removing' : ''} ${focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
+                        className={`card ${removingId === item.id ? 'removing' : ''} ${noConteudo && focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
                         style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
                         onClick={() => openItem(item)}
                     >
                         {/* A capa só existe com o card perto da tela: `loading="lazy"`
                             não existe no Chromium 69 e a lista pode ter centenas. */}
                         <PosterPreguicoso
-                            className="card-poster"
+                            className={`card-poster ${item.type === 'movie' || item.type === 'series' ? '' : 'card-poster-logo'}`}
                             src={capasQuebradas.has(`${item.type}-${item.id}`) ? null : item.poster}
                             alt={item.title}
                             raiz={raizDaRolagem}
@@ -339,7 +361,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                         >
                             {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
-                                    {item.type === 'movie' ? '🎬' : item.type === 'series' ? '📺' : '📡'}
+                                    {item.type === 'movie' ? '🎬' : item.type === 'series' ? '🍿' : '📡'}
                                 </div>
                             )}
                             <div className="card-type">
@@ -348,6 +370,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                             <div className="card-overlay">
                                 <button
                                     className="remove-btn"
+                                    aria-label={`Remover ${item.title} dos favoritos`}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         removeItem(item);
@@ -380,7 +403,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
             {modalItem && (
                 <ContentDetailModal
                     isOpen={true}
-                    onClose={() => { setModalItem(null); loadItems(); }}
+                    onClose={() => { cancelarAbertura(); setModalItem(null); loadItems(); }}
                     contentId={modalItem.id}
                     contentType={modalItem.type === 'series' ? 'series' : 'movie'}
                     contentData={{
@@ -391,8 +414,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
                     }}
                     onPlay={(season, episode, ctx) => {
                         if (modalItem.type === 'movie') {
-                            setPlayingMovie(modalItem);
-                            setModalItem(null);
+                            return abrirFilme(modalItem, ctx?.vale);
                         } else {
                             return playSeriesEpisode(modalItem, season, episode, ctx);
                         }
@@ -403,10 +425,12 @@ export function Favorites({ onNavigate }: FavoritesProps) {
             {/* Movie Player */}
             {playingMovie && (
                 <MoviePlayer
-                    movieId={playingMovie.id}
-                    title={playingMovie.title}
-                    poster={playingMovie.poster}
+                    movieId={playingMovie.item.id}
+                    title={playingMovie.name}
+                    poster={playingMovie.item.poster}
                     container={playingMovie.container}
+                    streamId={playingMovie.streamId}
+                    versaoConfirmada={playingMovie.versaoConfirmada}
                     onClose={() => setPlayingMovie(null)}
                 />
             )}

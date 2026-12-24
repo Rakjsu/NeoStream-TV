@@ -151,13 +151,6 @@ export const profileService = {
         return saveStorageData(data);
     },
 
-    // Clear active profile
-    clearActiveProfile(): void {
-        const data = getStorageData();
-        data.activeProfileId = null;
-        saveStorageData(data);
-    },
-
     // Create new profile
     async createProfile(profileData: CreateProfileData): Promise<Profile | null> {
         const data = getStorageData();
@@ -275,8 +268,8 @@ export const profileService = {
         const profile = data.profiles.find(p => p.id === profileId);
         if (!profile) return false;
 
-        // Perfil sem PIN nao "aceita qualquer PIN": quem chama pergunta antes
-        // com hasPin(). O fail-open aqui fazia o modo Kids ser contornavel.
+        // Perfil sem PIN nao "aceita qualquer PIN": quem chama confere antes
+        // que o perfil tem PIN. O fail-open aqui fazia o modo Kids ser contornavel.
         if (!profile.pin) return false;
 
         // 5 erros e vem a espera (T048); durante ela nem o PIN certo passa
@@ -391,14 +384,24 @@ export const profileService = {
                 mudou = true;
             }
         }
-        // Quem está dentro do perfil já pode editar e tirar o PIN sem digitá-lo,
-        // então a conta de agora (provedor ou senha trocados) passa a ser a
-        // dona. Com o Kids ativo o PIN do adulto não é tocado.
-        const ativo = data.profiles.find(p => p.id === data.activeProfileId);
-        if (conta && ativo?.pin && ativo.pinConta !== conta) {
-            ativo.pinConta = conta;
-            mudou = true;
-        }
         if (mudou) saveStorageData(data);
+    },
+
+    /**
+     * Quem está DENTRO do perfil já pode editar e tirar o PIN sem digitá-lo,
+     * então a conta de agora (provedor ou senha trocados) passa a ser a dona.
+     * Só vale com o perfil de fato aberto: na pergunta "Quem está assistindo?"
+     * o último perfil é o ativo mas ninguém digitou o PIN, e recarimbar ali
+     * deixava uma conta nova resgatar o PIN de outra. Com o Kids ativo o PIN do
+     * adulto não é tocado.
+     */
+    recarimbarPerfilAtivo(): void {
+        const conta = impressaoDaConta();
+        if (!conta) return;
+        const data = getStorageData();
+        const ativo = data.profiles.find(p => p.id === data.activeProfileId);
+        if (!ativo?.pin || ativo.pinConta === conta) return;
+        ativo.pinConta = conta;
+        saveStorageData(data);
     }
 };

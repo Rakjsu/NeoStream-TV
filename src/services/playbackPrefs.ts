@@ -57,7 +57,7 @@ export const playbackPrefs = {
         try {
             localStorage.setItem(KEY, JSON.stringify({ ...this.get(), ...patch }));
         } catch {
-            // quota — segue com o valor em memória desta sessão
+            // quota — a escolha não vale nem nesta sessão: get() relê o localStorage
         }
     },
 

@@ -28,11 +28,17 @@
   /* Text Colors */
   --text-primary: #ffffff;
   --text-secondary: rgba(255, 255, 255, 0.7);
-  --text-muted: rgba(255, 255, 255, 0.4);
+  --text-muted: rgba(255, 255, 255, 0.45);
   
   /* Focus Colors */
-  --focus-ring: #6366f1;
-  --focus-glow: rgba(99, 102, 241, 0.5);
+  /* Foco: a cor de destaque escolhida na pessoa vale em todas as telas.
+     --ns-focus-ring é o anel pronto; --ns-focus-ring-vao leva um vão escuro
+     antes, para botão que já é pintado com a cor de destaque (o anel da mesma
+     cor se fundiria com o fundo do botão). */
+  --focus-ring: var(--ns-accent);
+  --focus-glow: rgba(var(--ns-accent-rgb), 0.9);
+  --ns-focus-ring: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9);
+  --ns-focus-ring-vao: 0 0 0 3px #0f0f1a, 0 0 0 7px var(--ns-accent);
   
   /* Borders */
   --border-color: rgba(255, 255, 255, 0.08);
@@ -42,7 +48,7 @@
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.5);
-  --shadow-focus: 0 0 0 3px var(--focus-glow);
+  --shadow-focus: 0 0 0 4px var(--focus-glow);
   
   /* Spacing */
   --spacing-xs: 8px;
@@ -59,7 +65,8 @@
   --radius-xl: 24px;
   
   /* Typography - TV optimized (larger for 10ft UI) */
-  --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  /* Nenhuma fonte é embutida: a TV usa a do sistema (Tizen Sans), e 'Inter' nunca carregou */
+  --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-size-xs: 14px;
   --font-size-sm: 16px;
   --font-size-base: 18px;
@@ -113,12 +120,6 @@ body {
   scrollbar-width: none;
 }
 
-/* TV Focus States */
-.tv-focusable {
-  outline: none;
-  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
-}
-
 /* Retorno de toque do OK (140 ms). O foco na TV é a única pista de onde o
    usuário está; sem um "apertei" visível, ação que demora vira OK duplo.
    `!important` pelo mesmo motivo do theme.css: regras de página como
@@ -144,116 +145,10 @@ body {
 .reminders-row.tv-focused,
 .agenda-item.tv-focused,
 .epgrid-prog.tv-focused,
-.gs-result.tv-focused {
+.gs-result.tv-focused,
+.context-item.tv-focused,
+.category-item.tv-focused {
   transform: none;
-}
-
-/* Cards - TV optimized */
-.tv-card {
-  background: var(--bg-card);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  transition: all var(--transition-normal);
-  cursor: pointer;
-}
-
-.tv-card.tv-focused {
-  background: var(--bg-hover);
-  transform: scale(1.08);
-  box-shadow: 0 0 0 4px var(--focus-ring), var(--shadow-lg);
-}
-
-/* Buttons - TV optimized */
-.tv-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md) var(--spacing-xl);
-  background: var(--accent-gradient);
-  color: var(--text-primary);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--transition-normal);
-}
-
-.tv-button:hover,
-.tv-button.tv-focused {
-  transform: scale(1.05);
-  box-shadow: var(--shadow-focus), 0 8px 24px rgba(99, 102, 241, 0.3);
-}
-
-.tv-button-secondary {
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-}
-
-/* Input - TV optimized */
-.tv-input {
-  width: 100%;
-  padding: var(--spacing-md) var(--spacing-lg);
-  background: var(--bg-tertiary);
-  border: 2px solid var(--border-color);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  font-size: var(--font-size-lg);
-  transition: all var(--transition-normal);
-}
-
-.tv-input:focus,
-.tv-input.tv-focused {
-  border-color: var(--focus-ring);
-  box-shadow: var(--shadow-focus);
-  outline: none;
-}
-
-.tv-input::placeholder {
-  color: var(--text-muted);
-}
-
-/* Typography */
-.tv-title {
-  font-size: var(--font-size-3xl);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.tv-subtitle {
-  font-size: var(--font-size-xl);
-  font-weight: 600;
-}
-
-.tv-text {
-  font-size: var(--font-size-base);
-  color: var(--text-secondary);
-}
-
-.tv-label {
-  font-size: var(--font-size-sm);
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-/* Grid layouts for TV */
-.tv-grid {
-  display: grid;
-  gap: var(--spacing-lg);
-}
-
-.tv-grid-channels {
-  grid-template-columns: repeat(5, 1fr);
-}
-
-.tv-grid-movies {
-  grid-template-columns: repeat(6, 1fr);
-}
-
-.tv-grid-categories {
-  grid-template-columns: repeat(4, 1fr);
 }
 
 /* Animations */
@@ -262,49 +157,14 @@ body {
   to { opacity: 1; }
 }
 
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes scaleIn {
-  from { opacity: 0; transform: scale(0.95); }
-  to { opacity: 1; transform: scale(1); }
-}
-
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
 }
 
-.animate-fade-in {
-  animation: fadeIn var(--transition-normal) ease;
-}
-
-.animate-slide-up {
-  animation: slideUp var(--transition-slow) ease;
-}
-
-.animate-scale-in {
-  animation: scaleIn var(--transition-normal) ease;
-}
-
-/* Loading skeleton */
-.skeleton {
-  background: linear-gradient(90deg, var(--bg-tertiary) 25%, var(--bg-hover) 50%, var(--bg-tertiary) 75%);
-  background-size: 200% 100%;
-  animation: skeleton-loading 1.5s infinite;
-  border-radius: var(--radius-sm);
-}
-
-@keyframes skeleton-loading {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
 /* Tela offline do boot (R1 item 69) */
 .app-offline-hint {
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 16px;
     max-width: 480px;
     text-align: center;
@@ -357,7 +217,7 @@ body {
 }
 
 .app-crash-detail {
-    color: rgba(255, 255, 255, 0.35);
+    color: var(--text-muted);
     font-size: 13px;
     margin-top: 10px;
     max-width: 560px;
@@ -392,7 +252,7 @@ body {
 }
 
 .app-offline-retry.tv-focused {
-    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.7);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.05);
 }
 

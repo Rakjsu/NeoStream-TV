@@ -11,6 +11,18 @@ interface ProfileManagerProps {
     onClose: () => void;
     /** Chamado após trocar de perfil (o App remonta a página com o gate certo) */
     onProfileSwitched?: () => void;
+    /** Falso com um aviso por cima (lembrete): ele é o dono das teclas, senão uma tecla faz duas coisas */
+    enabled?: boolean;
+    /**
+     * "Quem está assistindo?" ao ligar a TV: só escolhe. Sem Editar, Excluir,
+     * Adicionar nem X; OK entra no perfil (o ativo também, porque é o PIN dele
+     * que está em jogo) e Voltar não fecha, pede a saída do app.
+     */
+    escolher?: {
+        onVoltar: () => void;
+        /** Qualquer tecla que anda ou entra: quem anda pelos perfis não quer mais sair do app. */
+        onMexer?: () => void;
+    };
 }
 
 const DEFAULT_AVATAR = '👤';
@@ -50,7 +62,9 @@ const ROTULO_ACAO: Record<AcaoPerfil, string> = {
     delete: 'Excluir perfil',
 };
 
-export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerProps) {
+export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled = true }: ProfileManagerProps) {
+    const escolhendo = !!escolher;
+    const aoMexer = escolher?.onMexer;
     const [profiles, setProfiles] = useState<Profile[]>([]);
     const [activeProfile, setActiveProfile] = useState<Profile | null>(null);
     const [mode, setMode] = useState<ModalMode>('list');
@@ -178,12 +192,20 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
     useEffect(() => {
         void Promise.resolve().then(() => {
             profileService.initialize();
+            // Aberto de dentro do app o perfil ativo está aberto; na escolha ninguém digitou o PIN
+            if (!escolhendo) profileService.recarimbarPerfilAtivo();
             refreshProfiles();
+            // O foco nasce no último perfil usado: na maioria das noites é só OK
+            if (escolhendo) {
+                const todos = profileService.getAllProfiles();
+                const ativo = profileService.getActiveProfile();
+                setFocusedIndex(Math.max(0, todos.findIndex(p => p.id === ativo?.id)));
+            }
         });
-    }, [refreshProfiles]);
+    }, [refreshProfiles, escolhendo]);
 
     // Calculate total focusable items (profiles + add button if < 5)
-    const totalItems = profiles.length + (profiles.length < 5 ? 1 : 0);
+    const totalItems = profiles.length + (!escolhendo && profiles.length < 5 ? 1 : 0);
     const kidsCount = profiles.filter(p => p.isKids).length;
     const opcoesAvatar = opcoesDeAvatar(mode === 'edit' ? editingProfile?.avatar : undefined);
 
@@ -265,6 +287,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
 
     // Handle navigation
     const handleNavigate = useCallback((direction: 'up' | 'down' | 'left' | 'right') => {
+        aoMexer?.();
         if (mode === 'delete-confirm') {
             // ←→ escolhem entre Cancelar e Excluir
             if (direction === 'left') setDeleteFocusIndex(0);
@@ -279,11 +302,11 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             // O perfil ATIVO não pode ser excluído (nem o Kids, nem o último):
             // deixar o sub-foco chegar num botão desabilitado dá uma tecla que
             // não responde — pior que não ter o botão.
-            const podeExcluir = !!perfilFocado
+            const podeExcluir = !escolhendo && !!perfilFocado
                 && perfilFocado.id !== activeProfile?.id
                 && profiles.length > 1
                 && (!perfilFocado.isKids || kidsCount > 1);
-            const podeEditar = !!perfilFocado && !perfilFocado.isKids;
+            const podeEditar = !escolhendo && !!perfilFocado && !perfilFocado.isKids;
 
             if (direction === 'left' || direction === 'right') {
                 const ordem: Array<'card' | 'edit' | 'delete'> = ['card'];
@@ -305,6 +328,8 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             // voltava pro 1º/2º em vez de subir pro X. ↓ num cartão não tem
             // pra onde ir — nem o sub-foco (Editar/Excluir) se mexe.
             if (direction === 'down' && !closeButtonFocused) return;
+            // Sem X na escolha: ↑ não tem para onde subir
+            if (escolhendo && direction === 'up') return;
             // Sair do card zera o sub-foco: voltar depois e cair no "Excluir"
             // seria uma surpresa desagradável
             setCardZone('card');
@@ -373,7 +398,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             }
         }
     }, [mode, totalItems, editFocusZone, avatarFocusIndex, closeButtonFocused, focusedIndex,
-        editingProfile, profiles, cardZone, activeProfile, formPin, kidsCount, opcoesAvatar]);
+        editingProfile, profiles, cardZone, activeProfile, formPin, kidsCount, opcoesAvatar, escolhendo, aoMexer]);
 
     const handleDeleteProfile = useCallback(() => {
         if (!deleteTarget) return;
@@ -407,6 +432,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         // OK vindo de dentro do campo Nome/PIN já fechou o teclado; seguir
         // adiante refocaria o mesmo campo e o IME do Tizen subiria em laço
         if (fromInput) return;
+        aoMexer?.();
         if (mode === 'delete-confirm') {
             if (deleteFocusIndex === 1) handleDeleteProfile();
             else { setMode('list'); setDeleteTarget(null); }
@@ -432,7 +458,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                     return;
                 }
 
-                if (isActive) {
+                if (isActive && !escolhendo) {
                     // Active profile - open edit mode (unless it's Kids profile)
                     if (!profile.isKids) {
                         startEdit(profile);
@@ -490,11 +516,13 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         }
     }, [mode, closeButtonFocused, focusedIndex, profiles, activeProfile, onClose, editFocusZone,
         buttonFocusIndex, avatarFocusIndex, startEdit, handleCreateProfile, handleEditProfile,
-        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete, opcoesAvatar]);
+        requestSwitch, cardZone, deleteFocusIndex, handleDeleteProfile, startDelete, opcoesAvatar, escolhendo, aoMexer]);
 
     const handleBack = useCallback(() => {
         if (mode === 'list') {
-            onClose();
+            // Fechar aqui entraria no último perfil sem passar pelo PIN dele
+            if (escolher) escolher.onVoltar();
+            else onClose();
         } else {
             setMode('list');
             setEditingProfile(null);
@@ -502,7 +530,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             setRecuperando(false);
             setDeleteTarget(null);
         }
-    }, [mode, onClose]);
+    }, [mode, onClose, escolher]);
 
     useTVNavigation({
         onNavigate: handleNavigate,
@@ -510,7 +538,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         onBack: handleBack,
         // Com um diálogo de PIN na tela, o OK aqui embaixo trocava o perfil
         // focado por trás dele — vale pro PIN parental e pro do perfil.
-        enabled: !parentalTarget && mode !== 'pin-verify',
+        enabled: enabled && !parentalTarget && mode !== 'pin-verify',
     });
 
     // Handle PIN verification. Devolve false pro PinPrompt mostrar "PIN
@@ -545,13 +573,16 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
         <div className="pm-overlay ns-surface">
             {/* Header */}
             <div className="pm-header">
-                <h1 className="pm-title">Gerenciar Perfis</h1>
-                <button
-                    className={`pm-close-btn ${closeButtonFocused ? 'focused' : ''}`}
-                    onClick={onClose}
-                >
-                    X
-                </button>
+                <h1 className="pm-title">{escolher ? 'Quem está assistindo?' : 'Gerenciar Perfis'}</h1>
+                {!escolhendo && (
+                    <button
+                        className={`pm-close-btn ${closeButtonFocused ? 'focused' : ''}`}
+                        onClick={onClose}
+                        aria-label="Fechar"
+                    >
+                        X
+                    </button>
+                )}
             </div>
 
             {/* Main Content */}
@@ -566,10 +597,10 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                         return (
                             <div
                                 key={profile.id}
-                                className={`pm-profile-card ${isActive ? 'active' : ''} ${isFocused ? 'focused' : ''}`}
+                                className={`pm-profile-card ${isActive ? 'active' : ''} ${isFocused ? 'focused' : ''} ${isFocused && cardZone !== 'card' ? 'sub-foco' : ''}`}
                                 onClick={() => {
                                     setFocusedIndex(index);
-                                    if (isActive) {
+                                    if (isActive && !escolhendo) {
                                         // Active profile - open edit (unless Kids)
                                         if (!profile.isKids) {
                                             startEdit(profile);
@@ -601,7 +632,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                                 )}
 
                                 {/* Kids: só Excluir, e só quando sobra outro Kids */}
-                                {(!profile.isKids || kidsCount > 1) && (
+                                {!escolhendo && (!profile.isKids || kidsCount > 1) && (
                                     <div className="pm-actions">
                                         {!profile.isKids && (
                                             <button
@@ -625,7 +656,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                     })}
 
                     {/* Add New Profile Card */}
-                    {profiles.length < 5 && (
+                    {!escolhendo && profiles.length < 5 && (
                         <button
                             className={`pm-add-card ${!closeButtonFocused && focusedIndex === profiles.length ? 'focused' : ''}`}
                             onClick={() => {
@@ -779,6 +810,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                 ficava inacessível no controle. */}
             {mode === 'pin-verify' && pendingProfile && !recuperando && (
                 <PinPrompt
+                    enabled={enabled}
                     title="Digite o PIN"
                     hint={`Perfil: ${pendingProfile.name}`}
                     confirmLabel={ROTULO_ACAO[pendingAction]}
@@ -795,6 +827,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
             )}
             {mode === 'pin-verify' && pendingProfile && recuperando && (
                 <PinRecovery
+                    enabled={enabled}
                     trava={profileService.travaDoPin(pendingProfile.id)}
                     descricao={`Digite a senha da sua conta IPTV (a mesma do login)${parentalService.isSet() ? ' ou o PIN parental' : ''}. Se conferir, o PIN de "${pendingProfile.name}" é removido; favoritos e progresso ficam.`}
                     conferirSenha={resgatarPin}
@@ -846,6 +879,7 @@ export function ProfileManager({ onClose, onProfileSwitched }: ProfileManagerPro
                 num perfil adulto a partir do Kids também (T046) */}
             {parentalTarget && (
                 <PinPrompt
+                    enabled={enabled}
                     title={pendingAction === 'switch' ? 'Sair do modo Kids' : 'Controle parental'}
                     parental
                     confirmLabel={pendingAction === 'switch' ? undefined : ROTULO_ACAO[pendingAction]}

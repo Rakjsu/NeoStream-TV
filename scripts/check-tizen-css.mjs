@@ -15,13 +15,15 @@
 //     acrescentar um `gap` novo daqui a três meses, e sem esta checagem o
 //     fallback silenciosamente deixaria de cobrir o app.
 //
-// Só .css. A metade da família que mora no TSX (atributo de HTML que o 69
+// .css e o bloco <style> do tizen/index.html (T091): é a tela de erro do boot,
+// a única que aparece quando nenhuma outra folha carregou.
+// Só .css (e esse bloco). A metade da família que mora no TSX (atributo de HTML que o 69
 // ignora, como `loading="lazy"`) fica no eslint.config.js, ao lado do compat:
 // lá a checagem casa na árvore sintática e não confunde comentário com código (T038).
 //
 //   node scripts/check-tizen-css.mjs
 
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -170,16 +172,51 @@ function cobre(textoFallback, seletor, prefixo) {
     });
 }
 
+/**
+ * Só o conteúdo dos blocos <style> de um HTML; o resto vira linha em branco,
+ * para a linha do erro continuar sendo a do arquivo.
+ */
+function linhasDosBlocosStyle(html) {
+    let dentro = false;
+    return html.split('\n').map(linha => {
+        let texto = '';
+        let resto = linha;
+        while (resto !== '') {
+            if (dentro) {
+                const fim = resto.search(/<\/style>/i);
+                texto += fim === -1 ? resto : resto.slice(0, fim);
+                dentro = fim === -1;
+                resto = fim === -1 ? '' : resto.slice(fim + '</style>'.length);
+            } else {
+                const ini = resto.search(/<style[^>]*>/i);
+                if (ini === -1) break;
+                dentro = true;
+                resto = resto.slice(ini).replace(/^<style[^>]*>/i, '');
+            }
+        }
+        return texto;
+    });
+}
+
 const erros = [];
 const lista = arquivosCss(srcDir);
+// Fica ao lado da pasta conferida (src/ → tizen/index.html)
+const htmlDoBoot = join(srcDir, '..', 'tizen', 'index.html');
+const fontes = lista.map(caminho => ({ caminho, linhas: readFileSync(caminho, 'utf8').split('\n') }));
+if (existsSync(htmlDoBoot)) {
+    fontes.push({ caminho: htmlDoBoot, linhas: linhasDosBlocosStyle(readFileSync(htmlDoBoot, 'utf8')) });
+}
 const gapFallback = readFileSync(join(srcDir, FALLBACKS.gap), 'utf8');
 const arFallback = readFileSync(join(srcDir, FALLBACKS.aspectRatio), 'utf8');
 const ehFallbackFile = caminho => Object.values(FALLBACKS).some(nome => caminho.endsWith(nome));
 
-for (const caminho of lista) {
+for (const { caminho, linhas } of fontes) {
     const curto = relative(root, caminho).replace(/\\/g, '/');
-    const linhas = readFileSync(caminho, 'utf8').split('\n');
     const ehFallback = ehFallbackFile(caminho);
+    // A tela de boot aparece quando o app NÃO carregou: a classe no-flex-gap é
+    // posta pelo App e as folhas de fallback vêm no pacote, então ali nenhum
+    // fallback vale
+    const ehBoot = caminho === htmlDoBoot;
 
     // Dentro de um @supports o recurso moderno é intencional: o navegador bom
     // usa e a TV cai na regra alternativa.
@@ -251,11 +288,13 @@ for (const caminho of lista) {
         if (/\}/.test(texto) && seletor) {
             // `gap` em GRID funciona desde o Chrome 66; só flex precisa disto
             if (conferir && temFlex && linhaGap !== null
-                && !cobre(gapFallback, seletor, '.no-flex-gap ')) {
+                && (ehBoot || !cobre(gapFallback, seletor, '.no-flex-gap '))) {
                 erros.push(
                     `${curto}:${linhaGap}  gap em flexbox sem fallback (chegou no Chrome 84, `
-                    + `a TV roda ${CHROMIUM_ALVO})\n      → acrescente `
-                    + `\`html.no-flex-gap ${seletor.split(',')[0].trim()}\` em src/${FALLBACKS.gap}`
+                    + `a TV roda ${CHROMIUM_ALVO})\n      → `
+                    + (ehBoot
+                        ? 'use margin: o fallback não carrega nesta tela'
+                        : `acrescente \`html.no-flex-gap ${seletor.split(',')[0].trim()}\` em src/${FALLBACKS.gap}`)
                 );
             }
             if (conferir && linhaBackdrop !== null && !temFundo) {
@@ -266,12 +305,13 @@ for (const caminho of lista) {
                     + `\`background\` opaco o bastante pro texto ler sem o desfoque`
                 );
             }
-            if (conferir && linhaAspect !== null && !cobre(arFallback, seletor, '')) {
+            if (conferir && linhaAspect !== null && (ehBoot || !cobre(arFallback, seletor, ''))) {
                 erros.push(
                     `${curto}:${linhaAspect}  aspect-ratio sem fallback (chegou no Chrome 88, `
-                    + `a TV roda ${CHROMIUM_ALVO})\n      → acrescente `
-                    + `\`${seletor.split(',')[0].trim()}\` com altura explícita em `
-                    + `src/${FALLBACKS.aspectRatio}`
+                    + `a TV roda ${CHROMIUM_ALVO})\n      → `
+                    + (ehBoot
+                        ? 'use altura explícita: o fallback não carrega nesta tela'
+                        : `acrescente \`${seletor.split(',')[0].trim()}\` com altura explícita em src/${FALLBACKS.aspectRatio}`)
                 );
             }
             seletor = '';
@@ -282,7 +322,41 @@ for (const caminho of lista) {
     });
 }
 
-console.log(`CSS conferido contra Chromium ${CHROMIUM_ALVO}: ${lista.length} arquivo(s).`);
+// ---- @keyframes com o mesmo nome e conteúdo diferente ----
+// O nome é global no bundle e vale a ÚLTIMA definição: o logo das boas-vindas
+// piscava inteiro porque o `pulse` do player (opacidade) vencia o da tela, e o
+// ponto da categoria ativa encolhia pela mesma razão. Cópia IDÊNTICA não faz mal
+// (spin, shimmer, fadeIn); o que o guarda barra é a que DIFERE.
+function corpoDoKeyframes(texto, abre) {
+    let fundo = 1;
+    let i = abre;
+    while (fundo > 0 && i < texto.length) {
+        if (texto[i] === '{') fundo++;
+        else if (texto[i] === '}') fundo--;
+        i++;
+    }
+    return texto.slice(abre, i - 1).replace(/\s+/g, '');
+}
+const keyframes = new Map();
+for (const caminho of lista) {
+    const curto = relative(root, caminho).replace(/\\/g, '/');
+    const texto = readFileSync(caminho, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of texto.matchAll(/@(?:-webkit-)?keyframes\s+([\w-]+)\s*\{/g)) {
+        const corpo = corpoDoKeyframes(texto, m.index + m[0].length);
+        if (!keyframes.has(m[1])) keyframes.set(m[1], []);
+        keyframes.get(m[1]).push({ curto, corpo });
+    }
+}
+for (const [nome, defs] of keyframes) {
+    if (new Set(defs.map(d => d.corpo)).size > 1) {
+        erros.push(
+            `@keyframes ${nome} definido com conteúdo diferente em ${defs.map(d => d.curto).join(', ')}\n`
+            + '      → o nome é global no bundle e vale o último: dê a cada tela o seu (ex.: welcomeLogoPulse)'
+        );
+    }
+}
+
+console.log(`CSS conferido contra Chromium ${CHROMIUM_ALVO}: ${fontes.length} arquivo(s).`);
 if (erros.length > 0) {
     console.error(`\n${erros.length} problema(s) de compatibilidade:\n`);
     for (const erro of erros) console.error(`  ${erro}\n`);

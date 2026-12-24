@@ -14,6 +14,8 @@ export const KEYS_CONTA = [
     'neostream_parental_pin',
     'neostream_parental_gates',
     'neostream_parental_lock',
+    // Categorias que o adulto liberou/bloqueou no Kids, por perfil e por lista
+    'neostream_kids_categorias',
     // Tentativas erradas do PIN de cada perfil (T048): estado do aparelho
     'neostream_profile_pin_lock',
     'neostream_account_info',
@@ -38,6 +40,7 @@ export const KEYS_CONTA = [
  */
 export const KEYS_SESSAO = [
     'neostream_autoplay_last',
+    'neostream_reload_keep_profile',
 ] as const;
 
 /** Dado de QUEM assiste — vive por perfil (ver profileScope). */
@@ -82,6 +85,7 @@ export const KEYS_PREFERENCIAS = [
     'neostream_live_only_epg',
     'neostream_group_variants',
     'neostream_boot_last_channel',
+    'neostream_ask_profile_on_boot',
     'neostream_hide_watched',
     'neostream_burnin_dimmer',
 ] as const;

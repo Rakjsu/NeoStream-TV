@@ -1564,6 +1564,7 @@ export function VideoPlayer({
                 <button
                     className={`video-player-close ${focusedControl === 'close' && playerFocus === 'controls' ? 'focused' : ''}`}
                     onClick={handleClose}
+                    aria-label="Fechar o player"
                 >
                     ✕
                 </button>
@@ -1835,6 +1836,7 @@ export function VideoPlayer({
                             <button
                                 className={`control-btn ${focusedControl === 'prev' && playerFocus === 'controls' ? 'focused' : ''}`}
                                 onClick={onPreviousEpisode}
+                                aria-label="Episódio anterior"
                             >
                                 <FaStepBackward />
                             </button>
@@ -1844,6 +1846,7 @@ export function VideoPlayer({
                         <button
                             className={`control-btn ${focusedControl === 'play' && playerFocus === 'controls' ? 'focused' : ''}`}
                             onClick={togglePlay}
+                            aria-label={playing ? 'Pausar' : 'Reproduzir'}
                         >
                             {(vista.pelaIntencao ? vista.quer === 'tocar' : playing) ? <FaPause /> : <FaPlay />}
                         </button>
@@ -1853,6 +1856,7 @@ export function VideoPlayer({
                             <button
                                 className={`control-btn ${focusedControl === 'next' && playerFocus === 'controls' ? 'focused' : ''}`}
                                 onClick={onNextEpisode}
+                                aria-label="Próximo episódio"
                             >
                                 <FaStepForward />
                             </button>

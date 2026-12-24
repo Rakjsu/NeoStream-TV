@@ -35,7 +35,7 @@
 
 .trailer-dica {
     font-size: 15px;
-    color: #8b93b5;
+    color: var(--text-secondary);
     margin-left: 16px;
 }
 

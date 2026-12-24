@@ -259,7 +259,7 @@ describe('homeSnapshot — quota', () => {
         // sobra pouco: o retrato (dezenas de cards) não cabe
         localStorage.setItem('enchimento', 'y'.repeat(4000 / 2 - fake.used() / 2 - 60));
         homeSnapshot.write({
-            kids: false, tv: true, vod: true, counts: { live: 1, vod: 1, series: 1 },
+            kids: '', tv: true, vod: true, counts: { live: 1, vod: 1, series: 1 },
             recentMovies: filmesDe(30), recentSeries: [], recommendations: [], seedRow: null, topItems: [], newEpisodesList: [],
         });
         expect(localStorage.getItem('neostream_catalog_cache_live')).not.toBeNull();

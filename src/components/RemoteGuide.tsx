@@ -11,6 +11,7 @@
 
 import { useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import './RemoteGuide.css';
 
 interface KeyRow {
@@ -42,6 +43,8 @@ const SECTIONS: GuideSection[] = [
     {
         title: 'TV ao Vivo',
         rows: [
+            { keys: 'GUIA', what: 'Abrir e fechar o guia de programação' },
+            { keys: 'INFO', what: 'Abrir e fechar a agenda do canal em foco' },
             { keys: '🔴 Vermelho', what: 'Mostrar só canais com programação (EPG)' },
             { keys: '🟢 Verde', what: 'Sortear um canal aleatório' },
             { keys: '🟡 Amarelo', what: 'Favoritar o canal em foco' },
@@ -65,6 +68,7 @@ const SECTIONS: GuideSection[] = [
     {
         title: 'Guia de programação',
         rows: [
+            { keys: 'GUIA', what: 'Fechar o guia' },
             { keys: '🔴 Vermelho', what: 'Voltar uma hora na grade' },
             { keys: '🟢 Verde', what: 'Avançar uma hora na grade' },
             { keys: '🟡 Amarelo', what: 'Voltar a grade para agora' },
@@ -122,8 +126,11 @@ interface RemoteGuideProps {
 export function RemoteGuide({ onClose }: RemoteGuideProps) {
     // A lista é longa: o D-pad rola de seção em seção
     const [sectionIndex, setSectionIndex] = useState(0);
+    // O aviso de lembrete por cima assume a zona 'overlay' e é o dono das teclas
+    const { focusZone } = useFocusZone();
 
     useTVNavigation({
+        enabled: focusZone === 'content',
         onNavigate: (direction) => {
             if (direction === 'down') {
                 setSectionIndex(prev => Math.min(SECTIONS.length - 1, prev + 1));

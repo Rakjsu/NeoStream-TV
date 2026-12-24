@@ -11,6 +11,7 @@ import { addedEpoch, categoryAffinity, scoreRecommendations, spinRoulette, newEp
 import { usageStats } from '../services/usageStats';
 import { amostraAleatoria, maioresPor } from '../services/homeRanking';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
 import { sectionVisibility } from '../services/sectionVisibility';
 import { homeSnapshot } from '../services/homeSnapshot';
 import { ContentDetailModal } from '../components/ContentDetailModal';
@@ -20,6 +21,7 @@ import { HomeHeader } from '../components/HomeHeader';
 import { montarFilaOuAviso, DURACAO_DO_AVISO_DE_SERIE_MS, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './Home.css';
 import { accountService } from '../services/accountService';
+import { escolhaDePerfil } from '../services/escolhaDePerfil';
 
 /**
  * Capa do card. Sem endereço não se monta <img>: com src vazio o navegador
@@ -72,6 +74,9 @@ interface ContentCounts {
 
 export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nenhum card da Home fica aceso: dois itens
+    // com realce ao mesmo tempo escondem onde a pessoa está
+    const noConteudo = focusZone === 'content';
     // Seções desligadas nas Configurações: a Home também as esconde (cartão,
     // atalho, fileiras) e não baixa o catálogo delas
     const [secoes] = useState(() => sectionVisibility.get());
@@ -79,12 +84,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // não recarrega o app, e a carga em andamento não pode ler o perfil novo
     // na hora de filtrar ou de gravar
     const [kidsActive] = useState(() => kidsFilter.isKidsActive());
+    const [kidsAssinatura] = useState(() => kidsFilter.assinatura());
     const [chaveRetrato] = useState(() => homeSnapshot.chave());
     // Retrato da Home da última vez (fileiras já montadas): aparece na hora e
     // é trocado quando a lista nova chega. Tira o que já foi assistido desde
     // então; as recomendações ficam como estão para não trocarem sob o foco.
     const [retrato] = useState(() => {
-        const s = homeSnapshot.read(kidsActive, secoes.tv, secoes.vod);
+        const s = homeSnapshot.read(kidsAssinatura, secoes.tv, secoes.vod);
         if (!s) return null;
         const filmesVistos = progressService.getMovieIdsWithProgress();
         const seriesVistas = progressService.getSeriesIdsWithProgress();
@@ -120,8 +126,18 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     // Séries cuja ficha foi aberta nesta visita (a carga em andamento lê aqui)
     const episodiosVistosRef = useRef<Set<string>>(new Set());
 
-    // Continuar assistindo (fileira some no perfil Kids: o progresso é
-    // global do aparelho e pode conter títulos adultos)
+    // Continuar assistindo. O progresso é do perfil, mas pode ter títulos de antes
+    // da migração de escopo: no Kids a fileira só traz o que existe no catálogo
+    // já filtrado pelo adulto (ids chegam com as listas; sem eles, nada).
+    const catalogoKidsRef = useRef<{ filmes: Set<string>; series: Set<string> } | null>(null);
+    const doPerfil = (lista: ContinueItem[]): ContinueItem[] => {
+        if (!kidsActive) return lista;
+        const catalogo = catalogoKidsRef.current;
+        if (!catalogo) return [];
+        return lista.filter(item => item.kind === 'movie'
+            ? catalogo.filmes.has(String(item.progress.id))
+            : catalogo.series.has(String(item.progress.seriesId)));
+    };
     const [continueItems, setContinueItems] = useState<ContinueItem[]>(() =>
         kidsFilter.isKidsActive() ? [] : progressService.getContinueWatching()
     );
@@ -269,6 +285,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 const movies = (moviesOuNull || []) as VODStream[];
                 if (moviesOuNull) filmesDaListaRef.current = { lista: movies, ids: new Set(movies.map(m => Number(m.stream_id))) };
                 const series = (seriesOuNull || []) as Series[];
+                if (kidsActive && moviesOuNull && seriesOuNull) {
+                    catalogoKidsRef.current = {
+                        filmes: new Set(movies.map(m => String(m.stream_id))),
+                        series: new Set(series.map(s => String(s.series_id))),
+                    };
+                    setContinueItems(doPerfil(progressService.getContinueWatching()));
+                }
                 if (falhas.length > 0) {
                     console.error('Failed to fetch data:', falhas.map(f => f.erro));
                     const motivo = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Não foi possível falar com o provedor.');
@@ -493,7 +516,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 // ativo agora gravaria o catálogo adulto na chave do Kids
                 if (falhas.length === 0) {
                     homeSnapshot.write({
-                        kids: kidsActive,
+                        kids: kidsAssinatura,
                         tv: secoes.tv,
                         vod: secoes.vod,
                         counts: { live: streams.length, vod: movies.length, series: series.length },
@@ -533,14 +556,14 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         ...(secoes.tv ? [{ id: 'live', classe: 'stat-card-live', icone: '📺', rotulo: 'Canais', total: counts.live }] : []),
         ...(secoes.vod ? [
             { id: 'movies', classe: 'stat-card-vod', icone: '🎬', rotulo: 'Filmes', total: counts.vod },
-            { id: 'series', classe: 'stat-card-series', icone: '📺', rotulo: 'Séries', total: counts.series },
+            { id: 'series', classe: 'stat-card-series', icone: '🍿', rotulo: 'Séries', total: counts.series },
         ] : []),
     ];
     const quickItems = [
         ...(secoes.tv ? [{ id: 'live', icone: '🔴', rotulo: 'TV ao Vivo' }] : []),
         ...(secoes.vod ? [
             { id: 'movies', icone: '🎥', rotulo: 'Filmes' },
-            { id: 'series', icone: '📺', rotulo: 'Séries' },
+            { id: 'series', icone: '🍿', rotulo: 'Séries' },
         ] : []),
         { id: 'favorites', icone: '❤️', rotulo: 'Favoritos' },
         { id: 'settings', icone: '⚙️', rotulo: 'Configurações' },
@@ -610,7 +633,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const refreshContinue = () => {
         const seguir = tocadoDaFileiraRef.current;
         tocadoDaFileiraRef.current = null;
-        reancorarContinue(kidsActive ? [] : progressService.getContinueWatching(), seguir);
+        reancorarContinue(doPerfil(progressService.getContinueWatching()), seguir);
     };
 
     // 🔴 na fileira "Continuar Assistindo" tira o card focado (T029). Antes
@@ -628,7 +651,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
         );
         // A fileira some → o foco vai pra seção seguinte; senão fica na mesma
         // posição, agora no card seguinte
-        reancorarContinue(progressService.getContinueWatching());
+        reancorarContinue(doPerfil(progressService.getContinueWatching()));
     };
 
     // Roleta 🎲: filme não visto, ponderado pelas categorias que o usuário curte
@@ -843,7 +866,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 return;
             }
             if (loadError) {
-                window.location.reload();
+                escolhaDePerfil.recarregar();
                 return;
             }
             // Só quando nenhum aviso reclama o 🔴 — a dica na tela é sempre
@@ -949,7 +972,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 {statCards.map((card, index) => (
                     <button
                         key={card.id}
-                        className={`stat-card ${card.classe} ${focusedSection === sectionIndex('stats') && focusedItem === index ? 'tv-focused' : ''}`}
+                        className={`stat-card ${card.classe} ${noConteudo && focusedSection === sectionIndex('stats') && focusedItem === index ? 'tv-focused' : ''}`}
                         onClick={() => onNavigate?.(card.id)}
                     >
                         <div className="stat-icon">{card.icone}</div>
@@ -959,6 +982,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 ))}
             </section>
             )}
+            {!Object.values(carregando).some(Boolean) && <KidsSemCategoriaAviso tipo="todos" />}
 
             {/* Content Rows - Matching Original App */}
             <section className="home-content">
@@ -990,7 +1014,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 return (
                                     <button
                                         key={key}
-                                        className={`content-card ${focusedSection === sectionIndex('continue') && focusedItem === index ? 'tv-focused' : ''}`}
+                                        className={`content-card ${noConteudo && focusedSection === sectionIndex('continue') && focusedItem === index ? 'tv-focused' : ''}`}
                                         onClick={() => void playContinueItem(item)}
                                     >
                                         <div className="card-image card-image-poster">
@@ -1024,7 +1048,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             {seedRow.itens.map((item, index) => (
                                 <button
                                     key={getId(item)}
-                                    className={`content-card ${focusedSection === sectionIndex('seed') && focusedItem === index ? 'tv-focused' : ''}`}
+                                    className={`content-card ${noConteudo && focusedSection === sectionIndex('seed') && focusedItem === index ? 'tv-focused' : ''}`}
                                     onClick={() => openDetail(item)}
                                 >
                                     <div className="card-image card-image-poster">
@@ -1045,7 +1069,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             {topItems.map((item, index) => (
                                 <button
                                     key={getId(item)}
-                                    className={`content-card top10-card ${focusedSection === sectionIndex('top10') && focusedItem === index ? 'tv-focused' : ''}`}
+                                    className={`content-card top10-card ${noConteudo && focusedSection === sectionIndex('top10') && focusedItem === index ? 'tv-focused' : ''}`}
                                     onClick={() => openDetail(item)}
                                 >
                                     <span className="top10-rank">{index + 1}</span>
@@ -1067,11 +1091,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                             {newEpisodesList.map((s, index) => (
                                 <button
                                     key={s.series_id}
-                                    className={`content-card ${focusedSection === sectionIndex('newepisodes') && focusedItem === index ? 'tv-focused' : ''}`}
+                                    className={`content-card ${noConteudo && focusedSection === sectionIndex('newepisodes') && focusedItem === index ? 'tv-focused' : ''}`}
                                     onClick={() => openDetail(s)}
                                 >
                                     <div className="card-image card-image-poster">
-                                        <CardCapa src={s.cover} alt={s.name} icon="📺" />
+                                        <CardCapa src={s.cover} alt={s.name} icon="🍿" />
                                         {!episodiosVistos.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
                                     </div>
                                     <div className="card-title">{s.name}</div>
@@ -1091,7 +1115,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         {recommendations.map((item, index) => (
                             <button
                                 key={getId(item)}
-                                className={`content-card ${focusedSection === sectionIndex('recommendations') && focusedItem === index ? 'tv-focused' : ''}`}
+                                className={`content-card ${noConteudo && focusedSection === sectionIndex('recommendations') && focusedItem === index ? 'tv-focused' : ''}`}
                                 onClick={() => openDetail(item)}
                             >
                                 <div className="card-image card-image-poster">
@@ -1112,11 +1136,11 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         {recentSeries.map((series, index) => (
                             <button
                                 key={series.series_id}
-                                className={`content-card ${focusedSection === sectionIndex('series') && focusedItem === index ? 'tv-focused' : ''}`}
+                                className={`content-card ${noConteudo && focusedSection === sectionIndex('series') && focusedItem === index ? 'tv-focused' : ''}`}
                                 onClick={() => openDetail(series)}
                             >
                                 <div className="card-image card-image-poster">
-                                    <CardCapa src={series.cover} alt={series.name} icon="📺" />
+                                    <CardCapa src={series.cover} alt={series.name} icon="🍿" />
                                 </div>
                                 <div className="card-title">{series.name}</div>
                             </button>
@@ -1134,7 +1158,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                         {recentMovies.map((movie, index) => (
                             <button
                                 key={movie.stream_id}
-                                className={`content-card ${focusedSection === sectionIndex('movies') && focusedItem === index ? 'tv-focused' : ''}`}
+                                className={`content-card ${noConteudo && focusedSection === sectionIndex('movies') && focusedItem === index ? 'tv-focused' : ''}`}
                                 onClick={() => openDetail(movie)}
                             >
                                 <div className="card-image card-image-poster">
@@ -1155,7 +1179,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                     {quickItems.map((atalho, index) => (
                         <button
                             key={atalho.id}
-                            className={`quick-item ${focusedSection === sectionIndex('quick') && focusedItem === index ? 'tv-focused' : ''}`}
+                            className={`quick-item ${noConteudo && focusedSection === sectionIndex('quick') && focusedItem === index ? 'tv-focused' : ''}`}
                             onClick={() => atalho.id === 'roulette' ? surpriseMe() : onNavigate?.(atalho.id)}
                         >
                             <span className="quick-icon">{atalho.icone}</span>

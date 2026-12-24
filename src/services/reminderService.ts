@@ -5,6 +5,7 @@
 // só não dispara notificação.
 
 import { scopedKey } from './profileScope';
+import { writeJson } from './safeStorage';
 
 // Lembretes seguem o perfil (item 54)
 const KEY = () => scopedKey('neostream_reminders');
@@ -27,6 +28,8 @@ type Listener = (reminder: Reminder) => void;
 
 let listeners: Listener[] = [];
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+// Ids cujo timer foi parado por suspender(): o reset(true) seguinte os trata como armados
+const suspensos = new Set<string>();
 
 // Ids em memória: o guia pergunta `has()` por bloco desenhado, a cada render e
 // a cada tecla. O localStorage segue sendo a verdade; a chave do perfil vai
@@ -43,13 +46,16 @@ function read(): Reminder[] {
     }
 }
 
-function write(list: Reminder[]): void {
-    idsEm = { chave: KEY(), ids: new Set(list.map(r => r.id)) };
-    try {
-        localStorage.setItem(KEY(), JSON.stringify(list));
-    } catch {
-        // Quota — perder o lembrete é melhor que quebrar o app
-    }
+/**
+ * Pelo safeStorage: com a quota cheia poda os caches antes de desistir.
+ * O Set de ids em memória só acompanha o que de fato foi gravado: se a
+ * gravação falhou ele é descartado e relido do disco, pra has() não dizer
+ * que o lembrete existe.
+ */
+function write(list: Reminder[]): boolean {
+    const ok = writeJson(KEY(), list).ok;
+    idsEm = ok ? { chave: KEY(), ids: new Set(list.map(r => r.id)) } : null;
+    return ok;
 }
 
 function fire(reminder: Reminder): void {
@@ -112,6 +118,8 @@ function clearTimer(id: string): void {
     }
 }
 
+export type EstadoLembrete = 'criado' | 'removido' | 'cheio';
+
 export const reminderService = {
     reminderId(streamId: number, startMs: number): string {
         return `${streamId}|${startMs}`;
@@ -145,8 +153,12 @@ export const reminderService = {
         return idsEm.ids.has(this.reminderId(streamId, startMs));
     },
 
-    /** Liga/desliga o lembrete; devolve true se ficou ATIVO. */
-    toggle(input: Omit<Reminder, 'id'>): boolean {
+    /**
+     * Liga/desliga o lembrete. 'cheio' = não coube na memória nem depois da
+     * poda do cache: nada foi guardado nem armado, e quem chama não pode dizer
+     * que criou (nem que removeu).
+     */
+    toggle(input: Omit<Reminder, 'id'>): EstadoLembrete {
         const id = this.reminderId(input.streamId, input.startMs);
         const list = read();
         const index = list.findIndex(r => r.id === id);
@@ -154,13 +166,15 @@ export const reminderService = {
             list.splice(index, 1);
             write(list);
             clearTimer(id);
-            return false;
+            return 'removido';
         }
         const reminder: Reminder = { ...input, id };
         list.push(reminder);
-        write(list);
+        // Não coube nem depois da poda: sem lembrete guardado, não diz que criou
+        // (o aviso ficaria armado só até a TV desligar, e o OK de novo criaria outro)
+        if (!write(list)) return 'cheio';
         schedule(reminder);
-        return true;
+        return 'criado';
     },
 
     remove(id: string): void {
@@ -174,10 +188,22 @@ export const reminderService = {
      * perfil que acabou de entrar. Sem isto o aviso de um perfil disparava
      * dentro de outro — e os lembretes do novo perfil nunca eram agendados.
      */
+    /**
+     * Para os timers sem mexer na lista guardada (a escolha de perfil cobre a
+     * tela: ninguém veria o aviso, que sairia da lista sem ser visto). O
+     * reset() seguinte rearma e avisa os que venceram nesse meio-tempo.
+     */
+    suspender(): void {
+        for (const id of timers.keys()) suspensos.add(id);
+        for (const timer of timers.values()) clearTimeout(timer);
+        timers.clear();
+    },
+
     reset(avisarAtrasados = false): void {
         // Só quem tinha timer armado: o lembrete que já estava "no ar" ao ligar
         // a TV não tem timer e não pode reavisar a cada volta
-        const armados = avisarAtrasados ? new Set(timers.keys()) : undefined;
+        const armados = avisarAtrasados ? new Set([...timers.keys(), ...suspensos]) : undefined;
+        suspensos.clear();
         for (const timer of timers.values()) clearTimeout(timer);
         timers.clear();
         reminderService.init(armados);

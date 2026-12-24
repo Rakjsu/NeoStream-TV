@@ -337,7 +337,7 @@ describe.each(ORDENS)('TV ao vivo: o selo da ficha e o "Carregando canais" conti
         expect(selo.top).toBe('12px');
         expect(selo.right).toBe('12px');
         expect(selo.display).toBe('flex');
-        expect(selo['font-size']).toBe('11px');
+        expect(selo['font-size']).toBe('16px');
         expect(`${selo.animation} ${selo['animation-name']}`).toContain('liveGlow');
 
         const ponto = pintura(unico('.channel-preview .preview-video .live-dot'));

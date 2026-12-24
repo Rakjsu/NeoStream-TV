@@ -36,7 +36,7 @@ function apertar(tecla: { key: string; keyCode: number }): void {
 }
 
 function botaoFechar(): HTMLButtonElement {
-    return screen.getByRole('button', { name: 'X' }) as HTMLButtonElement;
+    return screen.getByRole('button', { name: 'Fechar' }) as HTMLButtonElement;
 }
 
 /** Tudo o que pode acender um anel na lista: cartões de perfil e o "+". */

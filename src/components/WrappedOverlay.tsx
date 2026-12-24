@@ -4,6 +4,7 @@
 import { useState, useMemo } from 'react';
 import { usageStats, type UsageKind } from '../services/usageStats';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import './WrappedOverlay.css';
 
 interface WrappedOverlayProps {
@@ -13,7 +14,7 @@ interface WrappedOverlayProps {
 const KIND_LABELS: Record<UsageKind, string> = {
     live: '📺 TV ao vivo',
     movie: '🎬 Filmes',
-    series: '🎞 Séries',
+    series: '🍿 Séries',
 };
 
 function formatHours(seconds: number): string {
@@ -24,6 +25,7 @@ function formatHours(seconds: number): string {
 }
 
 export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
+    const { focusZone } = useFocusZone();
     const [slide, setSlide] = useState(0);
     const summary = useMemo(() => usageStats.summary(), []);
 
@@ -69,12 +71,14 @@ export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
             else onClose();
         },
         onBack: onClose,
+        // O aviso de lembrete assume a zona 'overlay': não fecha a Retrospectiva por baixo
+        enabled: focusZone === 'content',
     });
 
     const current = slides[Math.min(slide, slides.length - 1)];
 
     return (
-        <div className="wrapped-overlay">
+        <div className="wrapped-overlay ns-surface">
             <div className="wrapped-slide">
                 <span className="wrapped-kicker">🏆 NeoStream Wrapped</span>
                 <h2 className="wrapped-title">{current.title}</h2>

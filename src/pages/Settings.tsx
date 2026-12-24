@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useConfirmacaoDupla } from '../hooks/useConfirmacaoDupla';
+import { profileService } from '../services/profileService';
 import { storage } from '../services/storage';
 import { themeService, ACCENTS, ACCENT_IDS, BACKGROUNDS, BACKGROUND_IDS, type AccentId, type BackgroundId } from '../services/themeService';
 import { usageStats, type UsageSummary } from '../services/usageStats';
@@ -6,6 +8,7 @@ import { playlistService, type PlaylistEntry } from '../services/playlistService
 import { sectionVisibility, type SecoesVisiveis } from '../services/sectionVisibility';
 import { epgOffset } from '../services/epgService';
 import { bootLastChannel } from '../services/liveExtras';
+import { escolhaDePerfil } from '../services/escolhaDePerfil';
 import { qualityCap, QUALITY_CAPS, type QualityCap } from '../services/playerPrefs';
 import { playbackPrefs, BUFFER_PROFILES, BUFFER_LABELS, type BufferProfile } from '../services/playbackPrefs';
 import { a11yService, TEXT_SCALES, type ContrastMode, type TextScale } from '../services/a11yService';
@@ -13,11 +16,12 @@ import { burnIn } from '../services/burnIn';
 import { accountService, EXPIRY_WARN_DAYS } from '../services/accountService';
 import { parentalService } from '../services/parentalService';
 import { configSnapshot } from '../services/configSnapshot';
-import { DATA_GROUPS, DATA_GROUP_IDS, resetGroup, groupSizeKb } from '../services/dataReset';
+import { DATA_GROUPS, DATA_GROUP_IDS, resetGroup, groupSizeKb, type DataGroup } from '../services/dataReset';
 import { PinPrompt, PinRecovery } from '../components/PinPrompt';
 import { RemoteGuide } from '../components/RemoteGuide';
 import { DiagnosticsOverlay, QrBackupOverlay } from '../components/SystemOverlays';
 import { WrappedOverlay } from '../components/WrappedOverlay';
+import { KidsCategoriasEditor } from '../components/KidsCategoriasEditor';
 import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
 import './Settings.css';
@@ -25,11 +29,11 @@ import './Settings.css';
 type FocusZone =
     | 'bg' | 'accent' | 'lang' | 'playlists'
     | 'showtv' | 'showvod'
-    | 'epgoffset' | 'bootlast'
+    | 'epgoffset' | 'bootlast' | 'askprofile'
     | 'qualitycap' | 'autonext' | 'resume' | 'buffer'
     | 'contrast' | 'textscale' | 'motion' | 'burnin'
     | 'account'
-    | 'parentalpin' | 'gatesettings' | 'gatekids'
+    | 'parentalpin' | 'gatesettings' | 'gatekids' | 'kidscats'
     | 'guide' | 'diag' | 'qrbackup' | 'snapshot' | 'reset'
     | 'wrapped' | 'input' | 'save' | 'clear';
 
@@ -37,11 +41,11 @@ type FocusZone =
 const ZONES: FocusZone[] = [
     'bg', 'accent', 'lang', 'playlists',
     'showtv', 'showvod',
-    'epgoffset', 'bootlast',
+    'epgoffset', 'bootlast', 'askprofile',
     'qualitycap', 'autonext', 'resume', 'buffer',
     'contrast', 'textscale', 'motion', 'burnin',
     'account',
-    'parentalpin', 'gatesettings', 'gatekids',
+    'parentalpin', 'gatesettings', 'gatekids', 'kidscats',
     'guide', 'diag', 'qrbackup', 'snapshot', 'reset',
     'wrapped', 'input', 'save', 'clear',
 ];
@@ -66,6 +70,13 @@ const SEM_ESPACO = 'Não foi possível salvar: a memória da TV está cheia. Lib
 
 interface SettingsProps {
     onAddPlaylist?: () => void;
+}
+
+/** De quem é o dado que o grupo apaga: o perfil ativo ou a casa toda. */
+function quemApaga(group: DataGroup): string {
+    if (DATA_GROUPS[group].escopo !== 'perfil') return '';
+    const nome = profileService.getActiveProfile()?.name ?? 'Principal';
+    return `só do perfil ${nome}`;
 }
 
 function formatHours(seconds: number): string {
@@ -99,6 +110,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     // TV ao vivo: fuso do EPG (item 15) + boot no último canal (item 14)
     const [epgOffsetHours, setEpgOffsetHours] = useState(() => epgOffset.get());
     const [bootLast, setBootLast] = useState(() => bootLastChannel.get());
+    const [askProfile, setAskProfile] = useState(() => escolhaDePerfil.get());
     // Teto global de qualidade (item 47): rede fraca não aguenta 1080p
     const [cap, setCap] = useState<QualityCap>(() => qualityCap.get());
 
@@ -129,6 +141,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         | null
         | { kind: 'removepin' }
         | { kind: 'resetconta' }
+        | { kind: 'kidscats' }
+        | { kind: 'addplaylist' }
         | { kind: 'gate'; gate: 'settings' | 'leaveKids'; value: boolean }
     >(null);
     // Mexer nas travas exige ter provado o PIN nesta visita. Sem PIN definido,
@@ -147,6 +161,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     // Estatísticas (lidas 1x ao abrir a página) + Wrapped
     const [usage] = useState<UsageSummary>(() => usageStats.summary());
     const [showWrapped, setShowWrapped] = useState(false);
+    const [showKidsCats, setShowKidsCats] = useState(false);
 
     // Zonas ativas: 'wrapped' só existe quando há estatística (o botão só
     // renderiza nesse caso — zona invisível virava parada morta do D-pad)
@@ -167,7 +182,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
 
     useEffect(() => {
         if (!message) return;
-        const timeout = setTimeout(() => setMessage(''), 3000);
+        // Frase longa (memória cheia, PIN removido...) não se lê em 3 s a 3 metros
+        const timeout = setTimeout(() => setMessage(''), message.length > 60 ? 7000 : 3500);
         return () => clearTimeout(timeout);
     }, [message]);
 
@@ -214,7 +230,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const switchPlaylist = (entry: PlaylistEntry) => {
         if (entry.id === activePlaylistId) return;
         if (playlistService.setActive(entry.id)) {
-            window.location.reload();
+            escolhaDePerfil.recarregar();
         } else {
             setMessage(SEM_ESPACO);
         }
@@ -238,10 +254,41 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const playlistSlots = playlists.length + 1;
     const safePlaylistIndex = Math.min(playlistIndex, playlistSlots - 1);
 
+    // Nos 0,9 s entre restaurar/apagar e recarregar, OK segurado ou repetido
+    // refaria a ação: restaurar de novo voltava ao estado de antes (guardado como
+    // o retrato mais novo) e a tela alternava entre os dois até recarregar.
+    const recarregando = useRef(false);
+
+    const restaurarPonto = () => {
+        const resultado = configSnapshot.restore(snapshotIndex);
+        if (resultado) {
+            recarregando.current = true;
+            themeService.apply();
+            a11yService.apply();
+            setMessage(resultado.guardado
+                ? 'Preferências restauradas (as de antes ficaram guardadas como o ponto mais novo). Recarregando…'
+                : 'Preferências restauradas. Recarregando…');
+            setTimeout(() => escolhaDePerfil.recarregar(), 900);
+        }
+    };
+
+    // Remover playlist (🔴) e restaurar o ponto também não têm volta: dois toques,
+    // cada ação com a sua janela. Mudar de item ou de linha desarma (onNavigate).
+    const remocao = useConfirmacaoDupla(() => {
+        const entry = playlists[Math.min(playlistIndex, playlists.length - 1)];
+        if (entry) removePlaylist(entry);
+    });
+    const restauracao = useConfirmacaoDupla(() => restaurarPonto());
+
     useTVNavigation({
-        enabled: appFocusZone === 'content' && !editing && !showWrapped
+        enabled: appFocusZone === 'content' && !editing && !showWrapped && !showKidsCats
             && pinMode === 'none' && !showGuide && !showDiag && !showQr,
         onNavigate: (direction) => {
+            // Qualquer movimento cancela o "OK de novo": o alvo pode ter mudado
+            remocao.desarmar();
+            restauracao.desarmar();
+            // E o aviso de antes fala da linha ou do item anterior
+            setMessage('');
             if (direction === 'up' || direction === 'down') {
                 setResetArmed(false); // sair da linha cancela a confirmação
                 setFocusZone((current) => {
@@ -274,6 +321,10 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 const next = direction === 'right';
                 bootLastChannel.set(next);
                 setBootLast(next);
+            } else if (focusZone === 'askprofile') {
+                const next = direction === 'right';
+                escolhaDePerfil.set(next);
+                setAskProfile(next);
             } else if (focusZone === 'autonext') {
                 const next = direction === 'right';
                 playbackPrefs.set({ autoNextEpisode: next });
@@ -352,11 +403,12 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             }
         },
         onEnter: () => {
+            if (recarregando.current) return;
             if (focusZone === 'bg') applyBackground(BACKGROUND_IDS[bgIndex]);
             else if (focusZone === 'accent') applyAccent(ACCENT_IDS[accentIndex]);
             else if (focusZone === 'lang') applyLanguage(LANGUAGES[langIndex].id);
             else if (focusZone === 'playlists') {
-                if (safePlaylistIndex === playlists.length) onAddPlaylist?.();
+                if (safePlaylistIndex === playlists.length) pedirAdicionar();
                 else {
                     const entry = playlists[safePlaylistIndex];
                     if (entry) switchPlaylist(entry);
@@ -372,6 +424,12 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             else if (focusZone === 'bootlast') {
                 setBootLast(prev => {
                     bootLastChannel.set(!prev);
+                    return !prev;
+                });
+            }
+            else if (focusZone === 'askprofile') {
+                setAskProfile(prev => {
+                    escolhaDePerfil.set(!prev);
                     return !prev;
                 });
             }
@@ -449,18 +507,21 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     setPinMode('define');
                 }
             }
+            else if (focusZone === 'kidscats') {
+                // Mexer no que o Kids vê exige o PIN, como as travas
+                if (!parentalUnlocked) {
+                    setAfterUnlock({ kind: 'kidscats' });
+                    setPinMode('unlock');
+                    return;
+                }
+                setShowKidsCats(true);
+            }
             else if (focusZone === 'guide') setShowGuide(true);
             else if (focusZone === 'diag') setShowDiag(true);
             else if (focusZone === 'qrbackup') setShowQr(true);
             else if (focusZone === 'snapshot') {
-                if (snapshots.length === 0) {
-                    setMessage('Nenhum ponto de restauração ainda.');
-                } else if (configSnapshot.restore(snapshotIndex)) {
-                    themeService.apply();
-                    a11yService.apply();
-                    setMessage('Preferências restauradas. Recarregando…');
-                    setTimeout(() => window.location.reload(), 900);
-                }
+                if (snapshots.length === 0) setMessage('Nenhum ponto de restauração ainda.');
+                else restauracao.pedir();
             }
             else if (focusZone === 'reset') {
                 const group = DATA_GROUP_IDS[resetIndex];
@@ -471,14 +532,16 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     setPinMode('unlock');
                     return;
                 }
+                // Armado, a própria linha já diz "OK de novo apaga" e de quem: o
+                // aviso fixo cairia em cima dela
                 if (!resetArmed) {
                     setResetArmed(true);
-                    setMessage(`OK de novo apaga: ${DATA_GROUPS[group].label}.`);
                 } else {
                     const result = resetGroup(group);
+                    recarregando.current = true;
                     setResetArmed(false);
                     setMessage(`${result.removed} registro(s) apagados. Recarregando…`);
-                    setTimeout(() => window.location.reload(), 900);
+                    setTimeout(() => escolhaDePerfil.recarregar(), 900);
                 }
             }
             else if (focusZone === 'wrapped') setShowWrapped(true);
@@ -491,13 +554,18 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         },
         onBack: () => {
             setResetArmed(false); // confirmação pendente não pode sobreviver à saída
+            remocao.desarmar();
+            restauracao.desarmar();
             setAppFocusZone('sidebar');
         },
         onAction: (action) => {
-            // 🔴 remove a playlist focada (não-ativa)
+            if (recarregando.current) return;
+            // 🔴 remove a playlist focada (não-ativa), no segundo toque
             if (action === 'red' && focusZone === 'playlists' && safePlaylistIndex < playlists.length) {
                 const entry = playlists[safePlaylistIndex];
-                if (entry) removePlaylist(entry);
+                if (!entry) return;
+                if (entry.id === activePlaylistId) removePlaylist(entry); // só avisa que não pode
+                else remocao.pedir();
             }
         },
     });
@@ -513,6 +581,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             showvod: 'sec-playlists',
             epgoffset: 'sec-tv',
             bootlast: 'sec-tv',
+            askprofile: 'sec-tv',
             qualitycap: 'sec-player',
             autonext: 'sec-player',
             resume: 'sec-player',
@@ -525,6 +594,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             parentalpin: 'sec-parental',
             gatesettings: 'sec-parental',
             gatekids: 'sec-parental',
+            kidscats: 'sec-parental',
             guide: 'sec-sistema',
             diag: 'sec-sistema',
             qrbackup: 'sec-sistema',
@@ -535,15 +605,34 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             save: 'sec-tmdb',
             clear: 'sec-tmdb',
         };
-        document.getElementById(sectionIds[focusZone])?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, [focusZone]);
+        const secao = document.getElementById(sectionIds[focusZone]);
+        // A linha focada no CENTRO: com a seção encostada no pé da tela o aviso
+        // fixo do rodapé cobria justamente a linha em que se acabou de apertar OK
+        // (scroll-margin não existe no Chromium 69)
+        const alvo = secao?.querySelector('.focused') ?? secao;
+        alvo?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // pinMode: o PinPrompt troca a página inteira e a rolagem voltava ao topo ao fechar
+    }, [focusZone, pinMode]);
 
     const hasSavedKey = savedKey.length > 0;
     const expiryDays = accountService.daysUntilExpiry(account);
 
+    // Entrar com OUTRA conta troca quem resgata o PIN (a senha da conta ativa):
+    // com PIN definido e a página destravada sem ele (trava de entrada
+    // desligada), o ➕ pede o PIN, como Sair e "Usar outro login" já pedem.
+    const pedirAdicionar = () => {
+        if (parentalService.isSet() && !parentalUnlocked) {
+            setAfterUnlock({ kind: 'addplaylist' });
+            setPinMode('unlock');
+            return;
+        }
+        onAddPlaylist?.();
+    };
+
     // PIN esquecido (T073): sem isto a trava de entrada não tinha saída — o
     // único apagador do PIN morava DENTRO da página trancada. Só é oferecido
     // quando há senha de conta pra conferir.
+
     const esqueciOPin = (de: 'entry' | 'unlock') => (
         parentalService.podeResgatar()
             ? () => {
@@ -604,11 +693,16 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             <PinPrompt
                 title="Confirmar com o PIN"
                 parental
+                enabled={appFocusZone === 'content'}
                 onForgot={esqueciOPin('unlock')}
                 hint={afterUnlock?.kind === 'removepin'
                     ? 'Digite o PIN atual para removê-lo.'
                     : afterUnlock?.kind === 'resetconta'
                         ? 'Apagar "Conta e perfis" remove o PIN junto. Digite-o para continuar.'
+                    : afterUnlock?.kind === 'kidscats'
+                        ? 'Digite o PIN para escolher as categorias do Kids.'
+                    : afterUnlock?.kind === 'addplaylist'
+                        ? 'Digite o PIN parental para entrar com outra conta.'
                     : 'Digite o PIN para mudar as travas do controle parental.'}
                 onSubmit={async (pin) => {
                     const ok = await parentalService.verify(pin);
@@ -626,6 +720,10 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         // PIN provado: o usuário ainda precisa confirmar
                         setResetArmed(true);
                         setMessage('OK de novo apaga: Conta e perfis.');
+                    } else if (action?.kind === 'kidscats') {
+                        setShowKidsCats(true);
+                    } else if (action?.kind === 'addplaylist') {
+                        onAddPlaylist?.();
                     } else if (action?.kind === 'gate') {
                         if (parentalService.setGates({ [action.gate]: action.value })) {
                             setGates(prev => ({ ...prev, [action.gate]: action.value }));
@@ -649,7 +747,8 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         return (
             <PinPrompt
                 title="Criar PIN parental"
-                hint="4 dígitos. Vale pra abrir as Configurações e pra sair do modo Kids."
+                enabled={appFocusZone === 'content'}
+                hint="4 dígitos. Vale para abrir as Configurações, sair do modo Kids, sair da conta e entrar com outra."
                 onSubmit={async (pin) => {
                     const ok = await parentalService.set(pin);
                     if (!ok) {
@@ -673,7 +772,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     }
 
     return (
-        <div className="settings-page">
+        <div className={`settings-page${appFocusZone !== 'content' ? ' sem-foco' : ''}`}>
             <div className="settings-panel">
                 <header className="settings-header">
                     <span className="settings-kicker">Configurações</span>
@@ -736,48 +835,42 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 <section id="sec-playlists" className="settings-section">
                     <h2 className="settings-section-title">📡 Playlists</h2>
                     <p className="settings-muted">
-                        OK troca de provedor (recarrega o app) · 🔴 remove a playlist focada
+                        OK troca de provedor (recarrega o app) · 🔴 remove a playlist focada (aperte duas vezes)
                     </p>
                     <div className="settings-options-row settings-playlists">
                         {playlists.map((entry, index) => (
                             <button
                                 key={entry.id}
-                                className={`settings-option ${entry.id === activePlaylistId ? 'selected' : ''} ${focusZone === 'playlists' && safePlaylistIndex === index ? 'focused' : ''}`}
+                                className={`settings-option ${entry.id === activePlaylistId ? 'selected' : ''} ${remocao.armado && focusZone === 'playlists' && safePlaylistIndex === index ? 'settings-option-armado' : ''} ${focusZone === 'playlists' && safePlaylistIndex === index ? 'focused' : ''}`}
                                 onClick={() => switchPlaylist(entry)}
                                 title={entry.url}
                             >
-                                {entry.id === activePlaylistId ? '✓ ' : ''}{entry.alias}
-                                {entry.id !== activePlaylistId && (
-                                    <span
-                                        className="playlist-remove"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            removePlaylist(entry);
-                                        }}
-                                    >
-                                        ✕
+                                {entry.alias}
+                                {focusZone === 'playlists' && safePlaylistIndex === index && entry.id !== activePlaylistId && (
+                                    <span className="playlist-remove">
+                                        {remocao.armado ? '🔴 de novo remove' : '🔴 remover'}
                                     </span>
                                 )}
                             </button>
                         ))}
                         <button
                             className={`settings-option ${focusZone === 'playlists' && safePlaylistIndex === playlists.length ? 'focused' : ''}`}
-                            onClick={() => onAddPlaylist?.()}
+                            onClick={() => pedirAdicionar()}
                         >
                             ➕ Adicionar
                         </button>
                     </div>
 
                     {/* Os checkboxes "Incluir" do Login, pra quem já entrou */}
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'showtv' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Mostrar TV ao vivo no menu</span>
-                        <span className={`settings-value ${focusZone === 'showtv' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'showtv' ? 'focused' : ''} ${secoes.tv ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {secoes.tv ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'showvod' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Mostrar Filmes e Séries no menu</span>
-                        <span className={`settings-value ${focusZone === 'showvod' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'showvod' ? 'focused' : ''} ${secoes.vod ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {secoes.vod ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
@@ -789,24 +882,33 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 {/* TV ao Vivo */}
                 <section id="sec-tv" className="settings-section">
                     <h2 className="settings-section-title">📺 TV ao Vivo</h2>
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'epgoffset' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Ajuste de fuso do EPG (←→ muda, OK zera)</span>
                         <span className={`settings-value ${focusZone === 'epgoffset' ? 'focused' : ''}`}>
                             {epgOffsetHours > 0 ? `+${epgOffsetHours}h` : epgOffsetHours < 0 ? `${epgOffsetHours}h` : 'Sem ajuste'}
                         </span>
                     </div>
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'bootlast' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Ligar direto no último canal</span>
-                        <span className={`settings-value ${focusZone === 'bootlast' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'bootlast' ? 'focused' : ''} ${bootLast ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {bootLast ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
+                    <div className={`settings-row ${focusZone === 'askprofile' ? 'settings-row-foco' : ''}`}>
+                        <span className="settings-label">Perguntar quem está assistindo ao ligar</span>
+                        <span className={`settings-value ${focusZone === 'askprofile' ? 'focused' : ''} ${askProfile ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
+                            {askProfile ? 'Ligado' : 'Desligado'}
+                        </span>
+                    </div>
+                    <p className="settings-muted">
+                        Só pergunta se houver um perfil além de Principal e Kids, ou algum perfil com PIN.
+                    </p>
                 </section>
 
                 {/* Reprodução */}
                 <section id="sec-player" className="settings-section">
                     <h2 className="settings-section-title">▶️ Reprodução</h2>
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'qualitycap' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Qualidade máxima (←→ muda, OK remove o limite)</span>
                         <span className={`settings-value ${focusZone === 'qualitycap' ? 'focused' : ''}`}>
                             {qualityCap.label(cap)}
@@ -816,21 +918,21 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         Vale pra rede fraca: o player nunca sobe além disso. Aplica no próximo play.
                     </p>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'autonext' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Emendar o próximo episódio</span>
-                        <span className={`settings-value ${focusZone === 'autonext' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'autonext' ? 'focused' : ''} ${playback.autoNextEpisode ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {playback.autoNextEpisode ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'resume' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Retomar de onde parou</span>
-                        <span className={`settings-value ${focusZone === 'resume' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'resume' ? 'focused' : ''} ${playback.resume ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {playback.resume ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'buffer' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Buffer (←→ muda)</span>
                         <span className={`settings-value ${focusZone === 'buffer' ? 'focused' : ''}`}>
                             {BUFFER_LABELS[playback.bufferProfile]}
@@ -845,9 +947,9 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 <section id="sec-a11y" className="settings-section">
                     <h2 className="settings-section-title">♿ Acessibilidade</h2>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'contrast' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Alto contraste</span>
-                        <span className={`settings-value ${focusZone === 'contrast' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'contrast' ? 'focused' : ''} ${contrast === 'alto' ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {contrast === 'alto' ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
@@ -855,16 +957,16 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         Fundo preto, texto mais claro e anel de foco amarelo bem mais grosso.
                     </p>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'textscale' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Tamanho da interface (←→ muda)</span>
                         <span className={`settings-value ${focusZone === 'textscale' ? 'focused' : ''}`}>
                             {textScale}%
                         </span>
                     </div>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'motion' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Reduzir animações</span>
-                        <span className={`settings-value ${focusZone === 'motion' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'motion' ? 'focused' : ''} ${reduceMotion ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {reduceMotion ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
@@ -872,9 +974,9 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         Deixa a navegação mais responsiva em TVs antigas.
                     </p>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'burnin' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Escurecer o menu parado (anti burn-in)</span>
-                        <span className={`settings-value ${focusZone === 'burnin' ? 'focused' : ''}`}>
+                        <span className={`settings-value ${focusZone === 'burnin' ? 'focused' : ''} ${dimmer ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {dimmer ? 'Ligado' : 'Desligado'}
                         </span>
                     </div>
@@ -893,21 +995,21 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         </p>
                     ) : (
                         <>
-                            <div className="settings-row">
+                            <div className={`settings-row ${focusZone === 'account' ? 'settings-row-foco' : ''}`}>
                                 <span className="settings-label">Usuário</span>
-                                <span className={`settings-value ${focusZone === 'account' ? 'focused' : ''}`}>
+                                <span className={`settings-value settings-value-leitura ${focusZone === 'account' ? 'focused' : ''}`}>
                                     {account.username || '—'}
                                 </span>
                             </div>
                             <div className="settings-row">
                                 <span className="settings-label">Situação</span>
-                                <span className="settings-value">
+                                <span className="settings-value settings-value-leitura">
                                     {account.status || '—'}{account.isTrial ? ' (teste)' : ''}
                                 </span>
                             </div>
                             <div className="settings-row">
                                 <span className="settings-label">Validade</span>
-                                <span className="settings-value">
+                                <span className="settings-value settings-value-leitura">
                                     {account.expiresAt ? formatDate(account.expiresAt) : 'sem data'}
                                     {expiryDays != null && expiryDays >= 0 && ` · ${expiryDays} dia(s)`}
                                     {expiryDays != null && expiryDays < 0 && ' · vencida'}
@@ -915,13 +1017,13 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                             </div>
                             <div className="settings-row">
                                 <span className="settings-label">Conexões</span>
-                                <span className="settings-value">
+                                <span className="settings-value settings-value-leitura">
                                     {account.activeConnections ?? '?'} de {account.maxConnections ?? '?'} em uso
                                 </span>
                             </div>
                             <div className="settings-row">
                                 <span className="settings-label">Cliente desde</span>
-                                <span className="settings-value">{formatDate(account.createdAt)}</span>
+                                <span className="settings-value settings-value-leitura">{formatDate(account.createdAt)}</span>
                             </div>
                             {account.inseguro && (
                                 <p className="settings-warning">
@@ -942,7 +1044,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 {/* Controle parental (item 55) */}
                 <section id="sec-parental" className="settings-section">
                     <h2 className="settings-section-title">🔒 Controle parental</h2>
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'parentalpin' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">
                             PIN de 4 dígitos (OK {pinSet ? 'remove' : 'define'})
                         </span>
@@ -951,22 +1053,29 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         </span>
                     </div>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'gatesettings' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Pedir PIN pra abrir Configurações</span>
-                        <span className={`settings-value ${focusZone === 'gatesettings' ? 'focused' : ''} ${pinSet ? '' : 'settings-value-off'}`}>
+                        <span className={`settings-value ${focusZone === 'gatesettings' ? 'focused' : ''} ${pinSet ? '' : 'settings-value-off'} ${gates.settings ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
                             {gates.settings ? 'Ligado' : 'Desligado'}
                         </span>
+                        {!pinSet && <span className="settings-value-aviso">sem efeito até criar o PIN</span>}
+                    </div>
+
+                    <div className={`settings-row ${focusZone === 'gatekids' ? 'settings-row-foco' : ''}`}>
+                        <span className="settings-label">Pedir PIN pra sair de um perfil Kids</span>
+                        <span className={`settings-value ${focusZone === 'gatekids' ? 'focused' : ''} ${pinSet ? '' : 'settings-value-off'} ${gates.leaveKids ? 'settings-value-ligado' : 'settings-value-desligado'}`}>
+                            {gates.leaveKids ? 'Ligado' : 'Desligado'}
+                        </span>
+                        {!pinSet && <span className="settings-value-aviso">sem efeito até criar o PIN</span>}
                     </div>
 
                     <div className="settings-row">
-                        <span className="settings-label">Pedir PIN pra sair de um perfil Kids</span>
-                        <span className={`settings-value ${focusZone === 'gatekids' ? 'focused' : ''} ${pinSet ? '' : 'settings-value-off'}`}>
-                            {gates.leaveKids ? 'Ligado' : 'Desligado'}
-                        </span>
+                        <span className="settings-label">Categorias que o Kids pode ver</span>
+                        <span className={`settings-value ${focusZone === 'kidscats' ? 'focused' : ''}`}>OK abre</span>
                     </div>
                     <p className="settings-muted">
                         {pinSet
-                            ? 'Sem o PIN não dá pra sair do modo Kids nem mexer aqui.'
+                            ? 'Sem o PIN não dá pra sair do modo Kids nem mexer aqui. Sair da conta e entrar com outra pedem o PIN sempre, mesmo com as travas desligadas.'
                             : 'Enquanto não houver PIN, estas travas ficam inativas — o modo Kids é contornável em dois cliques.'}
                     </p>
                 </section>
@@ -975,45 +1084,49 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                 <section id="sec-sistema" className="settings-section">
                     <h2 className="settings-section-title">🛠 Sistema</h2>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'guide' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Guia do controle remoto</span>
                         <span className={`settings-value ${focusZone === 'guide' ? 'focused' : ''}`}>OK abre</span>
                     </div>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'diag' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Diagnóstico e testes de rede</span>
                         <span className={`settings-value ${focusZone === 'diag' ? 'focused' : ''}`}>OK abre</span>
                     </div>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'qrbackup' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Backup das preferências por QR</span>
                         <span className={`settings-value ${focusZone === 'qrbackup' ? 'focused' : ''}`}>OK abre</span>
                     </div>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'snapshot' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">
                             Ponto de restauração {snapshots.length > 0 ? '(←→ escolhe, OK restaura)' : ''}
                         </span>
-                        <span className={`settings-value ${focusZone === 'snapshot' ? 'focused' : ''}`}>
-                            {snapshots.length === 0
-                                ? 'nenhum ainda'
-                                : `${snapshotIndex + 1}/${snapshots.length} · ${formatDate(snapshots[snapshotIndex]?.at ?? null)}`}
+                        <span className={`settings-value ${focusZone === 'snapshot' ? 'focused' : ''} ${restauracao.armado ? 'settings-value-danger' : ''}`}>
+                            {restauracao.armado
+                                ? '⚠️ OK de novo restaura'
+                                : snapshots.length === 0
+                                    ? 'nenhum ainda'
+                                    : `${snapshotIndex + 1}/${snapshots.length} · ${formatDate(snapshots[snapshotIndex]?.at ?? null)}`}
                         </span>
                     </div>
                     <p className="settings-muted">
                         Um retrato das preferências é guardado por semana. Restaurar recarrega o app.
                     </p>
 
-                    <div className="settings-row">
+                    <div className={`settings-row ${focusZone === 'reset' ? 'settings-row-foco' : ''}`}>
                         <span className="settings-label">Apagar dados (←→ escolhe o grupo)</span>
                         <span className={`settings-value ${focusZone === 'reset' ? 'focused' : ''} ${resetArmed ? 'settings-value-danger' : ''}`}>
-                            {DATA_GROUPS[DATA_GROUP_IDS[resetIndex]].label} · {groupSizeKb(DATA_GROUP_IDS[resetIndex])} KB
+                            {DATA_GROUPS[DATA_GROUP_IDS[resetIndex]].label}
+                            {quemApaga(DATA_GROUP_IDS[resetIndex]) && ` (${quemApaga(DATA_GROUP_IDS[resetIndex])})`}
+                            {' · '}{groupSizeKb(DATA_GROUP_IDS[resetIndex])} KB
                         </span>
                     </div>
                     <p className="settings-muted">
                         {resetArmed
-                            ? '⚠️ Pressione OK de novo para apagar. Sair da linha cancela.'
-                            : DATA_GROUPS[DATA_GROUP_IDS[resetIndex]].description}
+                            ? `⚠️ Pressione OK de novo para apagar${quemApaga(DATA_GROUP_IDS[resetIndex]) && ` (${quemApaga(DATA_GROUP_IDS[resetIndex])})`}. Sair da linha cancela.`
+                            : `${DATA_GROUPS[DATA_GROUP_IDS[resetIndex]].description}${quemApaga(DATA_GROUP_IDS[resetIndex]) && ` Apaga ${quemApaga(DATA_GROUP_IDS[resetIndex])}; os outros perfis não mudam.`}`}
                     </p>
                 </section>
 
@@ -1043,7 +1156,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                                 </div>
                                 <div className="usage-card">
                                     <span className="usage-value">{formatHours(usage.byKind.series)}</span>
-                                    <span className="usage-label">📺 Séries</span>
+                                    <span className="usage-label">🍿 Séries</span>
                                 </div>
                             </div>
                             {usage.topItems.length > 0 && (
@@ -1124,10 +1237,12 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                             Remover chave
                         </button>
                     </div>
-
-                    {message && <p className="settings-message">{message}</p>}
                 </section>
             </div>
+
+            {showKidsCats && <KidsCategoriasEditor onClose={() => setShowKidsCats(false)} />}
+            {/* Fixo no rodapé: dentro da última seção o aviso saía várias telas abaixo do foco */}
+            {message && <p className="settings-toast" role="status">{message}</p>}
 
             {/* Retrospectiva (Wrapped) */}
             {showWrapped && (
