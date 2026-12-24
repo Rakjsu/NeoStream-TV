@@ -213,6 +213,10 @@ const ehFallbackFile = caminho => Object.values(FALLBACKS).some(nome => caminho.
 for (const { caminho, linhas } of fontes) {
     const curto = relative(root, caminho).replace(/\\/g, '/');
     const ehFallback = ehFallbackFile(caminho);
+    // A tela de boot aparece quando o app NÃO carregou: a classe no-flex-gap é
+    // posta pelo App e as folhas de fallback vêm no pacote, então ali nenhum
+    // fallback vale
+    const ehBoot = caminho === htmlDoBoot;
 
     // Dentro de um @supports o recurso moderno é intencional: o navegador bom
     // usa e a TV cai na regra alternativa.
@@ -284,11 +288,13 @@ for (const { caminho, linhas } of fontes) {
         if (/\}/.test(texto) && seletor) {
             // `gap` em GRID funciona desde o Chrome 66; só flex precisa disto
             if (conferir && temFlex && linhaGap !== null
-                && !cobre(gapFallback, seletor, '.no-flex-gap ')) {
+                && (ehBoot || !cobre(gapFallback, seletor, '.no-flex-gap '))) {
                 erros.push(
                     `${curto}:${linhaGap}  gap em flexbox sem fallback (chegou no Chrome 84, `
-                    + `a TV roda ${CHROMIUM_ALVO})\n      → acrescente `
-                    + `\`html.no-flex-gap ${seletor.split(',')[0].trim()}\` em src/${FALLBACKS.gap}`
+                    + `a TV roda ${CHROMIUM_ALVO})\n      → `
+                    + (ehBoot
+                        ? 'use margin: o fallback não carrega nesta tela'
+                        : `acrescente \`html.no-flex-gap ${seletor.split(',')[0].trim()}\` em src/${FALLBACKS.gap}`)
                 );
             }
             if (conferir && linhaBackdrop !== null && !temFundo) {
@@ -299,12 +305,13 @@ for (const { caminho, linhas } of fontes) {
                     + `\`background\` opaco o bastante pro texto ler sem o desfoque`
                 );
             }
-            if (conferir && linhaAspect !== null && !cobre(arFallback, seletor, '')) {
+            if (conferir && linhaAspect !== null && (ehBoot || !cobre(arFallback, seletor, ''))) {
                 erros.push(
                     `${curto}:${linhaAspect}  aspect-ratio sem fallback (chegou no Chrome 88, `
-                    + `a TV roda ${CHROMIUM_ALVO})\n      → acrescente `
-                    + `\`${seletor.split(',')[0].trim()}\` com altura explícita em `
-                    + `src/${FALLBACKS.aspectRatio}`
+                    + `a TV roda ${CHROMIUM_ALVO})\n      → `
+                    + (ehBoot
+                        ? 'use altura explícita: o fallback não carrega nesta tela'
+                        : `acrescente \`${seletor.split(',')[0].trim()}\` com altura explícita em src/${FALLBACKS.aspectRatio}`)
                 );
             }
             seletor = '';
