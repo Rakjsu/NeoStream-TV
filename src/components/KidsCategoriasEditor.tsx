@@ -63,7 +63,8 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
         return Math.max(0, perfisKids.findIndex(p => p.id === ativo));
     });
     const [linhas, setLinhas] = useState<LinhaDeCategoria[] | null>(null);
-    const [falhou, setFalhou] = useState(false);
+    // Quais pedidos falharam (Canais, Filmes, Séries): falha parcial não pode sumir sem aviso
+    const [falhas, setFalhas] = useState<string[]>([]);
     const [foco, setFoco] = useState(0);
     const [aviso, setAviso] = useState('');
     // Sobe a cada gravação para reler as escolhas do armazenamento
@@ -73,10 +74,11 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
 
     useEffect(() => {
         let vivo = true;
-        let falhas = 0;
-        const ler = <T,>(pedido: Promise<T[]>): Promise<T[]> => pedido.catch(() => { falhas++; return [] as T[]; });
+        const quais: string[] = [];
+        const ler = <T,>(onde: string, pedido: Promise<T[]>): Promise<T[]> =>
+            pedido.catch(() => { quais.push(onde); return [] as T[]; });
         Promise.all([
-            ler(api.getLiveCategories()), ler(api.getVodCategories()), ler(api.getSeriesCategories()),
+            ler('Canais', api.getLiveCategories()), ler('Filmes', api.getVodCategories()), ler('Séries', api.getSeriesCategories()),
         ]).then(([canais, filmes, series]) => {
             if (!vivo) return;
             const juntas = juntar([
@@ -85,8 +87,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                 { onde: 'Séries', categorias: series },
             ]);
             setLinhas(juntas);
-            // Falhou só quando os três pedidos falharam; lista sem categorias é outro caso
-            setFalhou(falhas === 3);
+            setFalhas(quais);
         });
         return () => { vivo = false; };
     }, []);
@@ -98,6 +99,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
     }, [perfil, listaId, versao]);
 
     const lista = linhas ?? SEM_LINHAS;
+    const semNada = linhas !== null && linhas.length === 0;
     const focoSeguro = Math.max(0, Math.min(foco, lista.length - 1));
     // Uma vez por mudança de lista ou de escolha: mover o foco não refaz as regex
     const estados = useMemo(() => lista.map(l => estadoDaCategoria(l.nome, escolhas)), [lista, escolhas]);
@@ -161,13 +163,18 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
                             {perfisKids.length > 1 ? ' (← → troca)' : ''} · vale só para esta lista
                         </p>
                         {linhas === null && <p className="kids-cats-vazio">Carregando categorias…</p>}
-                        {falhou && (
+                        {semNada && falhas.length > 0 && (
                             <p className="kids-cats-vazio">
                                 Não consegui ler as categorias desta lista. Confira a conexão e abra de novo.
                             </p>
                         )}
-                        {linhas !== null && !falhou && (
+                        {linhas !== null && !(semNada && falhas.length > 0) && (
                             <>
+                                {falhas.length > 0 && (
+                                    <p className="kids-cats-aviso" role="status">
+                                        Não consegui ler as categorias de {falhas.join(' e ')}. Feche e abra de novo.
+                                    </p>
+                                )}
                                 <p className="kids-cats-sub">
                                     {lista.length === 0
                                         ? 'Esta lista não trouxe nenhuma categoria.'

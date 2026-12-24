@@ -17,7 +17,9 @@ import type { Category } from '../types';
 export function chaveDaCategoria(name: string): string {
     // NFKD também converte letra estilizada ("𝐈𝐍𝐅𝐀𝐍𝐓𝐈𝐋") e largura cheia em letra
     // comum, e vem ANTES do toLowerCase: a maiúscula estilizada não tem minúscula.
-    const bruto = (name || '').normalize('NFKD').toLowerCase().trim();
+    // '+' vira 'plus' ANTES de limpar a pontuação: "DISNEY+" e "DISNEY" são
+    // categorias diferentes (a primeira é o catálogo inteiro do serviço)
+    const bruto = (name || '').normalize('NFKD').toLowerCase().replace(/\+/g, ' plus ').trim();
     const chave = bruto
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, ' ')
@@ -43,6 +45,8 @@ const ADULT_PATTERNS = [
     // qualidade) ou em "canais hot"
     /^(canais |filmes |series |vod |tv )?hot( 4k| hd| fhd| uhd)?$/,
     /(^| )cana(l|is) hot( |$)/,
+    // "+ HOT": o '+' já virou 'plus' na chave
+    /(^| )plus hot( 4k| hd| fhd| uhd)?$/,
 ];
 
 // "A D U L T O": letras soltas viram a palavra antes de olhar os padrões.
@@ -76,7 +80,7 @@ const PISTAS_KIDS = [
 // infantil em outra posição ("DISNEY+ | TERROR", "ANIMAÇÃO +16").
 const PISTAS_DE_VETO = [
     'terror', 'horror', 'crime', 'policial', 'suspense', 'thriller', 'misterio', 'mystery', 'guerra', 'belico',
-    '16', 'maiores', 'family guy', 'south park', 'american dad',
+    '16', 'maiores', 'family guy', 'south park', 'american dad', 'familia da pesada', 'soprano',
 ];
 
 const regexDePista = new Map<string, RegExp>();
@@ -91,14 +95,15 @@ function temPista(chave: string, pista: string): boolean {
 
 // Nome do SERVIÇO (Disney+, Star+) é o catálogo inteiro dele, com títulos 16 e 18.
 // Só entra sozinho se houver outra pista infantil ("Disney+ Kids").
-const NOME_DE_SERVICO = /disney\s*(\+|plus)|star\s*(\+|plus)/;
+// Testado sobre a chave: DISNEY_PLUS, DISNEY | PLUS, DISNEY+ e letra estilizada dão a mesma.
+const NOME_DE_SERVICO = /(^| )(disney|star) ?plus( |$)/;
 
 /** A categoria entra no Kids sem o adulto fazer nada? (Infantil ou Animação) */
 export function liberadaPorPadrao(name: string): boolean {
     if (isAdultCategoryName(name)) return false;
     const chave = chaveDaCategoria(name);
     if (PISTAS_DE_VETO.some(pista => temPista(chave, pista))) return false;
-    const servico = NOME_DE_SERVICO.test((name || '').toLowerCase());
+    const servico = NOME_DE_SERVICO.test(chave);
     return PISTAS_KIDS.some(pista => !(servico && pista === 'disney') && temPista(chave, pista));
 }
 

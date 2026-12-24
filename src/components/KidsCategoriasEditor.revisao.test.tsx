@@ -86,4 +86,44 @@ describe('KidsCategoriasEditor (revisão)', () => {
         await assentar();
         expect(b.container.textContent).toContain('Confira a conexão');
     });
+
+    it('DISNEY (canais) e DISNEY+ (filmes) são duas linhas, e o OK em cada uma muda só a dela', async () => {
+        mock([cat('1', 'DISNEY')], [cat('2', 'DISNEY+')]);
+        const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        await assentar();
+        expect(linhas(container)).toHaveLength(2);
+        const rotulos = () => linhas(container).map(l => l.querySelector('.kids-cats-estado')?.textContent);
+        // ordem: DISNEY, DISNEY+ ; de fábrica a primeira entra e a segunda não
+        expect(rotulos()).toEqual(['✅ Liberada (infantil)', '⛔ Bloqueada']);
+        tecla('Enter');
+        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada']);
+        tecla('Enter');
+        expect(rotulos()).toEqual(['✅ Liberada (infantil)', '⛔ Bloqueada']);
+        tecla('ArrowDown');
+        tecla('Enter');
+        expect(rotulos()).toEqual(['✅ Liberada (infantil)', '✅ Liberada por você']);
+        tecla('Enter');
+        expect(rotulos()).toEqual(['✅ Liberada (infantil)', '⛔ Bloqueada']);
+    });
+
+    it('um dos três pedidos falhando avisa qual faltou; lista vazia por falha não diz que a lista não tem categorias', async () => {
+        vi.spyOn(api, 'getLiveCategories').mockResolvedValue([cat('1', 'ESPORTES')]);
+        vi.spyOn(api, 'getVodCategories').mockRejectedValue(new Error('x'));
+        vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([]);
+        const a = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        await assentar();
+        expect(linhas(a.container)).toHaveLength(1);
+        expect(a.container.textContent).toContain('Não consegui ler as categorias de Filmes');
+        a.unmount();
+
+        vi.restoreAllMocks();
+        vi.spyOn(playlistService, 'getActiveId').mockReturnValue('lista-1');
+        vi.spyOn(api, 'getLiveCategories').mockRejectedValue(new Error('x'));
+        vi.spyOn(api, 'getVodCategories').mockResolvedValue([]);
+        vi.spyOn(api, 'getSeriesCategories').mockResolvedValue([]);
+        const b = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        await assentar();
+        expect(b.container.textContent).toContain('Confira a conexão');
+        expect(b.container.textContent).not.toContain('não trouxe nenhuma categoria');
+    });
 });

@@ -23,6 +23,8 @@ describe('o padrão do Kids não deixa Terror nem adulto entrar pela pista infan
     it.each([
         'DISNEY+ | TERROR', 'DISNEY PLUS SUSPENSE', 'DISNEY+ CRIME', 'FAMÍLIA | TERROR', 'ANIMAÇÃO +16',
         'DESENHOS PARA MAIORES', 'DISNEY PLUS', 'STAR+ E DISNEY+', 'Disney+', 'FAMILY GUY', 'ANIMAÇÃO 16 ANOS',
+        // grafias do nome do serviço e títulos adultos que a pista 'familia' deixava entrar
+        'DISNEY_PLUS', 'DISNEY-PLUS', 'DISNEY | PLUS', '𝐃𝐈𝐒𝐍𝐄𝐘+', '𝐃𝐈𝐒𝐍𝐄𝐘 𝐏𝐋𝐔𝐒', 'DISNEY +', 'UMA FAMÍLIA DA PESADA', 'FAMÍLIA SOPRANO',
     ])('bloqueia: %s', (nome) => expect(liberadaPorPadrao(nome)).toBe(false));
 
     it.each([
@@ -43,6 +45,10 @@ describe('adultas que o item 17 citava e ainda escapavam', () => {
     it.each(['BRASILEIRINHAS', 'SEXPRIVE', 'CANAL HOT', 'CANAIS HOT', 'SEX PRIVE'])('barra: %s', (nome) => {
         expect(isAdultCategoryName(nome)).toBe(true);
     });
+    it.each(['+18', 'FILMES +18', '18+', '+ HOT', 'FILMES + HOT'])('barra o selo: %s', (nome) => {
+        expect(isAdultCategoryName(nome)).toBe(true);
+    });
+    it('+16 não entra pela pista infantil', () => expect(liberadaPorPadrao('INFANTIL +16')).toBe(false));
     it('Hot Wheels segue livre', () => expect(isAdultCategoryName('Hot Wheels')).toBe(false));
 });
 
@@ -54,6 +60,10 @@ describe('a tabela de gêneros do ADULTO não mudou com o Kids', () => {
 });
 
 describe('chave da categoria', () => {
+    it('DISNEY e DISNEY+ são categorias diferentes; DISNEY+ e DISNEY PLUS são a mesma', () => {
+        expect(chaveDaCategoria('DISNEY+')).not.toBe(chaveDaCategoria('DISNEY'));
+        expect(chaveDaCategoria('DISNEY+')).toBe(chaveDaCategoria('DISNEY PLUS'));
+    });
     it('letra estilizada e largura cheia viram letra comum; sem letra latina vale o nome', () => {
         expect(chaveDaCategoria('𝐈𝐍𝐅𝐀𝐍𝐓𝐈𝐋')).toBe('infantil');
         expect(chaveDaCategoria('ДЕТСКИЕ')).toBe('детские');

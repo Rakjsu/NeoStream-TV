@@ -9,6 +9,7 @@ import { api } from '../services/api';
 import { kidsFilter } from '../services/kidsFilter';
 import type { VODStream } from '../types';
 import { Movies } from './Movies';
+import { writeCatalog, trimVod, trimCategory } from '../services/catalogCache';
 
 function filme(id: number, nome: string, cat: string): VODStream {
     return {
@@ -50,5 +51,21 @@ describe('Kids sem nenhuma categoria infantil reconhecida', () => {
         expect(await screen.findByText('Lançamento')).toBeTruthy();
         expect(document.body.textContent).not.toContain('Filme de Terror');
         expect(screen.queryByText(/liberada para o Kids/)).toBeNull();
+    });
+
+    it('abrindo pelo catálogo guardado, com a rede pendente ou caída, não diz "Tente buscar por outro termo"', async () => {
+        writeCatalog('vod', [{ stream_id: 1, name: 'Filme de Terror', category_id: '1' }] as never, trimVod);
+        writeCatalog('vod-cats', [cat('1', 'FILMES | TERROR')], trimCategory);
+        const redes = [() => new Promise<never>(() => undefined), () => Promise.reject(new Error('sem rede'))];
+        for (const rede of redes) {
+            vi.spyOn(api, 'getVodCategories').mockImplementation(rede as never);
+            vi.spyOn(api, 'getVODStreams').mockImplementation(rede as never);
+            const { unmount } = render(<Movies />);
+            expect(await screen.findByText(/Nenhuma categoria de filmes liberada para o Kids/)).toBeTruthy();
+            expect(document.body.textContent).not.toContain('Tente buscar por outro termo');
+            unmount();
+            vi.restoreAllMocks();
+            vi.spyOn(kidsFilter, 'isKidsActive').mockReturnValue(true);
+        }
     });
 });

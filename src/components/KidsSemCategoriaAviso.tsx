@@ -7,6 +7,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../services/api';
 import { kidsFilter } from '../services/kidsFilter';
+import { readCatalog, type CatalogKind } from '../services/catalogCache';
+import type { Category } from '../types';
 import './KidsSemCategoriaAviso.css';
 
 type Tipo = 'live' | 'vod' | 'series' | 'todos';
@@ -18,8 +20,25 @@ const DE_QUE: Record<Tipo, string> = {
     todos: '',
 };
 
+const CACHE_DE: Record<Tipo, CatalogKind[]> = {
+    live: ['live-cats'],
+    vod: ['vod-cats'],
+    series: ['series-cats'],
+    todos: ['live-cats', 'vod-cats', 'series-cats'],
+};
+
+// Na Home só vale o aviso quando NENHUM tipo tem categoria liberada
+function semLiberada(listas: Category[][]): boolean {
+    const comCategorias = listas.filter(categorias => categorias.length > 0);
+    return comCategorias.length > 0 && comCategorias.every(categorias => kidsFilter.nenhumaLiberada(categorias));
+}
+
 export function KidsSemCategoriaAviso({ tipo, children }: { tipo: Tipo; children?: ReactNode }) {
-    const [sem, setSem] = useState(false);
+    // Começa pelas categorias guardadas na TV: a tela que abre pelo catálogo
+    // guardado não pode mostrar "tente buscar por outro termo" enquanto a rede
+    // não responde (ou se ela nunca responder)
+    const [sem, setSem] = useState(() => kidsFilter.isKidsActive()
+        && semLiberada(CACHE_DE[tipo].map(tipoDoCache => readCatalog<Category>(tipoDoCache) ?? [])));
 
     useEffect(() => {
         if (!kidsFilter.isKidsActive()) return;
@@ -31,9 +50,7 @@ export function KidsSemCategoriaAviso({ tipo, children }: { tipo: Tipo; children
         Promise.all(pedidos)
             .then(listas => {
                 if (!vivo) return;
-                // Na Home só vale o aviso quando NENHUM tipo tem categoria liberada
-                const comCategorias = listas.filter(categorias => categorias.length > 0);
-                setSem(comCategorias.length > 0 && comCategorias.every(categorias => kidsFilter.nenhumaLiberada(categorias)));
+                setSem(semLiberada(listas));
             })
             .catch(() => { /* a própria tela já mostra o erro de rede */ });
         return () => { vivo = false; };
