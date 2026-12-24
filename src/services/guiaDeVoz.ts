@@ -50,8 +50,10 @@ function regiao(): HTMLElement {
 const CAMADAS = [
     '.modal-backdrop', '.pm-overlay', '.pin-overlay', '.video-player-container', '.agenda-overlay',
     '.epgrid-overlay', '.gs-overlay', '.live-panel-overlay', '.guide-overlay', '.wizard-overlay',
-    '.sysov-overlay', '.wrapped-overlay',
+    '.sysov-overlay', '.wrapped-overlay', '.mylist-overlay',
 ].join(',');
+// Aviso de lembrete: fica fora do <main> e nem sempre é o último no DOM
+const AVISO = '.reminder-toast';
 // As telas marcam o foco de dois jeitos: `.tv-focused` e `.focused`.
 const FOCADO = '.tv-focused, .focused';
 
@@ -67,7 +69,8 @@ function ultimoFocado(raiz: ParentNode): HTMLElement | null {
  * Camada aberta sem foco calada: ler o que está por baixo seria enganar.
  */
 function focadoDaZonaAtiva(): HTMLElement | null {
-    const camadas = document.querySelectorAll<HTMLElement>(CAMADAS);
+    // Ficha fechando (animação de saída) ainda está no DOM, mas já não tem o foco
+    const camadas = Array.from(document.querySelectorAll<HTMLElement>(CAMADAS)).filter(c => !c.classList.contains('closing'));
     if (camadas.length) return ultimoFocado(camadas[camadas.length - 1]);
     const menu = document.querySelector('.sidebar-focused');
     if (menu) return ultimoFocado(menu);
@@ -83,10 +86,15 @@ function textoVisivel(el: Element): string {
 }
 
 function textoDoFocado(): string {
-    const alvo = focadoDaZonaAtiva();
+    // O aviso está acima de tudo: a fala é o aviso inteiro (programa e canal)
+    const aviso = document.querySelector<HTMLElement>(AVISO);
+    const alvo = aviso ?? focadoDaZonaAtiva();
     if (!alvo) return '';
+    if (aviso) return textoVisivel(aviso).replace(/\s+/g, ' ').trim().slice(0, LIMITE_DE_TEXTO);
     // Em Configurações o foco é só o valor ("Ligado"): a fala precisa do rótulo
-    const linha = alvo.closest('.settings-row');
+    // No Login o rótulo fica fora da caixa focada ("Servidor", "Senha"); o valor
+    // digitado é <input>, não texto, então a senha nunca é lida
+    const linha = alvo.closest('.settings-row') ?? alvo.closest('.login-field');
     const texto = alvo.getAttribute('aria-label') ?? '';
     const lido = linha ? textoVisivel(linha) : (texto || textoVisivel(alvo));
     return lido.replace(/\s+/g, ' ').trim().slice(0, LIMITE_DE_TEXTO);

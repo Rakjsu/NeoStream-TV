@@ -39,6 +39,7 @@ import { configSnapshot } from './services/configSnapshot';
 import { installErrorCapture } from './services/diagnostics';
 import { applyFlexGapFallback } from './services/flexGap';
 import { burnIn } from './services/burnIn';
+import { lerFocado } from './services/guiaDeVoz';
 import './index.css';
 import './flex-gap-fallback.css';
 import './aspect-ratio-fallback.css';
@@ -334,6 +335,12 @@ function App() {
   }, [authState]);
   const escondidoEm = useRef<number | null>(null);
   const lembretesArmados = useRef(false);
+  // A escolha veio de uma espera longa (o app já estava aberto): os lembretes
+  // estão suspensos e o perfil pode continuar o mesmo
+  const voltouDaEspera = useRef(false);
+  const perfilAoEscolher = useRef<string | null>(null);
+  // A escolha veio de um login novo
+  const escolhaDeLogin = useRef(false);
   const [currentPage, setCurrentPage] = useState<Page>('home');
   const [focusZone, setFocusZone] = useState<FocusZone>('content');
   const [showProfileManager, setShowProfileManager] = useState(false);
@@ -347,6 +354,8 @@ function App() {
   const [activeReminder, setActiveReminder] = useState<{ reminder: Reminder; jaComecou: boolean } | null>(null);
   // Assistente de primeira configuração (item 60): só depois do primeiro login
   const [showWizard, setShowWizard] = useState(false);
+  // Sair com PIN: ver mais abaixo (declarado aqui porque a volta da espera o fecha)
+  const [pedindoPinSair, setPedindoPinSair] = useState(false);
   // Remontar a LiveTV à força: é assim que o "Assistir agora" de um lembrete
   // funciona quando o usuário JÁ está na TV ao Vivo (trocar de página seria
   // um no-op e a flag de autoplay ficaria armada pra uma visita futura)
@@ -405,6 +414,8 @@ function App() {
     zoneBeforeReminder.current = focusZoneRef.current;
     setActiveReminder(avisoDe(reminder));
     setFocusZone('overlay');
+    // O aviso aparece sem tecla: com o Guia de Voz ligado ninguém o ouviria
+    lerFocado();
   }, []);
 
   /** Fecha o aviso atual; há outro na fila, ele assume sem soltar a zona. */
@@ -463,14 +474,31 @@ function App() {
         return;
       }
       if (document.visibilityState !== 'visible') return;
+      // Quem desliga a TV no meio de um filme volta com a tela já escura: sem
+      // acender, o primeiro OK da escolha só acenderia (e o player já saiu,
+      // então o escurecimento passa a valer na hora)
+      burnIn.acordar();
       const ficouFora = escondidoEm.current === null ? 0 : Date.now() - escondidoEm.current;
       escondidoEm.current = null;
       // Uma noite de espera é "ligar a TV" de novo: o perfil da véspera não
       // continua aberto (e o PIN dele, muito menos). Espera curta não pergunta.
       if (ficouFora >= ESPERA_LONGA_MS && authStateRef.current === 'authenticated' && escolhaDePerfil.devePerguntar()) {
+        // Com a escolha na tela ninguém vê o aviso: os timers esperam parados
+        // (a lista guardada fica intacta) e o OK rearma com "já começou"
+        reminderService.suspender();
+        voltouDaEspera.current = true;
+        perfilAoEscolher.current = profileService.getActiveProfile()?.id ?? null;
+        // O que estava aberto antes da noite não volta por cima da Home
+        setShowProfileManager(false);
+        setShowGlobalSearch(false);
+        setShowWizard(false);
+        setPedindoPinSair(false);
+        setFocusZone('content');
         setAuthState('escolhendoPerfil');
         return;
       }
+      // Fora do app aberto (escolha, sem conexão) não há quem veja o aviso
+      if (authStateRef.current !== 'authenticated') return;
       reminderService.reset(true);
     };
     document.addEventListener('visibilitychange', aoVoltar);
@@ -480,11 +508,11 @@ function App() {
     };
   }, [showReminderToast]);
 
-  // Lembretes só armam com o perfil decidido (o boot em 'loading' e a escolha
-  // ainda não sabem de quem são). Um aviso que vence na escolha espera ali e
+  // Lembretes só armam com o perfil decidido (o boot, o 'sem conexão' e a
+  // escolha ainda não sabem de quem são): o aviso que vence antes disso
   // aparece na Home.
   useEffect(() => {
-    if (authState === 'loading' || authState === 'escolhendoPerfil' || lembretesArmados.current) return;
+    if (authState !== 'authenticated' || lembretesArmados.current) return;
     lembretesArmados.current = true;
     reminderService.init();
   }, [authState]);
@@ -534,11 +562,20 @@ function App() {
   // chave do perfil anterior: sem re-armar, o aviso de um perfil
   // aparece dentro do outro
   const aoTrocarDePerfil = () => {
+    // OK no MESMO perfil da véspera: nada a limpar, os lembretes dele seguem
+    // (o entrarNoApp os rearma com "já começou")
+    const mesmo = perfilAoEscolher.current !== null && profileService.getActiveProfile()?.id === perfilAoEscolher.current;
+    perfilAoEscolher.current = null;
+    if (mesmo) {
+      setProfileTick(t => t + 1);
+      return;
+    }
     // Fila e aviso do perfil anterior saem ANTES do reset: o reset
     // pode disparar o aviso do perfil novo, que não pode ser apagado
     filaAvisos.current = [];
     if (abertoRef.current) hideReminderToast();
     reminderService.reset();
+    voltouDaEspera.current = false;
     setProfileTick(t => t + 1);
   };
 
@@ -553,10 +590,17 @@ function App() {
 
   // O que vem depois da conta conferida (e do perfil escolhido, quando há
   // escolha): o último canal é do PERFIL, então só se lê aqui
-  const entrarNoApp = useCallback(() => {
+  const entrarNoApp = useCallback((comAutoplay = true) => {
     perfilDecidido.current = true;
+    // Mesmo perfil de antes da espera: os lembretes suspensos voltam, e o que
+    // venceu enquanto a escolha estava na tela avisa "já começou"
+    if (voltouDaEspera.current) {
+      voltouDaEspera.current = false;
+      reminderService.reset(true);
+    }
     // "Ligar e assistir": abre direto na TV ao vivo tocando o último canal
-    if (bootLastChannel.get() && storage.getLastChannel()) {
+    // (não vale depois de um login novo: o último canal é do provedor anterior)
+    if (comAutoplay && bootLastChannel.get() && storage.getLastChannel()) {
       sessionStorage.setItem('neostream_autoplay_last', '1');
       setCurrentPage('live');
     }
@@ -647,6 +691,7 @@ function App() {
     // Boot sem conexão + "Usar outro login": é o mesmo ligar da TV, e sem
     // passar pela escolha o último perfil entrava sem o PIN dele
     if (!addingPlaylist && !perfilDecidido.current && escolhaDePerfil.devePerguntar()) {
+      escolhaDeLogin.current = true;
       setAuthState('escolhendoPerfil');
       return;
     }
@@ -659,7 +704,6 @@ function App() {
 
   // Sair apaga a conta e as playlists, e a senha da conta é o que resgata um PIN
   // esquecido: com PIN definido, só quem o sabe sai (em qualquer perfil)
-  const [pedindoPinSair, setPedindoPinSair] = useState(false);
   const [resgatandoSair, setResgatandoSair] = useState(false);
 
   const pedirLogout = () => {
@@ -724,7 +768,11 @@ function App() {
       <>
         <ProfileManager
           escolher={{ onVoltar: pedirSaida, onMexer: desarmarSaida }}
-          onClose={entrarNoApp}
+          onClose={() => {
+            const deLogin = escolhaDeLogin.current;
+            escolhaDeLogin.current = false;
+            entrarNoApp(!deLogin);
+          }}
           onProfileSwitched={aoTrocarDePerfil}
         />
         <ExitToast visivel={exitArmado} sobreTelaCheia />
