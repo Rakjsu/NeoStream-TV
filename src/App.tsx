@@ -24,6 +24,7 @@ import type { Credentials } from './types';
 import { parentalService } from './services/parentalService';
 import { PinPrompt, PinRecovery } from './components/PinPrompt';
 import { profileService } from './services/profileService';
+import { escolhaDePerfil } from './services/escolhaDePerfil';
 import { migrateScopeOnce, migrateHiddenScope } from './services/profileScope';
 import { storageSchema } from './services/storageSchema';
 import { accountService } from './services/accountService';
@@ -45,7 +46,7 @@ import './App.css';
 import './components/LivePanels.css';
 
 type Page = 'home' | 'live' | 'movies' | 'series' | 'mylist' | 'favorites' | 'settings';
-type AuthState = 'loading' | 'languageSelection' | 'welcome' | 'login' | 'authenticated' | 'offline';
+type AuthState = 'loading' | 'languageSelection' | 'welcome' | 'login' | 'authenticated' | 'offline' | 'escolhendoPerfil';
 
 // No Tizen real, teclas além de setas/OK/Back (CH±, dígitos, color keys,
 // media keys) só chegam ao web app se registradas via tvinputdevice.
@@ -492,9 +493,39 @@ function App() {
     setFocusZone('sidebar');
   }, []);
 
+  // Timers e toast de lembrete são estado EM MEMÓRIA amarrado à
+  // chave do perfil anterior: sem re-armar, o aviso de um perfil
+  // aparece dentro do outro
+  const aoTrocarDePerfil = () => {
+    // Fila e aviso do perfil anterior saem ANTES do reset: o reset
+    // pode disparar o aviso do perfil novo, que não pode ser apagado
+    filaAvisos.current = [];
+    if (abertoRef.current) hideReminderToast();
+    reminderService.reset();
+    setProfileTick(t => t + 1);
+  };
+
   // Conferência da credencial em voo: o Voltar no spinner aborta por aqui
   const bootAbortRef = useRef<AbortController | null>(null);
   const [falhaDoBoot, setFalhaDoBoot] = useState<FalhaDoBoot>(FALHA_DE_REDE);
+
+  // "Quem está assistindo?" é do ligar da TV: decidida uma vez por abertura do
+  // app. Tentar de novo na tela de "sem conexão" ou trocar de login depois
+  // não pergunta de novo.
+  const perfilDecidido = useRef(false);
+
+  // O que vem depois da conta conferida (e do perfil escolhido, quando há
+  // escolha): o último canal é do PERFIL, então só se lê aqui
+  const entrarNoApp = useCallback(() => {
+    perfilDecidido.current = true;
+    // "Ligar e assistir": abre direto na TV ao vivo tocando o último canal
+    if (bootLastChannel.get() && storage.getLastChannel()) {
+      sessionStorage.setItem('neostream_autoplay_last', '1');
+      setCurrentPage('live');
+    }
+    setAuthState('authenticated');
+    if (!setupWizard.isDone()) openWizard();
+  }, [openWizard]);
 
   const checkAuth = useCallback(async () => {
     if (!storage.hasSettings()) {
@@ -519,13 +550,11 @@ function App() {
         // chegue depois: daqui pra baixo a tentativa ainda vale
         const auth = await api.authenticate(credentials.url, credentials.username, credentials.password, tentativa.signal);
         accountService.save(auth, foiRebaixadoParaHttp(credentials.url, api.getBaseUrl()));
-        // "Ligar e assistir": abre direto na TV ao vivo tocando o último canal
-        if (bootLastChannel.get() && storage.getLastChannel()) {
-          sessionStorage.setItem('neostream_autoplay_last', '1');
-          setCurrentPage('live');
+        if (!perfilDecidido.current && escolhaDePerfil.devePerguntar()) {
+          setAuthState('escolhendoPerfil');
+          return;
         }
-        setAuthState('authenticated');
-        if (!setupWizard.isDone()) openWizard();
+        entrarNoApp();
       } else {
         // No credentials saved - show welcome screen
         setAuthState('welcome');
@@ -544,7 +573,7 @@ function App() {
       setFalhaDoBoot(descreverFalhaDoBoot(message));
       setAuthState('offline');
     }
-  }, [openWizard]);
+  }, [entrarNoApp]);
 
   // Voltar no spinner do boot: desiste da tentativa e mostra a tela de sem
   // conexão, que tem "tentar de novo" e "usar outro login"
@@ -640,6 +669,21 @@ function App() {
         onCancelExit={desarmarSaida}
       />
       <ExitToast visivel={exitArmado} />
+      </>
+    );
+  }
+
+  // Quem está assistindo? Antes do app principal existir: o último canal e a
+  // Home leem dado do perfil, que ainda não foi escolhido
+  if (authState === 'escolhendoPerfil') {
+    return (
+      <>
+        <ProfileManager
+          escolher={{ onVoltar: pedirSaida }}
+          onClose={entrarNoApp}
+          onProfileSwitched={aoTrocarDePerfil}
+        />
+        <ExitToast visivel={exitArmado} />
       </>
     );
   }
@@ -792,17 +836,7 @@ function App() {
         {showProfileManager && (
           <ProfileManager
             onClose={closeProfileManager}
-            onProfileSwitched={() => {
-              // Timers e toast de lembrete são estado EM MEMÓRIA amarrado à
-              // chave do perfil anterior: sem re-armar, o aviso de um perfil
-              // aparece dentro do outro
-              // Fila e aviso do perfil anterior saem ANTES do reset: o reset
-              // pode disparar o aviso do perfil novo, que não pode ser apagado
-              filaAvisos.current = [];
-              if (abertoRef.current) hideReminderToast();
-              reminderService.reset();
-              setProfileTick(t => t + 1);
-            }}
+            onProfileSwitched={aoTrocarDePerfil}
           />
         )}
       </div>
