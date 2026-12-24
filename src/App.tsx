@@ -429,9 +429,7 @@ function App() {
 
   // O "já começou" é decidido na hora em que o aviso APARECE, não quando o
   // lembrete disparou: o segundo da fila pode subir 45s depois do disparo
-  const avisoDe = (reminder: Reminder) => {
-    return { reminder, jaComecou: reminder.startMs <= Date.now() };
-  };
+  const avisoDe = (reminder: Reminder) => ({ reminder, jaComecou: reminder.startMs <= Date.now() });
 
   const showReminderToast = useCallback((reminder: Reminder) => {
     if (abertoRef.current) {
