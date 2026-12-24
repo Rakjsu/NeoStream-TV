@@ -21,6 +21,7 @@ import { HomeHeader } from '../components/HomeHeader';
 import { montarFilaOuAviso, DURACAO_DO_AVISO_DE_SERIE_MS, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './Home.css';
 import { accountService } from '../services/accountService';
+import { escolhaDePerfil } from '../services/escolhaDePerfil';
 
 /**
  * Capa do card. Sem endereço não se monta <img>: com src vazio o navegador
@@ -845,7 +846,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                 return;
             }
             if (loadError) {
-                window.location.reload();
+                escolhaDePerfil.recarregar();
                 return;
             }
             // Só quando nenhum aviso reclama o 🔴 — a dica na tela é sempre
