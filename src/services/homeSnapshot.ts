@@ -17,15 +17,16 @@ import type { VODStream, Series } from '../types';
 const BASE_KEY = HOME_SNAPSHOT_BASE;
 // O mesmo prazo do catálogo guardado
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const VERSAO = 1;
+// 2: 'kids' deixou de ser sim/não e virou a assinatura do filtro (retrato antigo é descartado)
+const VERSAO = 2;
 
 type Item = VODStream | Series;
 
 export interface HomeSnapshot {
     v: number;
     at: number;
-    /** O retrato do perfil adulto não pode abrir num perfil que virou Kids: sem as categorias não dá para filtrar de novo */
-    kids: boolean;
+    /** kidsFilter.assinatura() de quando foi gravado ('' no adulto). O retrato não pode abrir num perfil que virou Kids, nem depois que o adulto bloqueou uma categoria: sem as categorias não dá para filtrar de novo */
+    kids: string;
     /** Seções ligadas quando foi gravado (desligar Filmes e Séries invalida) */
     tv: boolean;
     vod: boolean;
@@ -69,11 +70,11 @@ export const homeSnapshot = {
      */
     chave: key,
 
-    read(kidsAtivo: boolean, tv: boolean, vod: boolean): HomeSnapshot | null {
+    read(kidsAssinatura: string, tv: boolean, vod: boolean): HomeSnapshot | null {
         const s = readJson<HomeSnapshot | null>(key(), null);
         if (!s || s.v !== VERSAO || !Array.isArray(s.recentMovies)) return null;
         if (Date.now() - s.at > MAX_AGE_MS) return null;
-        if (s.kids !== kidsAtivo || s.tv !== tv || s.vod !== vod) return null;
+        if (s.kids !== kidsAssinatura || s.tv !== tv || s.vod !== vod) return null;
         return s;
     },
 

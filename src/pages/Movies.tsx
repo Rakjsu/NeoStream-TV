@@ -20,6 +20,7 @@ import { groupVodVersions, tagsOf, hasTag, versionLabel, ALL_VOD_TAGS, type VodT
 // versionLabel é usado nos botões de versão da ficha (abaixo)
 import { storage } from '../services/storage';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
 import { progressService } from '../services/progressService';
 import { readCatalog, writeCatalog, dropCatalog, trimVod, trimCategory, type CachedVodStream } from '../services/catalogCache';
 import './Movies.css';
@@ -870,12 +871,14 @@ export function Movies() {
                 {filteredStreams.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">🎬</div>
-                        <p>Nenhum filme encontrado</p>
-                        <span>
-                            {filtrosLigados.length > 0
-                                ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
-                                : 'Tente buscar por outro termo'}
-                        </span>
+                        <KidsSemCategoriaAviso tipo="vod">
+                            <p>Nenhum filme encontrado</p>
+                            <span>
+                                {filtrosLigados.length > 0
+                                    ? `Filtros ligados: ${filtrosLigados.join(' · ')}`
+                                    : 'Tente buscar por outro termo'}
+                            </span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
                     <div className="movies-grid" ref={janela.gradeRef}>

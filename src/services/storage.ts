@@ -38,14 +38,10 @@ const lastChannelKey = () => scopedKey(STORAGE_KEYS.LAST_CHANNEL);
 
 interface Settings {
     language: 'pt' | 'en' | 'es';
-    autoPlay: boolean;
-    preferredQuality: 'auto' | '1080p' | '720p' | '480p';
 }
 
 const DEFAULT_SETTINGS: Settings = {
     language: 'pt',
-    autoPlay: true,
-    preferredQuality: 'auto',
 };
 
 class StorageService {
@@ -205,11 +201,6 @@ class StorageService {
 
     clearTmdbApiKey(): void {
         removeKey(STORAGE_KEYS.TMDB_API_KEY);
-    }
-
-    // Clear all data
-    clearAll(): void {
-        Object.values(STORAGE_KEYS).forEach(key => removeKey(key));
     }
 }
 

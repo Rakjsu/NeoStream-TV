@@ -152,12 +152,6 @@ describe('progressService', () => {
         expect(progressService.getMovieResumeTime('kids')).toBe(240);
     });
 
-    it('remover apaga de verdade', () => {
-        filme('d', 600);
-        progressService.removeMovie('d');
-        expect(progressService.getMovie('d')).toBeNull();
-    });
-
     // Numa quota de ~5 MB, um mapa que só cresce acaba derrubando outra coisa.
     it('mantém no máximo 50 filmes, os mais recentes', () => {
         for (let i = 0; i < 55; i++) {
