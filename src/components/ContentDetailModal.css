@@ -141,7 +141,7 @@
 .modal-container {
     position: relative;
     width: 90%;
-    max-width: 920px;
+    max-width: 1280px;
     max-height: calc(90 * var(--ns-vh));
     background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f0f1a 100%);
     border-radius: 24px;
@@ -339,6 +339,8 @@
 
 /* Title */
 .modal-title {
+    /* O X (absolute, 44px) entra 26px no miolo: sem o recuo, título de uma linha passa por baixo dele. */
+    padding-right: 40px;
     font-size: 30px;
     font-weight: 700;
     color: white;
@@ -555,7 +557,7 @@
 
 .episode-plot {
     margin-top: 4px;
-    font-size: 14px;
+    font-size: 16px;
     line-height: 1.35;
     color: var(--text-secondary);
     display: -webkit-box;
@@ -652,7 +654,7 @@
     padding: 30px;
     text-align: center;
     color: var(--text-secondary);
-    font-size: 14px;
+    font-size: 16px;
 }
 
 .loading-spinner {
@@ -685,7 +687,7 @@
 .action-btn {
     padding: 16px 26px;
     border-radius: 14px;
-    font-size: 15px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     display: flex;
@@ -859,7 +861,7 @@
 
 .modal-versions-label {
     color: var(--text-secondary);
-    font-size: 14px;
+    font-size: 16px;
     margin-right: 10px;
 }
 
@@ -867,7 +869,7 @@
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.25);
     color: #fff;
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 700;
     padding: 6px 14px;
     border-radius: 8px;
@@ -900,7 +902,7 @@
 
 .modal-saga-label {
     display: block;
-    font-size: 15px;
+    font-size: 16px;
     color: var(--text-secondary);
     margin-bottom: 10px;
 }
@@ -982,7 +984,7 @@
 
 .modal-cast-label {
     display: block;
-    font-size: 15px;
+    font-size: 16px;
     color: var(--text-secondary);
     margin-bottom: 10px;
 }

@@ -387,10 +387,10 @@ export function ContentDetailModal({
         }));
     }, [tmdbData, contentData.cast, vodExtra?.cast, castDaSerie]);
 
-    // Quantos CABEM na faixa. A ficha tem ~528px úteis ao lado do pôster e
-    // cada card ocupa 104px: mostrar doze deixaria sete fora da tela, e a
-    // faixa não é focável — seriam sete atores que nenhuma tecla alcança.
-    const elencoVisivel = useMemo(() => elenco.slice(0, 5), [elenco]);
+    // Quantos CABEM na faixa. A ficha tem ~888px úteis ao lado do pôster e
+    // cada card ocupa 104px: cabem oito. Mostrar doze deixaria quatro fora da
+    // tela, e a faixa não é focável — atores que nenhuma tecla alcança.
+    const elencoVisivel = useMemo(() => elenco.slice(0, 8), [elenco]);
 
     // ---- Saga / coleção (item 29) ----
     // Só os filmes da saga que o usuário TEM. Mostrar os que ele não tem seria
