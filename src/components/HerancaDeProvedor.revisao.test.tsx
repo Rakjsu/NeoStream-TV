@@ -8,7 +8,7 @@ import { render, cleanup, fireEvent, act, screen } from '@testing-library/react'
 import { HerancaDeProvedor } from './HerancaDeProvedor';
 import { playlistService } from '../services/playlistService';
 import { storage } from '../services/storage';
-import { garantirDonoDosDados, scopedKey, adiarHeranca } from '../services/profileScope';
+import { garantirDonoDosDados, scopedKey, adiarHeranca, aceitarHeranca } from '../services/profileScope';
 
 const tecla = (keyCode: number) => act(async () => { fireEvent.keyDown(window, { key: 'Unidentified', keyCode }); });
 
@@ -44,6 +44,30 @@ describe('dado de antes da separação (duas playlists com tudo junto)', () => {
         await tecla(13);
         expect(onDone).toHaveBeenCalledWith(true);
         expect(storage.getFavorites().map(f => f.id)).toEqual(['901']);
+    });
+
+    it('um provedor adicionado depois da atualização recebe o texto normal, com o conselho do Não', () => {
+        tvAntiga();
+        const C = { url: 'http://c.tv', username: 'u', password: 'p' };
+        storage.saveCredentials(C);
+        playlistService.registerFromLogin(C);
+        render(<HerancaDeProvedor onDone={() => { /* nada */ }} />);
+        expect(screen.queryByText(/Antes desta versão/)).toBeNull();
+        expect(screen.getByText(/escolha Não/)).toBeTruthy();
+    });
+
+    it('três playlists antigas, Sim no B: a terceira ainda lê o texto do legado', () => {
+        const u = (n: string) => ({ id: n, alias: n, addedAt: 1, url: `http://${n}.tv`, username: 'u', password: 'p' });
+        localStorage.setItem('neostream_playlists', JSON.stringify({ activeId: 'a', playlists: [u('a'), u('b'), u('c')] }));
+        localStorage.setItem('neostream_credentials', JSON.stringify({ url: 'http://a.tv', username: 'u', password: 'p' }));
+        localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '901', type: 'channel', title: 'SporTV' }]));
+        garantirDonoDosDados();
+        playlistService.setActive('b');
+        expect(aceitarHeranca()).toBe(true);
+        playlistService.setActive('c');
+        render(<HerancaDeProvedor onDone={() => { /* nada */ }} />);
+        expect(screen.getByText(/Antes desta versão os favoritos eram os mesmos/)).toBeTruthy();
+        expect(screen.queryByText(/escolha Não/)).toBeNull();
     });
 
     it('provedor que só mudou de endereço (sem legado) segue com o texto de sempre', () => {
@@ -82,6 +106,7 @@ describe('listas que não cabem', () => {
         await tecla(13);
         expect(onDone).not.toHaveBeenCalled();
         expect(screen.getByText(/4 listas não couberam/)).toBeTruthy();
+        expect(screen.getByText(/apague uma lista que você criou neste provedor/)).toBeTruthy();
 
         await tecla(13);
         expect(onDone).toHaveBeenCalledWith(true);

@@ -45,6 +45,7 @@ export const KEYS_ESCOPO_PROVEDOR = [
     'neostream_heranca_perguntada',
     'neostream_heranca_pendente',
     'neostream_heranca_legado',
+    'neostream_heranca_legado_lista',
     'neostream_provedores_usados',
 ] as const;
 

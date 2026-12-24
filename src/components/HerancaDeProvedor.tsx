@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
-import { aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado } from '../services/profileScope';
+import { aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado, ativoEraDoLegado } from '../services/profileScope';
 import { MAX_LISTAS } from '../services/listsService';
 import './SystemOverlays.css';
 
@@ -35,7 +35,9 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
     // Trouxe, mas algo ficou de fora: a pessoa precisa ler antes de a pergunta fechar
     const [deFora, setDeFora] = useState(0);
     // Dado de antes da separação: era o mesmo para todas as playlists, não "de outro provedor"
-    const doLegado = origens.length === 1 && origens[0].legado;
+    // (só para o provedor que já estava na lista na hora da separação, qualquer que seja o
+    // número de origens; um provedor de verdade novo recebe o conselho do Não)
+    const [doLegado] = useState(() => origens.length > 0 && origens[0].legado && ativoEraDoLegado());
     const [passouOPrimeiroSegundo, setPassou] = useState(false);
     useEffect(() => {
         if (semOrigem) onDone(false);
@@ -94,7 +96,7 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
                     <h2 className="sysov-title">Favoritos e progresso trazidos</h2>
                     <p className="sysov-empty">
                         {deFora === 1 ? '1 lista não coube' : `${deFora} listas não couberam`} aqui (o limite é de {MAX_LISTAS} listas).
-                        {' '}{deFora === 1 ? 'Ela continua' : 'Elas continuam'} no provedor de origem; apague uma lista daqui e traga de novo pelas Configurações.
+                        {' '}{deFora === 1 ? 'Ela continua' : 'Elas continuam'} no provedor de origem; apague uma lista que você criou neste provedor e traga de novo pelas Configurações.
                     </p>
                     <div className="sysov-actions">
                         <button className="sysov-btn tv-focused" onClick={() => onDone(true)}>OK</button>

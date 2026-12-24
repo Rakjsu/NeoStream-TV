@@ -74,43 +74,58 @@ export function escolhasDaLista(tabela: TabelaKids, perfilId: string, listaId: s
     return porLista?.[listaId] ?? (reserva ? porLista?.[reserva] : undefined) ?? { liberadas: [], bloqueadas: [] };
 }
 
+/** Soma escolhas; o bloqueio vence em qualquer conflito. */
+function somarEscolhas(partes: readonly EscolhasKids[], soBloqueios = false): EscolhasKids {
+    const bloqueadas = new Set<string>();
+    const liberadas = new Set<string>();
+    for (const e of partes) {
+        e.bloqueadas.forEach(c => bloqueadas.add(c));
+        if (!soBloqueios) e.liberadas.forEach(c => liberadas.add(c));
+    }
+    bloqueadas.forEach(c => liberadas.delete(c));
+    return { liberadas: Array.from(liberadas), bloqueadas: Array.from(bloqueadas) };
+}
+
 /**
- * Copia a entrada antiga para a chave nova, de todos os perfis que ainda não
- * têm a nova. Devolve true se gravou (ou se nada havia a fazer).
+ * Copia a escolha antiga para a chave nova, de todos os perfis que ainda não
+ * têm a nova. Com várias reservas (contas diferentes no mesmo servidor), junta
+ * todas e o bloqueio vence. Devolve true se gravou (ou se nada havia a fazer).
  */
 export function semearEscolhas(listaId: string, reservas: readonly string[]): boolean {
     const tabela = lerTabelaKids();
     let mudou = false;
     for (const porLista of Object.values(tabela)) {
         if (porLista[listaId]) continue;
-        const antiga = reservas.map(r => porLista[r]).find(Boolean);
-        if (!antiga) continue;
-        porLista[listaId] = { liberadas: [...antiga.liberadas], bloqueadas: [...antiga.bloqueadas] };
+        const antigas = reservas.map(r => porLista[r]).filter((e): e is EscolhasKids => !!e);
+        if (antigas.length === 0) continue;
+        porLista[listaId] = somarEscolhas(antigas);
         mudou = true;
     }
     return mudou ? gravarTabelaKids(tabela) : true;
 }
 
 /**
- * Junta o que o adulto escolheu nas listas de origem ao que já vale no destino,
+ * Junta o que o adulto escolheu na lista de origem ao que já vale no destino,
  * por perfil. O bloqueio vence em qualquer conflito: trazer não pode liberar para a
- * criança o que alguém bloqueou, de nenhum dos lados.
+ * criança o que alguém bloqueou, de nenhum dos lados. As chaves antigas da origem
+ * (`reservasDaOrigem`) só valem para o perfil que não tem a chave nova: a nova é
+ * a verdade, e a antiga guarda liberações que o adulto já pode ter retirado.
+ * `soBloqueios`: traz só o que a origem bloqueou (nunca libera nada no destino).
  */
-export function mesclarEscolhas(destino: string, origens: readonly string[], reservaDoDestino?: string): boolean {
+export function mesclarEscolhas(
+    destino: string, origem: string, reservasDaOrigem: readonly string[],
+    reservaDoDestino?: string, soBloqueios = false
+): boolean {
     const tabela = lerTabelaKids();
     let mudou = false;
     for (const [perfilId, porLista] of Object.entries(tabela)) {
-        const vindas = origens.map(o => porLista[o]).filter((e): e is EscolhasKids => !!e);
+        const vindas = porLista[origem]
+            ? [porLista[origem]]
+            : reservasDaOrigem.map(o => porLista[o]).filter((e): e is EscolhasKids => !!e);
         if (vindas.length === 0) continue;
         const atual = escolhasDaLista(tabela, perfilId, destino, reservaDoDestino);
-        const bloqueadas = new Set(atual.bloqueadas);
-        const liberadas = new Set(atual.liberadas);
-        for (const v of vindas) {
-            v.bloqueadas.forEach(c => bloqueadas.add(c));
-            v.liberadas.forEach(c => liberadas.add(c));
-        }
-        bloqueadas.forEach(c => liberadas.delete(c));
-        porLista[destino] = { liberadas: Array.from(liberadas), bloqueadas: Array.from(bloqueadas) };
+        const somadas = somarEscolhas(vindas, soBloqueios);
+        porLista[destino] = somarEscolhas([atual, somadas]);
         mudou = true;
     }
     return mudou ? gravarTabelaKids(tabela) : true;

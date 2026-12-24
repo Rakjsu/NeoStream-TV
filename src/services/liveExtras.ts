@@ -1,4 +1,4 @@
-import { scopedKey, chaveDoConteudo } from './profileScope';
+import { scopedKey, chaveDoConteudo, chaveDeLeituraDosOcultos } from './profileScope';
 import { writeJson as gravarJson } from './safeStorage';
 // Extras da TV ao vivo (port do NeoStream desktop, tudo localStorage):
 // - zapHistory: MRU de canais zapeados (chips "Recentes")
@@ -73,7 +73,7 @@ export const zapHistory = {
 
 export const hiddenChannels = {
     get(): Set<number> {
-        return new Set(readJson<number[]>(HIDDEN_KEY(), []));
+        return new Set(readJson<number[]>(chaveDeLeituraDosOcultos('neostream_hidden_channels'), []));
     },
     toggle(streamId: number): Set<number> {
         const set = this.get();
@@ -91,7 +91,7 @@ const HIDDEN_CATS_KEY = () => scopedKey('neostream_hidden_categories');
 
 export const hiddenCategories = {
     get(): Set<string> {
-        return new Set(readJson<string[]>(HIDDEN_CATS_KEY(), []));
+        return new Set(readJson<string[]>(chaveDeLeituraDosOcultos('neostream_hidden_categories'), []));
     },
     toggle(categoryId: string): Set<string> {
         const set = this.get();
