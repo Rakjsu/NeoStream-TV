@@ -35,6 +35,8 @@ interface UseHlsOptions {
     videoRef: RefObject<HTMLVideoElement | null>;
     /** Tudo o que o hls.js informa (byte, falha fatal, trecho ilegível) vai para a máquina de reconexão */
     onEvento?: (evento: EventoHls) => void;
+    /** false = a máquina mandou não carregar (tela apagada): destrói o pipeline e não cria outro */
+    ativo?: boolean;
     /** Live usa buffers menores — TVs Tizen antigas têm ~1GB de RAM */
     isLive?: boolean;
 }
@@ -63,7 +65,8 @@ export function useHls({
     src,
     videoRef,
     onEvento,
-    isLive = false
+    isLive = false,
+    ativo = true
 }: UseHlsOptions): UseHlsReturn {
     const hlsRef = useRef<Hls | null>(null);
     const srcRef = useRef<string>('');
@@ -169,6 +172,11 @@ export function useHls({
     useEffect(() => {
         const video = videoRef.current;
         if (!video || !src) return;
+        if (!ativo) {
+            destroyHlsInstance();
+            srcRef.current = '';
+            return;
+        }
 
         // Avoid re-initializing if same src
         if (srcRef.current === src && hlsRef.current) {
@@ -331,7 +339,7 @@ export function useHls({
             srcRef.current = '';
         };
      
-    }, [src, isLive, cleanup, destroyHlsInstance, videoRef, reloadTick]);
+    }, [src, isLive, ativo, cleanup, destroyHlsInstance, videoRef, reloadTick]);
 
     return {
         hlsRef,

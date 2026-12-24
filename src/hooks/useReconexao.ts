@@ -169,6 +169,9 @@ export function useReconexao({ videoRef, src, vivo, autoPlay }: Opcoes) {
 
     // Troca de fonte (canal, episódio, montagem): o estado todo recomeça
     useEffect(() => {
+        // Trocar de canal zera tudo: os contadores de fora da máquina também
+        ilegiveisRef.current = 0;
+        ultimoByteRef.current = null;
         enviar({ tipo: 'fonte', vivo, autoPlay: autoPlayRef.current, src });
     }, [src, vivo, enviar]);
 

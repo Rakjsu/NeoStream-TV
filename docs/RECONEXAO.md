@@ -64,6 +64,20 @@ o executor tem fila (evento que chega durante a execução, como o `loadedmetada
   byte pingando) e o vigia ainda terminam na tela de erro; nunca em laço.
 - `hls.levels[loadLevel].details.endSN` precisa existir para a regra da lista; se vier `null`, só valem
   os 15 s de imagem (o canal congelado pode então passar por saudável).
-- Resolução do vigia: 4 s (15 s de imagem são medidos em múltiplos de 4: na prática 16 s).
+- Resolução do vigia: 4 s (a imagem conta só o que de fato andou no tick, limitado pelo relógio: 15 s de imagem = 15 s, medidos em passos de até 4 s).
 - Canal HLS pausado (sem replay) continua pedindo a lista ao provedor; só a tela apagada com o canal
   TOCANDO solta a conexão.
+
+## Ajustes da 5ª revisão
+
+- **Posição viva**: espera nascida com o vídeo aberto (`deAberta`) sai (online, tela, vencimento) lendo a posição
+  de AGORA (`capturar`); `adotar` nessa espera não busca nada (o vídeo nunca passou por `load()`).
+- **`pessoa_pulou { pos }`** (setas e barra) atualiza `posRetomar` em `carregando` e na espera já recarregada.
+- **Lista**: falha antes do manifesto (`lista` null) não apaga `listaNaFalha`; só zerar o ciclo apaga.
+- **Trecho tardio** (`byte` com `trecho`) numa espera `deAberta` por rede, vinda do nosso timer, é adotado.
+- **Silêncio**: `bytes()` só devolve marca com `loaded > 0`; diferença de relógio negativa vale 0.
+- **Recarga imediata**: o efeito `recarregar` destrói o pipeline velho e dá `load()` na hora.
+- **Tela apagada com fonte nova**: a vista traz `parada`; o `useHls` recebe `ativo = false` e não carrega.
+- **Primeira carga** (sem falha): o OK repetido não é pausa (`primeiraCarga`), como era na main.
+- `fonte` zera também os contadores do adaptador (trechos ilegíveis, marca de byte); o `emptied` do `<video>`
+  ressincroniza o ícone play/pause.

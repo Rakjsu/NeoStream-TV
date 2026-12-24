@@ -115,6 +115,8 @@ export type Evento = { s: Instante } & (
     | { tipo: 'rede_voltou' }
     | { tipo: 'tela'; acesa: boolean }
     | { tipo: 'pessoa_toca' }
+    /** A pessoa pulou para `pos` (setas, barra): vale mesmo com a recarga em andamento. */
+    | { tipo: 'pessoa_pulou'; pos: number }
     | { tipo: 'pessoa_pausa'; replayUrl: string | null }
     | { tipo: 'pessoa_tenta' }
     | { tipo: 'pessoa_ao_vivo' }
@@ -200,7 +202,9 @@ function zerarCiclo(e: Estado): void {
 /** Posição a retomar depois de um load(): só arquivo e replay. */
 function capturar(e: Estado, s: Instante): number | null {
     if (e.vivo && e.fonte === 'principal') return null;
-    if (e.fase === 'aberta') return s.pos > POSICAO_MINIMA ? s.pos : null;
+    // Espera nascida com o vídeo aberto: ele ainda não passou por load(), então a
+    // posição viva (a pessoa pode ter pulado durante o aviso) vale mais que a da falha.
+    if (e.fase === 'aberta' || (e.fase === 'esperando' && e.deAberta)) return s.pos > POSICAO_MINIMA ? s.pos : null;
     return e.posRetomar;
 }
 
@@ -246,11 +250,15 @@ function voltarAoPrincipal(c: Ctx, aviso: Estado['aviso']): void {
 /** O vídeo está vivo (a espera ou a carga estava errada): adota-o. */
 function adotar(c: Ctx): void {
     const e = c.e;
+    const deAberta = e.deAberta;
     e.fase = 'aberta';
     e.abertaT = c.s.t;
     e.deAberta = false;
     e.religou = false;
     e.pendente = false;
+    // Espera nascida com o vídeo aberto: ele nunca passou por load() e já está no
+    // lugar certo; buscar a posição guardada na falha desfaria o pulo da pessoa.
+    if (deAberta) e.posRetomar = null;
     const alvo = e.posRetomar;
     novoVigia(c, alvo ?? undefined);
     if (alvo != null) {
@@ -338,7 +346,7 @@ function falhar(c: Ctx, causa: Causa, origem: 'timer' | 'pipeline', hls = false)
     } else if (causa === 'media' && !e.recuperou) {
         // Tropeço passageiro: recupera em silêncio, sem contar tentativa.
         e.recuperou = true;
-        e.listaNaFalha = s.lista;
+        e.listaNaFalha = s.lista ?? e.listaNaFalha;
         e.fase = 'carregando';
         e.byteT = s.t;
         e.cargaT = s.t;
@@ -356,7 +364,8 @@ function falhar(c: Ctx, causa: Causa, origem: 'timer' | 'pipeline', hls = false)
     e.causa = causa;
     e.origem = origem;
     e.fase = 'esperando';
-    e.listaNaFalha = s.lista;
+    // Falha antes do manifesto abrir (lista null) não apaga a que já se conhecia
+    e.listaNaFalha = s.lista ?? e.listaNaFalha;
     e.vigia = null;
     e.abertaT = null;
     e.religou = false;
@@ -389,7 +398,8 @@ function tick(c: Ctx): void {
         andando = 0;
     } else if (Math.abs(s.pos - v.pos) > 0.1) {
         // Salto para trás (a pessoa procurando uma cena) não é imagem contínua, nem travamento
-        andando = s.pos > v.pos ? andando + dt : 0;
+        // só conta a imagem que de fato andou: um tick com 0,2 s de imagem não vale 4 s
+        andando = s.pos > v.pos ? andando + Math.min(dt, (s.pos - v.pos) * 1000) : 0;
         parado = 0;
     } else {
         // O 1º tick da carga só registra a posição: o primeiro quadro pode demorar
@@ -497,6 +507,11 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
                     if (e.quer === 'tocar') armar(c, 'vigia', VIGIA_MS);
                     else semTimer(c);
                 }
+            } else if (fase === 'esperando' && ev.trecho && e.deAberta && e.origem === 'timer'
+                && e.causa === 'network' && !e.pendente) {
+                // Trecho lento que chegou depois do prazo, com a imagem ainda andando:
+                // a carga estava viva, não se recarrega por cima dela
+                adotar(c);
             } else return nada;
             break;
         }
@@ -529,7 +544,7 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
 
         case 'timer': {
             if (fase === 'carregando') {
-                const restante = SILENCIO_MS - (s.t - e.byteT);
+                const restante = SILENCIO_MS - Math.max(0, s.t - e.byteT); // relógio corrigido para trás vale 0
                 // Chegou byte no meio: o prazo recomeça. Mas byte pingando não vale para sempre
                 if (restante > 0 && s.t - e.cargaT < TETO_CARGA_MS) armar(c, 'silencio', restante);
                 else falhar(c, 'network', 'timer');
@@ -538,9 +553,7 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
                 else tick(c);
             } else if (fase === 'esperando') {
                 // O vídeo ainda não passou por load(): a pessoa pode ter pulado na espera
-                if (e.deAberta && !(e.vivo && e.fonte === 'principal')) {
-                    e.posRetomar = s.pos > POSICAO_MINIMA ? s.pos : null;
-                }
+                e.posRetomar = capturar(e, s);
                 carga(c);
             } else return nada;
             break;
@@ -598,6 +611,16 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
             break;
         }
 
+        case 'pessoa_pulou': {
+            // Só arquivo e replay têm posição a retomar; com o vídeo ainda aberto a posição
+            // viva é lida na saída da espera (capturar)
+            if (e.vivo && e.fonte === 'principal') return nada;
+            if (fase === 'carregando' || (fase === 'esperando' && !e.deAberta)) {
+                e.posRetomar = ev.pos > POSICAO_MINIMA ? ev.pos : null;
+            } else return nada;
+            break;
+        }
+
         case 'pessoa_pausa': {
             if (fase === 'erro') return nada;
             if (e.vivo && e.fonte === 'principal' && ev.replayUrl) {
@@ -649,6 +672,10 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
     return { estado: e, efeitos: [...(armou ? [armou] : []), ...cancela, ...demais] };
 }
 
+/** Primeira carga da fonte, sem falha nenhuma: aqui o OK repetido não vira pausa. */
+export const primeiraCarga = (e: Estado): boolean =>
+    e.fase === 'carregando' && e.fonte === 'principal' && e.viu.principal === 0 && e.tentativa === 0;
+
 /** O que a tela mostra, sem que ela precise entender a máquina. */
 export interface Vista {
     /** Tentativa a anunciar ("Reconectando… n/4"); 0 = nenhum aviso. */
@@ -659,6 +686,8 @@ export interface Vista {
     replayUrl: string | null;
     /** Fase em que o botão de play/pause deve seguir a intenção, não o <video>. */
     pelaIntencao: boolean;
+    /** Fonte nova com a tela apagada: nada deve carregar até ela acender. */
+    parada: boolean;
     quer: Estado['quer'];
     srcBase: string;
 }
@@ -671,7 +700,8 @@ export function viewDe(e: Estado): Vista {
         aviso: e.aviso,
         fonte: e.fonte,
         replayUrl: e.replayUrl,
-        pelaIntencao: espera,
+        pelaIntencao: espera && !primeiraCarga(e),
+        parada: e.tela === 'apagada' && e.pendente,
         quer: e.quer,
         srcBase: e.srcBase,
     };
@@ -679,4 +709,4 @@ export function viewDe(e: Estado): Vista {
 
 export const mesmaVista = (a: Vista, b: Vista): boolean =>
     a.reconectando === b.reconectando && a.falha === b.falha && a.aviso === b.aviso && a.fonte === b.fonte
-    && a.replayUrl === b.replayUrl && a.pelaIntencao === b.pelaIntencao && a.quer === b.quer && a.srcBase === b.srcBase;
+    && a.replayUrl === b.replayUrl && a.pelaIntencao === b.pelaIntencao && a.parada === b.parada && a.quer === b.quer && a.srcBase === b.srcBase;

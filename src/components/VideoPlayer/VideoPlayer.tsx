@@ -4,7 +4,7 @@ import { FaPlay, FaPause, FaCog, FaStepForward, FaStepBackward, FaListUl, FaMoon
 import { useHls, type StreamErrorCause } from '../../hooks/useHls';
 import { useReconexao, type Acoes } from '../../hooks/useReconexao';
 import { MAX_RECONNECT_ATTEMPTS } from '../../services/playerDecisions';
-import type { Causa } from '../../services/reconexao';
+import { primeiraCarga, type Causa } from '../../services/reconexao';
 import { accountService } from '../../services/accountService';
 import { playbackPrefs } from '../../services/playbackPrefs';
 import { useTVNavigation } from '../../hooks/useTVNavigation';
@@ -424,6 +424,8 @@ export function VideoPlayer({
         videoRef,
         isLive: isLive || contentType === 'live',
         onEvento: aoHls,
+        // Fonte já escondida (tela apagada) ou estado ainda da fonte anterior: não carrega
+        ativo: vista.srcBase === src && !vista.parada,
     });
 
     // Qualidade manual lembrada por conteúdo (item 46). Guardada por ALTURA:
@@ -486,7 +488,19 @@ export function VideoPlayer({
     // destrói tudo e a volta sempre reconstrói (`recarregar`).
     useEffect(() => {
         const acoes: Acoes = {
-            recarregar: () => { setLoading(true); reload(); },
+            // Derruba o pipeline velho NA HORA: reload() só agenda um render, e até lá
+            // `playing`/`loadedmetadata` do vídeo antigo seriam tomados pela carga nova
+            recarregar: () => {
+                setLoading(true);
+                const video = videoRef.current;
+                video?.pause();
+                cleanup();
+                if (video) {
+                    video.removeAttribute('src');
+                    video.load();
+                }
+                reload();
+            },
             soltar: (tudo) => {
                 const video = videoRef.current;
                 video?.pause();
@@ -522,7 +536,8 @@ export function VideoPlayer({
             },
             bytes: () => {
                 const frag = hlsRef.current?.inFlightFragments?.main?.frag;
-                return frag ? `${frag.sn}:${frag.stats.loaded}` : null;
+                // Trecho em voo sem nenhum byte não é vida: só conta o que já chegou
+                return frag && frag.stats.loaded > 0 ? `${frag.sn}:${frag.stats.loaded}` : null;
             },
             comHls: () => hlsRef.current != null,
         };
@@ -921,6 +936,8 @@ export function VideoPlayer({
 
         const handlePlay = () => setPlaying(true);
         const handlePause = () => setPlaying(false);
+        // load() troca a mídia e deixa o <video> pausado sem evento 'pause'
+        const handleEmptied = () => setPlaying(!video.paused);
         const handleTimeUpdateLocal = () => setCurrentTime(video.currentTime);
         // Stream sem duração conhecida chega como Infinity: deixar isso passar
         // habilitava a barra de seek com ←→ que não faziam nada
@@ -937,6 +954,7 @@ export function VideoPlayer({
 
         video.addEventListener('play', handlePlay);
         video.addEventListener('pause', handlePause);
+        video.addEventListener('emptied', handleEmptied);
         video.addEventListener('timeupdate', handleTimeUpdateLocal);
         video.addEventListener('durationchange', handleDurationChange);
         video.addEventListener('progress', handleProgress);
@@ -947,6 +965,7 @@ export function VideoPlayer({
         return () => {
             video.removeEventListener('play', handlePlay);
             video.removeEventListener('pause', handlePause);
+            video.removeEventListener('emptied', handleEmptied);
             video.removeEventListener('timeupdate', handleTimeUpdateLocal);
             video.removeEventListener('durationchange', handleDurationChange);
             video.removeEventListener('progress', handleProgress);
@@ -994,7 +1013,8 @@ export function VideoPlayer({
     // da recarga já deixou o <video> pausado sem a pessoa pedir: vale a intenção.
     const estaTocando = useCallback((): boolean => {
         const st = estadoRef.current;
-        if (st.fase === 'carregando' || st.fase === 'esperando') return st.quer === 'tocar';
+        // Na primeira carga, sem falha, o OK repetido cai num <video> pausado e vira play (como sempre foi)
+        if ((st.fase === 'carregando' && !primeiraCarga(st)) || st.fase === 'esperando') return st.quer === 'tocar';
         return !!videoRef.current && !videoRef.current.paused;
     }, [estadoRef]);
 
@@ -1022,8 +1042,9 @@ export function VideoPlayer({
         const video = videoRef.current;
         if (video) {
             video.currentTime = time;
+            enviar({ tipo: 'pessoa_pulou', pos: time });
         }
-    }, []);
+    }, [enviar]);
 
     // Aplica de uma vez o pulo acumulado. Cada tecla mexer no currentTime
     // faria o HLS re-buscar segmento a segmento e travar a TV.
@@ -1038,8 +1059,9 @@ export function VideoPlayer({
         setSeekDisplay(null);
         if (video && target != null) {
             video.currentTime = target;
+            enviar({ tipo: 'pessoa_pulou', pos: target });
         }
-    }, []);
+    }, [enviar]);
 
     /** Um passo de seek; martelar a tecla acelera 10s → 30s → 1min (item 37). */
     const nudgeSeek = useCallback((direction: -1 | 1) => {

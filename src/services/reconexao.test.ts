@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { reconnectDelayMs } from './playerDecisions';
 import {
     estadoInicial, reduzir, viewDe,
-    SILENCIO_MS, TETO_CARGA_MS, VIGIA_MS,
+    SILENCIO_MS, TETO_CARGA_MS, VIGIA_MS, RELIGAR_MS, POSICAO_MINIMA, SAUDE_MS, primeiraCarga,
     type Causa, type Efeito, type Estado, type Evento, type Instante, type Resultado,
 } from './reconexao';
 
@@ -871,7 +871,7 @@ function conferir(antes: Estado, ev: Evento, r: Resultado, replayDe: Estado | nu
     if (tipos.includes('soltar')) erros.push(ok(d.pendente || d.fase === 'erro', 'soltou sem standby nem erro'));
     // 7. posição
     if (antes.posRetomar != null && d.posRetomar == null) {
-        const sai = tipos.includes('buscar') || p === 'fonte' || p === 'pessoa_ao_vivo' || p === 'pessoa_pausa'
+        const sai = tipos.includes('buscar') || p === 'fonte' || p === 'pessoa_pulou' || antes.deAberta || p === 'pessoa_ao_vivo' || p === 'pessoa_pausa'
             || (antes.fonte === 'replay' && d.fonte === 'principal');
         erros.push(ok(sai, 'a posição a retomar sumiu'));
     }
@@ -880,6 +880,17 @@ function conferir(antes: Estado, ev: Evento, r: Resultado, replayDe: Estado | nu
         erros.push(ok(d.posRetomar === ev.s.pos, 'a posição não foi guardada ao sair de aberta'));
     }
     if (d.fase === 'aberta') erros.push(ok(d.posRetomar === null, 'seek pendente com o vídeo aberto'));
+    // 7b. a espera nascida com o vídeo aberto nunca busca (ele já está no lugar) e
+    // sai levando a posição VIVA, não a da falha
+    if (antes.fase === 'esperando' && antes.deAberta && tipos.includes('buscar')) erros.push(ok(false, 'buscou num vídeo que nunca foi recarregado'));
+    if (antes.fase === 'esperando' && antes.deAberta && !d.deAberta && d.fase !== 'aberta' && ['rede_voltou', 'tela', 'timer'].includes(p)
+        && !(antes.vivo && antes.fonte === 'principal')) {
+        erros.push(ok(d.posRetomar === (ev.s.pos > POSICAO_MINIMA ? ev.s.pos : null), 'saiu da espera com a posição da falha, não a viva'));
+    }
+    // 7c. falha antes do manifesto (lista null) não apaga a lista conhecida: só o ciclo zerado a apaga
+    if (antes.listaNaFalha != null && d.listaNaFalha == null) {
+        erros.push(ok(d.tentativa <= 1 || p === 'fonte', 'a lista da falha anterior foi apagada')); // 0/1: o ciclo foi zerado antes
+    }
     // 8. troca de fonte
     if (p === 'fonte') {
         erros.push(ok(JSON.stringify(d) === JSON.stringify(estadoInicial({ vivo: ev.vivo, autoPlay: ev.autoPlay, src: ev.src, oculta: ev.s.oculta, t: ev.s.t }, antes.proxId)), 'fonte não zerou tudo'));
@@ -928,7 +939,8 @@ describe('sorteio com semente fixa', () => {
         if (x < 63) return { tipo: 'pessoa_toca' };
         if (x < 70) return { tipo: 'pessoa_pausa', replayUrl: rnd() < 0.6 ? 'replay' : null };
         if (x < 75) return { tipo: 'pessoa_tenta' };
-        if (x < 79) return { tipo: 'pessoa_ao_vivo' };
+        if (x < 77) return { tipo: 'pessoa_ao_vivo' };
+        if (x < 79) return { tipo: 'pessoa_pulou', pos: Math.floor(rnd() * 3000) };
         if (x < 80) return { tipo: 'fonte', vivo: rnd() < 0.5, autoPlay: rnd() < 0.7, src: `s${Math.floor(rnd() * 3)}` };
         // o resto: o tempo passa (os timers vencem na ordem) e o vídeo se mexe
         void sim;
@@ -958,7 +970,7 @@ describe('sorteio com semente fixa', () => {
             if (andando && !sim.paused) sim.pos += (alvo - sim.t) / 1000;
             sim.t = alvo;
             if (rnd() < 0.3 && listaAtual != null) listaAtual += Math.floor(rnd() * 3);
-            sim.lista = listaAtual;
+            sim.lista = rnd() < 0.08 ? null : listaAtual; // falha antes do manifesto abrir
             sim.erro = rnd() < 0.03;
             sim.fim = rnd() < 0.02;
             sim.oculta = sim.e.tela === 'apagada';
@@ -1027,5 +1039,133 @@ describe('sorteio com semente fixa', () => {
             }
             expect(sim.e.fase, `semente ${seed}: ainda ${sim.e.fase}/${sim.e.tentativa} depois de ${(sim.t - inicio) / 1000} s`).toBe('erro');
         }
+    });
+});
+
+
+describe('ajustes da 5ª revisão (cada achado, uma sequência)', () => {
+    const filmeComEsperaAberta = () => {
+        const sim = new Sim({ vivo: false });
+        sim.pos = 1820;
+        sim.abrir();
+        sim.falha('network', true); // religa
+        sim.avancar(5000); // sem trecho: vira a tentativa 1/4, com o vídeo ainda aberto
+        expect(sim.e.fase).toBe('esperando');
+        expect(sim.e.deAberta).toBe(true);
+        return sim;
+    };
+
+    it('a pessoa pula durante o aviso: rede que volta, tela que acende e vídeo que volta a tocar levam o ponto NOVO', () => {
+        const a = filmeComEsperaAberta();
+        a.pos = 1850;
+        a.enviar({ tipo: 'rede_voltou' });
+        expect(a.e.posRetomar).toBe(1850);
+
+        const b = filmeComEsperaAberta();
+        b.pos = 1850;
+        b.oculta = true;
+        b.enviar({ tipo: 'tela', acesa: false });
+        expect(b.e.posRetomar).toBe(1850);
+
+        const c = filmeComEsperaAberta();
+        c.pos = 1850;
+        c.log = [];
+        c.tocando(); // o filme não parou: adota, sem voltar ao ponto antigo
+        expect(c.e.fase).toBe('aberta');
+        expect(c.log.some(f => f.tipo === 'buscar')).toBe(false);
+    });
+
+    it('filme travado: pular o trecho ruim e voltar a tocar não devolve ao trecho que travou', () => {
+        const sim = new Sim({ vivo: false });
+        sim.pos = 1820;
+        sim.abrir();
+        sim.avancar(17_000); // parado: o vigia conta o travamento (aos 16 s) e a espera de 2 s ainda não venceu
+        expect(sim.e.tentativa).toBe(1);
+        sim.pos = 1850;
+        sim.log = [];
+        sim.tocando();
+        expect(sim.e.fase).toBe('aberta');
+        expect(sim.log.some(f => f.tipo === 'buscar')).toBe(false);
+    });
+
+    it('canal congelado cujo 1º recarregar falha antes do manifesto não zera o contador depois', () => {
+        const sim = new Sim({ vivo: true });
+        sim.lista = 100;
+        sim.abrir();
+        sim.falha('network'); // 1/4, lista 100 guardada
+        sim.avancar(2000);
+        sim.lista = null; // a recarga recusada nem abriu o manifesto
+        sim.falha('network'); // 2/4
+        expect(sim.e.listaNaFalha).toBe(100);
+        sim.avancar(4000);
+        sim.lista = 100; // volta a abrir, mas a lista continua parada em 100
+        sim.abrir();
+        sim.avancar(SAUDE_MS + 2 * VIGIA_MS, true);
+        expect(sim.e.tentativa).toBe(2);
+    });
+
+    it('a prova de saúde conta só a imagem que andou: 12,2 s não valem 15', () => {
+        const sim = new Sim({ vivo: false });
+        sim.abrir();
+        sim.pos = 0.2;
+        sim.avancar(VIGIA_MS);
+        for (let i = 1; i <= 3; i++) { sim.pos = 0.2 + 4 * i; sim.avancar(VIGIA_MS); }
+        expect(sim.e.vigia!.andandoMs).toBeCloseTo(200 + 3 * 4000, 0);
+        expect(sim.e.vigia!.andandoMs).toBeLessThan(SAUDE_MS);
+    });
+
+    it('trecho lento que chega depois da espera agendada, com a imagem andando, cancela a recarga', () => {
+        const sim = new Sim({ vivo: true });
+        sim.abrir();
+        sim.falha('network', true);
+        sim.avancar(RELIGAR_MS); // sem trecho em 5 s: 1/4 agendado
+        expect(sim.e.fase).toBe('esperando');
+        sim.log = [];
+        sim.enviar({ tipo: 'byte', trecho: true });
+        expect(sim.e.fase).toBe('aberta');
+        sim.avancar(3000, true);
+        expect(sim.foi('recarregar')).toBe(false);
+    });
+
+    it('relógio corrigido para trás não estica o prazo de silêncio', () => {
+        const sim = new Sim({ vivo: false });
+        sim.t -= 3_600_000;
+        const r = sim.enviar({ tipo: 'timer', id: sim.e.timer!.id });
+        expect(r.efeitos).toContainEqual(expect.objectContaining({ tipo: 'armar', ms: SILENCIO_MS }));
+    });
+
+    it('pessoa_pulou: o ponto do pulo vence o da falha na carga e na espera, e nada muda no canal ao vivo', () => {
+        const sim = new Sim({ vivo: false });
+        sim.pos = 1000;
+        sim.abrir();
+        sim.falha('network');
+        sim.avancar(2000); // recarregando, posição 1000 guardada
+        expect(sim.e.fase).toBe('carregando');
+        sim.enviar({ tipo: 'pessoa_pulou', pos: 1030 });
+        expect(sim.e.posRetomar).toBe(1030);
+        sim.pos = 0;
+        sim.log = [];
+        sim.meta();
+        expect(sim.log).toContainEqual({ tipo: 'buscar', pos: 1030 });
+
+        const canal = new Sim({ vivo: true });
+        canal.enviar({ tipo: 'pessoa_pulou', pos: 1030 });
+        expect(canal.e.posRetomar).toBeNull();
+    });
+
+    it('primeira carga: o OK repetido não conta como pausa; depois de uma falha, vale a intenção', () => {
+        const sim = new Sim({ vivo: true });
+        expect(primeiraCarga(sim.e)).toBe(true);
+        expect(viewDe(sim.e).pelaIntencao).toBe(false);
+        sim.falha('network');
+        sim.avancar(2000);
+        expect(primeiraCarga(sim.e)).toBe(false);
+        expect(viewDe(sim.e).pelaIntencao).toBe(true);
+    });
+
+    it('fonte nova com a tela apagada: a vista manda o useHls não carregar até ela acender', () => {
+        const oculto = estadoInicial({ vivo: true, autoPlay: true, src: 'a', oculta: true, t: 0 });
+        expect(viewDe(oculto).parada).toBe(true);
+        expect(viewDe(estadoInicial({ vivo: true, autoPlay: true, src: 'a', t: 0 })).parada).toBe(false);
     });
 });
