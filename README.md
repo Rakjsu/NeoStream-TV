@@ -82,7 +82,7 @@ Use at your own risk. The creator and contributors are not responsible for how t
 - Themes: AMOLED background plus six accent colors, applied through CSS variables.
 - Usage statistics with a Wrapped-style recap.
 - Language choice (Portuguese, English, Spanish) on first launch and in Settings. Translated so far:
-  the boot loading, language selection, welcome, and login screens (including their errors), the app's connection-failed screen and the sidebar tooltips; the rest of the
+  the boot loading, language selection, welcome, and login screens (including their errors), the reason shown on the app's connection-failed screen and the sidebar tooltips; the rest of the
   interface is Portuguese for now.
 - Optional TMDB metadata using a user-provided local API key (movie and series synopsis follow the chosen language).
 - Flexible Xtream server URL input, including bare domains, `http`, `https`, ports, and common

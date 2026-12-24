@@ -392,11 +392,11 @@ class XtreamAPI {
             throw new ErroDeLogin('resposta', 'Resposta inválida do servidor (não é JSON)');
         }
 
-        if (data.user_info && data.user_info.auth === 0) {
+        if (data?.user_info && data.user_info.auth === 0) {
             throw new ErroDeLogin('credencial', 'Usuário ou senha incorretos');
         }
 
-        if (!data.user_info) {
+        if (!data?.user_info) {
             throw new ErroDeLogin('resposta', 'Resposta inválida do servidor');
         }
 

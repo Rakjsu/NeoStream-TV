@@ -33,7 +33,7 @@ describe('código do erro de authenticate', () => {
     });
 
     it('corpo vazio, página HTML, não-JSON e JSON sem user_info são resposta', async () => {
-        for (const corpo of ['', '<html></html>', 'oi', '{}']) {
+        for (const corpo of ['', '<html></html>', 'oi', '{}', 'null']) {
             expect((await falha(async () => resposta(200, corpo))).codigo, corpo).toBe('resposta');
         }
     });

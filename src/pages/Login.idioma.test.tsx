@@ -26,10 +26,14 @@ async function entrarCom(fetchFalso: () => Promise<Response>): Promise<string> {
 
 const CASOS: Array<[string, () => Promise<Response>, Record<string, string>]> = [
     ['senha errada (401)', async () => resposta(401, ''), { en: 'Invalid username or password', es: 'Usuario o contraseña incorrectos' }],
-    ['servidor fora do ar', async () => { throw new TypeError('Failed to fetch'); }, { en: 'Could not connect to server', es: 'No fue posible conectar al servidor' }],
+    ['senha errada (200 com auth 0, o caso do painel Xtream)', async () => resposta(200, '{"user_info":{"auth":0}}'), { en: 'Invalid username or password', es: 'Usuario o contraseña incorrectos' }],
+    ['endereço errado (404)', async () => resposta(404, ''), { en: 'The server answered with an error. Check the address (HTTP 404)', es: 'El servidor respondió con un error. Revisa la dirección (HTTP 404)' }],
+    ['provedor fora do ar (502)', async () => resposta(502, ''), { en: 'The server answered with an error. Check the address (HTTP 502)', es: 'El servidor respondió con un error. Revisa la dirección (HTTP 502)' }],
+    ['corpo null', async () => resposta(200, 'null'), { en: 'Unexpected reply. Check the server address', es: 'Respuesta inesperada. Revisa la dirección del servidor' }],
+    ['servidor fora do ar', async () => { throw new TypeError('Failed to fetch'); }, { en: 'Could not connect', es: 'No fue posible conectar' }],
     ['demora', async () => { throw new DOMException('x', 'AbortError'); }, { en: 'Connection timed out', es: 'Tiempo de espera agotado' }],
-    ['página no lugar da API', async () => resposta(200, '<html>'), { en: 'something that is not an IPTV account', es: 'algo que no es una cuenta IPTV' }],
-    ['403 do painel', async () => resposta(403, ''), { en: 'The server refused access (HTTP 403)', es: 'El servidor rechazó el acceso (HTTP 403)' }],
+    ['página no lugar da API', async () => resposta(200, '<html>'), { en: 'Unexpected reply. Check the server address', es: 'Respuesta inesperada. Revisa la dirección del servidor' }],
+    ['403 do painel', async () => resposta(403, ''), { en: 'The server answered with an error. Check the address (HTTP 403)', es: 'El servidor respondió con un error. Revisa la dirección (HTTP 403)' }],
 ];
 
 beforeEach(() => { localStorage.clear(); });
@@ -41,5 +45,17 @@ describe.each(['en', 'es'])('erros do Login com o app em %s', (idioma) => {
         const texto = await entrarCom(fetchFalso);
         expect(texto).toContain(esperado[idioma]);
         expect(texto).not.toMatch(/Usuário|conexão|Tempo esgotado|Servidor retornou/);
+    });
+});
+
+describe('troca de idioma pelo 🌐 com o erro na tela', () => {
+    it('reescreve o erro no idioma novo', async () => {
+        localStorage.setItem('neostream_settings', JSON.stringify({ language: 'pt' }));
+        const texto = await entrarCom(async () => resposta(200, '{"user_info":{"auth":0}}'));
+        expect(texto).toContain('Usuário ou senha incorretos');
+        await act(async () => { fireEvent.click(document.querySelector('.login-btn-lang') as HTMLElement); });
+        await act(async () => { fireEvent.click(Array.from(document.querySelectorAll('.language-btn')).find(e => e.textContent?.includes('English')) as HTMLElement); });
+        await act(async () => { await Promise.resolve(); });
+        expect(document.querySelector('.login-error')?.textContent).toContain('Invalid username or password');
     });
 });

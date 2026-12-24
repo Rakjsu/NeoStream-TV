@@ -213,7 +213,7 @@ function OfflineRetry({ falha, onRetry, onOtherLogin, onRequestExit, onCancelExi
     <div className="app-loading">
       <div className="app-loading-logo">📡</div>
       <p className="app-loading-text">{t(falha.titulo)}</p>
-      <p className="app-offline-hint">{t(falha.texto)}{falha.status ? ` (HTTP ${falha.status})` : ''}</p>
+      <p className="app-offline-hint">{t(falha.texto)}{falha.status ? ` (HTTP ${falha.status})` : ''} {t('boot_kept')}</p>
       <div className="app-offline-actions">
         <button
           className={`app-offline-retry ${focusedIndex === 0 ? 'tv-focused' : ''}`}
