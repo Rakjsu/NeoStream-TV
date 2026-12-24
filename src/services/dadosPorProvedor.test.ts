@@ -10,7 +10,7 @@ import { progressService } from './progressService';
 import { hiddenChannels } from './liveExtras';
 import {
     scopedKey, garantirDonoDosDados, devoOferecerHeranca, aceitarHeranca, recusarHeranca, purgeProfileData, origemDaHeranca,
-    origensDaHeranca, adiarHeranca,
+    origensDaHeranca, adiarHeranca, provedorAtivoTemDado,
 } from './profileScope';
 import { keysOfGroup, resetGroup } from './dataReset';
 
@@ -167,7 +167,7 @@ describe('migração do dado já gravado na TV', () => {
         expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
         expect(progressService.getMovieResumeTime('500')).toBe(4320);
         const depois = todasAsChaves();
-        expect(Object.keys(depois).filter(k => !(k in antes))).toEqual(['neostream_provedores_usados', 'neostream_data_owner']);
+        expect(Object.keys(depois).filter(k => !(k in antes))).toEqual(['neostream_data_owner', 'neostream_provedores_usados']);
     });
 });
 
@@ -516,5 +516,126 @@ describe('login com a memória cheia demais para a lista de playlists', () => {
         expect(playlistService.list()).toHaveLength(1);
         expect(storage.getCredentials()?.url).toBe('http://b.tv');
         expect(storage.getFavorites()).toEqual([]);
+    });
+});
+
+describe('"sim" que junta: pela identidade do item, não pelo JSON inteiro', () => {
+    const lista = (nome: string, itens: Array<{ id: string; title: string }>) => ({
+        id: 'l1', nome, criadaEm: 1, itens: itens.map(i => ({ ...i, type: 'movie', addedAt: 1 })),
+    });
+
+    it('o mesmo favorito e o mesmo item da Minha Lista, com addedAt diferente, não duplicam', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
+        storage.addWatchLater({ id: '500', type: 'movie', title: 'Filme' });
+        const A2 = { ...A, url: 'http://a2.tv' };
+        entrar(A2);
+        adiarHeranca();
+        // a pessoa deu Voltar e favoritou de novo, em outro horário
+        const agora = Date.now;
+        Date.now = () => agora() + 60_000;
+        try {
+            storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
+            storage.addWatchLater({ id: '500', type: 'movie', title: 'Filme' });
+        } finally {
+            Date.now = agora;
+        }
+        expect(aceitarHeranca()).toBe(true);
+        expect(storage.getFavorites().map(f => f.id)).toEqual(['120']);
+        expect(storage.getWatchLater().map(f => f.id)).toEqual(['500']);
+    });
+
+    it('trazer duas vezes com a lista alterada no meio: uma lista só, com a união dos itens', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        localStorage.setItem('neostream_lists', JSON.stringify([lista('Clássicos', [{ id: '1', title: 'Um' }])]));
+        entrar({ ...A, url: 'http://a2.tv' });
+        expect(aceitarHeranca()).toBe(true);
+        const chave = scopedKey('neostream_lists');
+        const trazida = JSON.parse(localStorage.getItem(chave) as string);
+        trazida[0].itens.push({ id: '2', title: 'Dois', type: 'movie', addedAt: 2 });
+        localStorage.setItem(chave, JSON.stringify(trazida));
+        expect(aceitarHeranca()).toBe(true);
+        const depois = JSON.parse(localStorage.getItem(chave) as string);
+        expect(depois).toHaveLength(1);
+        expect(depois[0].itens.map((i: { id: string }) => i.id).sort()).toEqual(['1', '2']);
+    });
+
+    it('progresso: o registro mais novo vence, mesmo vindo da origem', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        progressService.saveMovie(filme('500', 4000));
+        entrar({ ...A, url: 'http://a2.tv' });
+        expect(aceitarHeranca()).toBe(true);
+        // no A2 o filme ficou mais antigo que o do A
+        const chave = scopedKey('neostream_movie_progress');
+        const mapa = JSON.parse(localStorage.getItem(chave) as string);
+        mapa['500'] = { ...mapa['500'], time: 600, updatedAt: 1 };
+        localStorage.setItem(chave, JSON.stringify(mapa));
+        expect(aceitarHeranca()).toBe(true);
+        expect(progressService.getMovieResumeTime('500')).toBe(4000);
+    });
+});
+
+describe('Voltar pelas Configurações não deixa pendente um provedor que tem dado', () => {
+    it('provedorAtivoTemDado separa "nada seu" de "já tem coisa"', () => {
+        entrar(A);
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'do A' });
+        entrar(B);
+        expect(provedorAtivoTemDado()).toBe(false);
+        storage.addFavorite({ id: '2', type: 'channel', title: 'do B' });
+        expect(provedorAtivoTemDado()).toBe(true);
+    });
+});
+
+describe('o usuário da conta não fica legível no aparelho', () => {
+    it('depois de Sair e de apagar a conta, nenhuma chave guarda o usuário', () => {
+        entrar({ ...A, username: 'joao.silva@x.com' });
+        garantirDonoDosDados();
+        entrar(B);
+        playlistService.clearAll();
+        storage.clearCredentials();
+        resetGroup('conta');
+        const tudo = JSON.stringify(todasAsChaves()).toLowerCase();
+        expect(tudo).not.toContain('joao.silva');
+    });
+
+    it('o mesmo usuário em outro endereço ainda é a mesma conta (a origem vem primeiro)', () => {
+        entrar({ ...A, username: 'ua' });
+        garantirDonoDosDados();
+        storage.addFavorite({ id: '1', type: 'channel', title: 'do A' });
+        entrar({ url: 'http://painel-b.tv', username: 'ub', password: 'p' });
+        storage.addFavorite({ id: '2', type: 'channel', title: 'do B' });
+        entrar({ url: 'http://painel-a2.tv', username: 'ua', password: 'p' });
+        expect(origemDaHeranca()?.nome).toBe('painel-a.tv:8080');
+    });
+});
+
+describe('formato antigo sem dono e memória cheia no login', () => {
+    it('boot sem dono, com a lista no A e a credencial no B (login que não coube): o dado é do A', () => {
+        localStorage.setItem('neostream_playlists', JSON.stringify({
+            activeId: 'x1',
+            playlists: [{ id: 'x1', alias: 'a', addedAt: 1, url: 'http://painel-a.tv:8080', username: 'u', password: 'p' }],
+        }));
+        localStorage.setItem('neostream_credentials', JSON.stringify(B));
+        localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '120', type: 'channel', title: 'Globo' }]));
+        garantirDonoDosDados();
+        expect(storage.getFavorites()).toEqual([]); // o B não herda por engano
+        localStorage.setItem('neostream_credentials', JSON.stringify(A));
+        expect(storage.getFavorites().map(f => f.title)).toEqual(['Globo']);
+    });
+
+    it('com folga para o dono mas não para o registro de uso, o dono entra antes do registro de uso', () => {
+        localStorage.setItem('neostream_playlists', JSON.stringify({
+            activeId: 'x1',
+            playlists: [{ id: 'x1', alias: 'a', addedAt: 1, url: 'http://painel-a.tv:8080', username: 'u', password: 'p' }],
+        }));
+        localStorage.setItem('neostream_credentials', JSON.stringify(A));
+        localStorage.setItem('neostream_favorites', JSON.stringify([{ id: '120', type: 'channel', title: 'Globo' }]));
+        comTeto(220);
+        garantirDonoDosDados();
+        expect(localStorage.getItem('neostream_data_owner')).not.toBeNull();
     });
 });

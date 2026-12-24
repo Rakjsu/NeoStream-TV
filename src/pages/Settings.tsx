@@ -407,7 +407,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             else if (focusZone === 'lang') applyLanguage(LANGUAGES[langIndex].id);
             else if (focusZone === 'playlists') {
                 if (safePlaylistIndex === playlists.length) pedirAdicionar();
-                else if (safePlaylistIndex === playlists.length + 1) setShowHeranca(true);
+                else if (safePlaylistIndex === playlists.length + 1) abrirHeranca();
                 else {
                     const entry = playlists[safePlaylistIndex];
                     if (entry) switchPlaylist(entry);
@@ -605,6 +605,14 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     // Entrar com OUTRA conta troca quem resgata o PIN (a senha da conta ativa):
     // com PIN definido e a página destravada sem ele (trava de entrada
     // desligada), o ➕ pede o PIN, como Sair e "Usar outro login" já pedem.
+    // Relê as origens ao abrir: o perfil que guardava o dado pode ter sido apagado com esta página montada
+    const abrirHeranca = () => {
+        const ainda = origensDaHeranca().length > 0;
+        setPodeTrazer(ainda);
+        if (ainda) setShowHeranca(true);
+        else setMessage('Não há mais favoritos nem progresso de outro provedor para trazer.');
+    };
+
     const pedirAdicionar = () => {
         if (parentalService.isSet() && !parentalUnlocked) {
             setAfterUnlock({ kind: 'addplaylist' });
@@ -838,7 +846,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                         {podeTrazer && (
                             <button
                                 className={`settings-option ${focusZone === 'playlists' && safePlaylistIndex === playlists.length + 1 ? 'focused' : ''}`}
-                                onClick={() => setShowHeranca(true)}
+                                onClick={() => abrirHeranca()}
                             >
                                 📥 Trazer favoritos e progresso de outro provedor
                             </button>
@@ -1228,6 +1236,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             {showQr && <QrBackupOverlay onClose={() => setShowQr(false)} />}
             {showHeranca && (
                 <HerancaDeProvedor
+                    enabled={appFocusZone === 'content'}
                     onDone={(trouxe) => {
                         setShowHeranca(false);
                         setPodeTrazer(origensDaHeranca().length > 0);

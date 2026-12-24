@@ -214,6 +214,46 @@ describe('perfil Kids ativo', () => {
     });
 });
 
+describe('perfil Kids e a pergunta pendente', () => {
+    it('a criança assistir no provedor novo não apaga a pergunta do adulto: ela vem na próxima abertura', async () => {
+        const perfis = (ativo: string) => JSON.stringify({
+            profiles: [
+                { id: 'default', name: 'Pai', avatar: '🙂', createdAt: '', lastUsed: '' },
+                { id: 'kids-default', name: 'Kids', avatar: '👶', isKids: true, createdAt: '', lastUsed: '' },
+            ],
+            activeProfileId: ativo,
+        });
+        localStorage.setItem('neostream_tv_profiles', perfis('kids-default'));
+        tvComOADoA();
+        await montar();
+        expect(pergunta()).toBeNull();
+        cleanup();
+
+        progressService.saveMovie({ id: '900', name: 'Desenho', time: 60, duration: 7200 });
+        localStorage.setItem('neostream_tv_profiles', perfis('default'));
+        await montar();
+        expect(pergunta(), 'o adulto precisa ser perguntado').not.toBeNull();
+    });
+});
+
+describe('a pergunta fica à vista', () => {
+    it('abre acima do player (classe de z-index própria): o OK não responde por trás dele', async () => {
+        tvComOADoA();
+        await montar();
+        expect(document.querySelector('.sysov-overlay.sysov-overlay-acima')).not.toBeNull();
+    });
+});
+
+describe('Voltar na pergunta automática', () => {
+    it('segue pendente', async () => {
+        tvComOADoA();
+        await montar();
+        voltar();
+        expect(pergunta()).toBeNull();
+        expect(localStorage.getItem('neostream_heranca_pendente')).not.toBeNull();
+    });
+});
+
 describe('assistente de primeira configuração com a pergunta pendente', () => {
     it('fechar o assistente devolve a zona à pergunta: a página de baixo segue muda', async () => {
         tvComOADoA();

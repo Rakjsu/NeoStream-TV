@@ -3,6 +3,7 @@
 // Caminho de volta da pergunta "Trazer favoritos e progresso?": quem respondeu
 // Não (um OK a mais, ou a origem errada) ainda alcança o dado do outro provedor
 // por uma linha das Configurações, só com o D-pad.
+import { useEffect, useState } from 'react';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, screen, act } from '@testing-library/react';
 import { installFakeStorage } from '../testing/fakeStorage';
@@ -10,6 +11,7 @@ import { storage } from '../services/storage';
 import { playlistService } from '../services/playlistService';
 import { garantirDonoDosDados, recusarHeranca } from '../services/profileScope';
 import { Settings } from './Settings';
+import { FocusContext, type FocusZone } from '../contexts/FocusContext';
 
 if (!Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = () => undefined;
@@ -75,5 +77,43 @@ describe('Configurações: trazer dados de outro provedor', () => {
         render(<Settings />);
         await assentar();
         expect(screen.queryByText(/Trazer favoritos e progresso de outro provedor/)).toBeNull();
+    });
+});
+
+describe('Configurações: a pergunta e o que acontece por cima dela', () => {
+    it('com um aviso de lembrete no ar (zona overlay) o OK não traz o dado por baixo', async () => {
+        const ponte: { mudar: (z: FocusZone) => void } = { mudar: () => undefined };
+        function Casca() {
+            const [zona, setZona] = useState<FocusZone>('content');
+            useEffect(() => { ponte.mudar = setZona; }, []);
+            return (
+                <FocusContext.Provider value={{ focusZone: zona, setFocusZone: setZona }}>
+                    <Settings />
+                </FocusContext.Provider>
+            );
+        }
+        render(<Casca />);
+        await assentar();
+        irAoTrazer();
+        tecla('Enter');
+        await assentar();
+        tecla('ArrowLeft'); // foco em "Trazer tudo"
+        act(() => ponte.mudar('overlay')); // o aviso de lembrete sobe e fica dono das teclas
+        tecla('Enter'); // o OK do "Assistir agora"
+        await assentar();
+        expect(storage.getFavorites()).toEqual([]);
+        expect(screen.getByText('Trazer favoritos e progresso?')).toBeTruthy();
+    });
+
+    it('a origem some com a página aberta: o OK na linha não derruba o app, a linha sai', async () => {
+        render(<Settings />);
+        await assentar();
+        irAoTrazer();
+        localStorage.removeItem('neostream_favorites'); // o perfil que guardava o dado do A foi apagado
+        tecla('Enter');
+        await assentar();
+        expect(screen.queryByText('Trazer favoritos e progresso?')).toBeNull();
+        expect(screen.queryByText(/📥 Trazer favoritos/)).toBeNull();
+        expect(screen.getByText(/Não há mais favoritos/)).toBeTruthy();
     });
 });

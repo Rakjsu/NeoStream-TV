@@ -4,7 +4,7 @@
 // canal guardam ids Xtream, que recomeçam em 1 em todo provedor. Por isso cada
 // provedor tem a sua cópia. A marca do provedor é um hash da URL LIMPA do
 // servidor (nunca o id da playlist, que renasce a cada Sair; nunca o usuário,
-// que renova no mesmo painel; sem protocolo nem porta padrão, porque http e
+// que renova no mesmo painel e só entra aqui como hash, para comparar contas; sem protocolo nem porta padrão, porque http e
 // https do mesmo painel são o mesmo provedor). Um provedor, "o dono", mantém as chaves
 // ORIGINAIS: quem tem um provedor só não vê nada mudar e nada é copiado ou
 // apagado. Os outros provedores usam `<chave>[__p_<perfil>]__v_<marca>`.
@@ -24,6 +24,7 @@
 import { KEYS_PROGRESSO, KEYS_LISTAS, SUFIXO_PERFIL, SUFIXO_PROVEDOR, HOME_SNAPSHOT_BASE } from './storageKeys';
 import { normalizarUrlDoServidor } from './api';
 import { readJson, removeKey, writeJson, writeRaw } from './safeStorage';
+import { MAX_LISTAS, MAX_ITENS_POR_LISTA } from './listsService';
 
 const PROFILES_KEY = 'neostream_tv_profiles';
 const SUFFIX = SUFIXO_PERFIL;
@@ -82,11 +83,12 @@ function marcaDoEndereco(limpa: string): string {
     return h.toString(36);
 }
 
+/** `usuario` é só o hash do usuário (comparar "mesma conta"): o nome da conta não fica legível no aparelho */
 export interface Provedor { marca: string; nome: string; usuario: string }
 
 function provedorDeUrl(url: string | undefined | null, usuario: string | undefined | null): Provedor | null {
     const endereco = url ? enderecoDoServidor(url) : null;
-    return endereco ? { marca: marcaDoEndereco(endereco), nome: endereco, usuario: (usuario ?? '').toLowerCase() } : null;
+    return endereco ? { marca: marcaDoEndereco(endereco), nome: endereco, usuario: usuario ? marcaDoEndereco(usuario.toLowerCase()) : '' } : null;
 }
 
 /** Provedor da playlist ativa na LISTA (sem olhar a credencial). */
@@ -176,8 +178,17 @@ function gravarDono(marca: string | null): boolean {
 export function garantirDonoDosDados(de?: Provedor | null): boolean {
     try {
         const p = de ?? provedorAtivo();
+        let dono = p;
+        if (!de && !donoDosDados()) {
+            // Sem dono e a credencial já aponta outro servidor que a lista (login com a TV
+            // cheia): o dado que existe veio do provedor da lista, não do novo
+            const daLista = provedorDaLista();
+            if (daLista && p && daLista.marca !== p.marca) dono = daLista;
+        }
+        // O dono (menos de 80 bytes) é o que não pode faltar: grava antes do registro de uso
+        const gravou = gravarDono(dono?.marca ?? null);
         registrarUso(p);
-        return gravarDono(p?.marca ?? null);
+        return gravou;
     } catch {
         return false;
     }
@@ -466,6 +477,12 @@ export function devoOferecerHeranca(): boolean {
     return chavesComDado(marca, BASES_QUE_CONTAM).length === 0;
 }
 
+/** O provedor ativo já tem favoritos, listas, progresso ou ocultos seus (a pergunta só diz "nada seu" quando não). */
+export function provedorAtivoTemDado(): boolean {
+    const marca = marcaDoProvedorAtivo();
+    return !!marca && chavesComDado(marca, BASES_QUE_CONTAM).length > 0;
+}
+
 /** "Decide depois" (Voltar, Assistir agora): segue perguntando mesmo depois de o provedor ganhar dado. */
 export function adiarHeranca(): void {
     const marca = marcaDoProvedorAtivo();
@@ -478,21 +495,67 @@ export function recusarHeranca(): void {
     if (marca) anexarMarca(HERANCA_KEY, marca);
 }
 
+/** Identidade do item guardado: o mesmo favorito tem addedAt diferente a cada vez que é favoritado */
+function chaveDoItem(x: unknown): string {
+    const i = x as { id?: unknown; type?: unknown } | null;
+    return i && typeof i === 'object' && i.id !== undefined ? `${String(i.type ?? '')}|${String(i.id)}` : JSON.stringify(x);
+}
+
+function somarPorIdentidade(d: unknown[], o: unknown[], teto = Infinity): unknown[] {
+    const tem = new Set(d.map(chaveDoItem));
+    const novos: unknown[] = [];
+    for (const x of o) {
+        const k = chaveDoItem(x);
+        if (!tem.has(k)) { tem.add(k); novos.push(x); }
+    }
+    return [...d, ...novos].slice(0, teto);
+}
+
+const atualizadoEm = (v: unknown) => (v && typeof v === 'object' ? Number((v as { updatedAt?: unknown }).updatedAt) || 0 : 0);
+
 /**
  * Junta o dado do provedor de origem ao que o ativo já tem, sem perder nada
- * do ativo: listas somam o que falta, mapas (progresso) ficam com o do ativo
- * nos ids que os dois têm.
+ * do ativo. Listas somam o que falta pela identidade do item (id e tipo; o
+ * `addedAt` muda a cada favoritar), as listas nomeadas se unem pelo id da lista
+ * e os mapas de progresso ficam com o registro mais novo de cada id.
  */
-function juntar(destino: string, origem: string): string {
+function juntar(base: string, destino: string, origem: string): string {
     try {
         const d: unknown = JSON.parse(destino);
         const o: unknown = JSON.parse(origem);
         if (Array.isArray(d) && Array.isArray(o)) {
-            const tem = new Set(d.map(x => JSON.stringify(x)));
-            return JSON.stringify([...d, ...o.filter(x => !tem.has(JSON.stringify(x)))]);
+            if (base === 'neostream_lists') {
+                const porId = new Map<string, Record<string, unknown>>();
+                for (const l of d as Array<Record<string, unknown>>) porId.set(String(l?.id), { ...l });
+                const novas: Array<Record<string, unknown>> = [];
+                for (const l of o as Array<Record<string, unknown>>) {
+                    const igual = porId.get(String(l?.id));
+                    if (igual) {
+                        igual.itens = somarPorIdentidade(
+                            Array.isArray(igual.itens) ? igual.itens : [], Array.isArray(l?.itens) ? l.itens : [], MAX_ITENS_POR_LISTA
+                        );
+                    } else {
+                        novas.push({ ...l, itens: Array.isArray(l?.itens) ? l.itens.slice(0, MAX_ITENS_POR_LISTA) : [] });
+                    }
+                }
+                const listas = (d as Array<Record<string, unknown>>).map(l => porId.get(String(l?.id)) as Record<string, unknown>);
+                return JSON.stringify([...listas, ...novas].slice(0, MAX_LISTAS));
+            }
+            // Ocultos e ordem são valores simples: a identidade é o próprio valor
+            const simples = base !== 'neostream_favorites' && base !== 'neostream_watch_later' && base !== 'neostream_reminders';
+            if (simples) {
+                const tem = new Set(d.map(x => JSON.stringify(x)));
+                return JSON.stringify([...d, ...o.filter(x => !tem.has(JSON.stringify(x)))]);
+            }
+            return JSON.stringify(somarPorIdentidade(d, o));
         }
         if (d && o && typeof d === 'object' && typeof o === 'object' && !Array.isArray(d) && !Array.isArray(o)) {
-            return JSON.stringify({ ...o, ...d });
+            const mapa: Record<string, unknown> = { ...(o as Record<string, unknown>) };
+            for (const [id, v] of Object.entries(d as Record<string, unknown>)) {
+                // O registro mais novo vence (o ativo, quando empata)
+                if (!(id in mapa) || atualizadoEm(v) >= atualizadoEm(mapa[id])) mapa[id] = v;
+            }
+            return JSON.stringify(mapa);
         }
     } catch {
         // conteúdo estranho: fica o do ativo
@@ -525,7 +588,7 @@ export function aceitarHeranca(marcaDaOrigem?: string): boolean {
         try {
             const antes = localStorage.getItem(destino);
             const doOrigem = localStorage.getItem(nome) as string;
-            const novo = vazio(antes) ? doOrigem : juntar(antes as string, doOrigem);
+            const novo = vazio(antes) ? doOrigem : juntar(p.base, antes as string, doOrigem);
             if (novo === antes) continue;
             if (!writeRaw(destino, novo).ok) {
                 desfazer();

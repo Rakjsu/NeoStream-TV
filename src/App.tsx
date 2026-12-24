@@ -428,7 +428,11 @@ function App() {
   // dele: ele devolve 'overlay' (a pergunta) ao fechar, não 'content'.
   const perguntarHerancaSeCabe = useCallback(() => {
     // A resposta vale para a casa toda: não é para a criança dar (as Configurações a reabrem)
-    if (profileService.getActiveProfile()?.isKids) return;
+    // e fica pendente: a criança assistir um minuto no provedor novo não pode apagar a pergunta do adulto
+    if (profileService.getActiveProfile()?.isKids) {
+      if (devoOferecerHeranca()) adiarHeranca();
+      return;
+    }
     if (!devoOferecerHeranca()) return;
     setPerguntaHeranca(true);
     if (abertoRef.current) zoneBeforeReminder.current = 'overlay';
@@ -779,6 +783,7 @@ function App() {
         {perguntaHeranca && !showWizard && (
           <HerancaDeProvedor
             enabled={!activeReminder}
+            adiarAoVoltar
             onDone={(trouxe) => {
               setPerguntaHeranca(false);
               if (trouxe) {

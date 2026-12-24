@@ -13,6 +13,12 @@
     justify-content: center;
 }
 
+/* A pergunta de herança abre no boot que liga direto no último canal: tem de ficar
+   acima do player (9999) e dos painéis de 10000, e abaixo do aviso de lembrete (12000) */
+.sysov-overlay-acima {
+    z-index: 11000;
+}
+
 .sysov-panel {
     width: 900px;
     max-width: calc(94 * var(--ns-vw));

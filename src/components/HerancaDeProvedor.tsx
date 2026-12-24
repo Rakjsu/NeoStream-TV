@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
-import { aceitarHeranca, recusarHeranca, adiarHeranca, origensDaHeranca } from '../services/profileScope';
+import { aceitarHeranca, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado } from '../services/profileScope';
 import './SystemOverlays.css';
 
 interface Props {
@@ -13,20 +13,29 @@ interface Props {
     onDone: (trouxe: boolean) => void;
     /** Aviso de lembrete e outros donos de tecla por cima */
     enabled?: boolean;
+    /** Voltar deixa a pergunta pendente: só a pergunta automática (a das Configurações é aberta por curiosidade) */
+    adiarAoVoltar?: boolean;
 }
 
 /** O OK de quem apertou de novo achando que o login não pegou não pode virar um "Não" */
 const SEM_OK_ATE_MS = 1000;
 
-export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
+export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = false }: Props) {
     // Lido uma vez: depois de copiar, as origens mudam
     const [origens] = useState(() => origensDaHeranca());
+    // A origem pode ter sumido com a página aberta (perfil apagado): sem origem não há o que perguntar
+    const semOrigem = origens.length === 0;
+    const [temDado] = useState(() => provedorAtivoTemDado());
     const nomeDe = (i: number) => origens[i].nome || (origens.length > 1 ? `provedor anterior ${i + 1}` : 'o provedor anterior');
     // 0..n-1 = trazer de cada origem, n = Não trazer. O padrão é a escolha que não copia nada
     const naoTrazer = origens.length;
     const [indice, setIndice] = useState(naoTrazer);
     const [aviso, setAviso] = useState('');
     const [passouOPrimeiroSegundo, setPassou] = useState(false);
+    useEffect(() => {
+        if (semOrigem) onDone(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     useEffect(() => {
         const t = setTimeout(() => setPassou(true), SEM_OK_ATE_MS);
         return () => clearTimeout(t);
@@ -47,7 +56,7 @@ export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
     };
 
     useTVNavigation({
-        enabled,
+        enabled: enabled && !semOrigem,
         onNavigate: (direction) => {
             if (direction === 'left' || direction === 'up') setIndice(i => Math.max(0, i - 1));
             else setIndice(i => Math.min(naoTrazer, i + 1));
@@ -55,16 +64,18 @@ export function HerancaDeProvedor({ onDone, enabled = true }: Props) {
         onEnter: () => escolher(indice),
         // Voltar é "não agora": pergunta de novo na próxima abertura, sem copiar nada
         onBack: () => {
-            adiarHeranca();
+            if (adiarAoVoltar) adiarHeranca();
             onDone(false);
         },
     });
 
+    if (semOrigem) return null;
+
     return (
-        <div className="sysov-overlay" role="dialog" aria-modal="true">
+        <div className="sysov-overlay sysov-overlay-acima" role="dialog" aria-modal="true">
             <div className="sysov-panel sysov-panel-qr">
                 <h2 className="sysov-title">Trazer favoritos e progresso?</h2>
-                <p className="sysov-subtitle">Este provedor ainda não tem nada seu</p>
+                <p className="sysov-subtitle">{temDado ? 'O que você já tem aqui continua' : 'Este provedor ainda não tem nada seu'}</p>
                 <p className="sysov-empty">
                     {origens.length > 1
                         ? 'Se ele só mudou de endereço, escolha de qual endereço trazer os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.'

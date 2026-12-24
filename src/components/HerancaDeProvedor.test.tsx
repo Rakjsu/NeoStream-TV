@@ -3,6 +3,8 @@
 // Provedor que mudou de endereço: a pergunta "trazer favoritos e progresso?"
 // se responde só com o controle remoto (← → OK), e o padrão é NÃO copiar.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render, cleanup, fireEvent, act } from '@testing-library/react';
 import { HerancaDeProvedor } from './HerancaDeProvedor';
 import { playlistService } from '../services/playlistService';
@@ -97,12 +99,52 @@ describe('HerancaDeProvedor', () => {
     it('Voltar decide depois: nada copiado e a pergunta continua pendente', async () => {
         dois();
         const onDone = vi.fn();
-        render(<HerancaDeProvedor onDone={onDone} />);
+        render(<HerancaDeProvedor onDone={onDone} adiarAoVoltar />);
         await tecla(10009);
         expect(onDone).toHaveBeenCalled();
         expect(devoOferecerHeranca()).toBe(true);
         // e segue pendente mesmo depois de a pessoa assistir algo no provedor novo
         progressService.saveMovie({ id: '900', name: 'Outro', time: 60, duration: 7200 });
         expect(devoOferecerHeranca()).toBe(true);
+    });
+
+    it('Voltar na pergunta das Configurações só fecha: um provedor que já tem dado não vira pendente', async () => {
+        dois();
+        storage.addFavorite({ id: '7', type: 'channel', title: 'do B' });
+        expect(devoOferecerHeranca()).toBe(false);
+        const onDone = vi.fn();
+        const { getByText } = render(<HerancaDeProvedor onDone={onDone} />);
+        expect(getByText('O que você já tem aqui continua')).not.toBeNull();
+        await tecla(10009);
+        expect(onDone).toHaveBeenCalledWith(false);
+        expect(devoOferecerHeranca()).toBe(false);
+    });
+
+    it('o provedor vazio diz que não tem nada seu', () => {
+        dois();
+        const { getByText } = render(<HerancaDeProvedor onDone={() => undefined} />);
+        expect(getByText('Este provedor ainda não tem nada seu')).not.toBeNull();
+    });
+
+    it('sem origem nenhuma (a origem sumiu) fecha sozinha e o OK não grava recusa nem derruba', async () => {
+        dois();
+        localStorage.removeItem('neostream_favorites');
+        const onDone = vi.fn();
+        const { container } = render(<HerancaDeProvedor onDone={onDone} />);
+        expect(onDone).toHaveBeenCalledWith(false);
+        expect(container.querySelector('.sysov-overlay')).toBeNull();
+        await tecla(13);
+        expect(localStorage.getItem('neostream_heranca_perguntada')).toBeNull();
+    });
+
+    it('fica acima do player em tela cheia (9999) e abaixo do aviso de lembrete (12000)', () => {
+        dois();
+        const { container } = render(<HerancaDeProvedor onDone={() => undefined} />);
+        const classe = container.querySelector('.sysov-overlay')?.className ?? '';
+        expect(classe).toContain('sysov-overlay-acima');
+        const css = readFileSync(resolve(__dirname, 'SystemOverlays.css'), 'utf8');
+        const z = Number(/\.sysov-overlay-acima\s*\{[^}]*z-index:\s*(\d+)/.exec(css)?.[1]);
+        expect(z).toBeGreaterThan(10000);
+        expect(z).toBeLessThan(12000);
     });
 });
