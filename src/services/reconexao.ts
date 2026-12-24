@@ -522,7 +522,9 @@ export function reduzir(antes: Estado, ev: Evento): Resultado {
         case 'byte': {
             if (fase === 'carregando') {
                 e.byteT = s.t;
-                if (ev.trecho && e.religou) { e.religou = false; armar(c, 'silencio', SILENCIO_MS); }
+                // `religou` fica: UM religar leve por carga (quem o zera é o vídeo abrir
+                // ou a carga seguinte), senão recusa e trecho alternados nunca contavam falha
+                if (ev.trecho && e.timer?.tipo === 'religar') armar(c, 'silencio', SILENCIO_MS);
             }
             else if (fase === 'aberta') {
                 e.byteT = s.t;

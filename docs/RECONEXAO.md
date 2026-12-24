@@ -64,6 +64,10 @@ o executor tem fila (evento que chega durante a execução, como o `loadedmetada
   byte pingando) e o vigia ainda terminam na tela de erro; nunca em laço.
 - `hls.levels[loadLevel].details.endSN` precisa existir para a regra da lista; se vier `null`, só valem
   os 15 s de imagem (o canal congelado pode então passar por saudável).
+- Escolha de prazo: canal cujo manifesto responde mas cujos trechos ficam mudos leva ~155 s até trocar de
+  variante (4 cargas de 25 s de silêncio mais as esperas); antes levava ~95 s. O primeiro aviso sai quase junto
+  (25 s x 23 s). Um prazo menor só no ao vivo (ex.: 16 s) encurtaria isso, ao custo de recarregar canal que é só
+  lento para abrir.
 - Resolução do vigia: 4 s (a imagem conta só o que de fato andou no tick, limitado pelo relógio: 15 s de imagem = 15 s, medidos em passos de até 4 s).
 - Canal HLS pausado (sem replay) continua pedindo a lista ao provedor; só a tela apagada com o canal
   TOCANDO solta a conexão.

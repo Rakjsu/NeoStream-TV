@@ -1307,4 +1307,16 @@ describe('ajustes da 6ª revisão (cada achado, uma sequência)', () => {
         }
         expect(sim.e.tentativa + (desistiu ? 99 : 0)).toBeGreaterThan(1);
     });
+
+    it('carga que nunca abre, com recusa e trecho se alternando: um religar leve só, depois a falha conta e avisa', () => {
+        const sim = new Sim({ vivo: true }); // nunca vem o loadedmetadata
+        const inicio = sim.t;
+        while (sim.e.tentativa === 0 && sim.t - inicio < 600_000) {
+            sim.avancar(9000);
+            sim.falha('network', true); // recusa a cada 10 s
+            sim.avancar(1000);
+            sim.enviar({ tipo: 'byte', trecho: true }); // e um trecho 1 s depois
+        }
+        expect(sim.t - inicio).toBeLessThanOrEqual(30_000);
+    });
 });
