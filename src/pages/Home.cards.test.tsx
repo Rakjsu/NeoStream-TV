@@ -19,6 +19,7 @@ import { api } from '../services/api';
 import { progressService } from '../services/progressService';
 import { newEpisodes } from '../services/catalogExtras';
 import { Home } from './Home';
+import { expandirVariaveis } from '../testing/variaveisDoTema';
 
 function serie(id: number, nome: string, cover: string, lastModified: string): Series {
     return {
@@ -100,7 +101,7 @@ describe('Home — cards', () => {
 
     it('o contador focado do topo (Canais) tem anel, não só sombra', async () => {
         await montar();
-        const sombra = getComputedStyle(document.querySelector('.stat-card-live.tv-focused')!).boxShadow;
+        const sombra = expandirVariaveis(getComputedStyle(document.querySelector('.stat-card-live.tv-focused')!).boxShadow);
         expect(sombra).toMatch(/0 0 0 4px/);
     });
 

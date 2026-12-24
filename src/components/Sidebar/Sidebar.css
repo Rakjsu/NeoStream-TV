@@ -174,10 +174,10 @@
     border-radius: 16px;
     cursor: pointer;
     transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-    animation: itemFadeIn 0.4s ease backwards;
+    animation: sidebarItemFadeIn 0.4s ease backwards;
 }
 
-@keyframes itemFadeIn {
+@keyframes sidebarItemFadeIn {
     from {
         opacity: 0;
         transform: translateX(-10px);
@@ -204,7 +204,7 @@
 
 .nav-item.tv-focused {
     outline: none;
-    box-shadow: 0 0 0 2px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* Item Glow */

@@ -29,6 +29,8 @@ import { PosterPreguicoso } from '../components/PosterPreguicoso';
 
 export function Movies() {
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [streams, setStreams] = useState<VODStream[]>([]);
@@ -722,7 +724,7 @@ export function Movies() {
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Buscar filmes..."
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 0}
             />
 
             {/* Category Menu (Hamburger Button) */}
@@ -732,21 +734,21 @@ export function Movies() {
                 selectedCategory={selectedCategory}
                 onSelectCategory={setSelectedCategory}
                 type="vod"
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 1}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
 
             {/* Toolbar: ordenar + esconder assistidos */}
             <div className="catalog-toolbar">
                 <button
-                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
                     onClick={cycleSort}
                     title="Ordenar"
                 >
                     ↕ {SORT_LABELS[sortMode]}
                 </button>
                 <button
-                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
                     onClick={toggleHideWatched}
                     title="Esconder assistidos"
                 >
@@ -754,14 +756,14 @@ export function Movies() {
                     🙈 Vistos{hideWatchedOn ? ': ocultos' : ''}
                 </button>
                 <button
-                    className={`toolbar-btn ${activeTags.length > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('tags') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${activeTags.length > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('tags') ? 'tv-focused' : ''}`}
                     onClick={cycleTagFilter}
                     title="Filtrar por Dublado/Legendado/qualidade"
                 >
                     {activeTags.length > 0 ? activeTags.join('+') : '🏷 Tags'}
                 </button>
                 <button
-                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
                     onClick={cycleFilters}
                     title="Filtrar por década"
                 >
@@ -769,7 +771,7 @@ export function Movies() {
                 </button>
                 {generosDoCatalogo.length > 0 && (
                     <button
-                        className={`toolbar-btn ${genero ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
+                        className={`toolbar-btn ${genero ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
                         onClick={cycleGenero}
                         title="Filtrar por gênero"
                     >
@@ -777,7 +779,7 @@ export function Movies() {
                     </button>
                 )}
                 <button
-                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
+                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${noConteudo && focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
                     onClick={cycleNota}
                     title="Nota mínima"
                 >
@@ -888,7 +890,7 @@ export function Movies() {
                             return (
                             <div
                                 key={movie.stream_id}
-                                className={`movie-card ${focusArea === 'movies' && safeMovieIndex === index ? 'tv-focused' : ''} ${selectedMovie?.stream_id === movie.stream_id ? 'selected' : ''}`}
+                                className={`movie-card ${noConteudo && focusArea === 'movies' && safeMovieIndex === index ? 'tv-focused' : ''} ${selectedMovie?.stream_id === movie.stream_id ? 'selected' : ''}`}
                                 onClick={() => {
                                     setSelectedMovie(movie);
                                     setShowModal(true);
@@ -938,7 +940,7 @@ export function Movies() {
                     {[...alphabetIndex.keys()].map((letter, position) => (
                         <button
                             key={letter}
-                            className={`alphabet-letter ${letterFilter === letter ? 'active' : ''} ${focusArea === 'alphabet' && alphabetIndexFocus === position ? 'tv-focused' : ''}`}
+                            className={`alphabet-letter ${letterFilter === letter ? 'active' : ''} ${noConteudo && focusArea === 'alphabet' && alphabetIndexFocus === position ? 'tv-focused' : ''}`}
                             onClick={() => jumpToLetter(letter)}
                         >
                             {letter}

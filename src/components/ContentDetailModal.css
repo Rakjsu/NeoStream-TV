@@ -11,7 +11,7 @@
     }
 }
 
-@keyframes slideUp {
+@keyframes modalSlideUp {
     from {
         opacity: 0;
         transform: translateY(60px) scale(0.92);
@@ -153,7 +153,7 @@
         0 0 80px rgba(var(--ns-accent-rgb), 0.15),
         inset 0 1px 0 rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(var(--ns-accent-rgb), 0.3);
-    animation: slideUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: modalSlideUp 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .modal-container.closing {
@@ -557,7 +557,7 @@
     margin-top: 4px;
     font-size: 14px;
     line-height: 1.35;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
@@ -605,10 +605,6 @@
     border-color: rgba(var(--ns-accent-rgb), 0.4);
 }
 
-.episode-item.watched {
-    opacity: 0.6;
-}
-
 .episode-number {
     /* Caixa de tamanho fixo nunca deve encolher, aconteça o que acontecer
        com o resto da linha */
@@ -626,10 +622,6 @@
 
 .episode-number.default {
     background: rgba(var(--ns-accent-rgb), 0.3);
-}
-
-.episode-number.watched {
-    background: linear-gradient(135deg, #10b981, #059669);
 }
 
 .episode-title {
@@ -659,7 +651,7 @@
 .modal-loading {
     padding: 30px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     font-size: 14px;
 }
 
@@ -817,43 +809,44 @@
     background: rgba(var(--ns-accent-rgb), 0.6);
     border-color: var(--ns-accent);
     transform: scale(1.15);
-    box-shadow: 0 0 25px rgba(var(--ns-accent-rgb), 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .action-btn.focused {
     transform: translateY(-3px) scale(1.05);
-    box-shadow: 0 0 30px rgba(var(--ns-accent-rgb), 0.7);
-    outline: 3px solid rgba(var(--ns-accent-rgb), 0.8);
-    outline-offset: 3px;
+    box-shadow: var(--ns-focus-ring);
 }
 
 .play-btn.focused {
     animation: none;
-    box-shadow: 0 0 40px rgba(var(--ns-accent-rgb), 0.8), 0 8px 30px rgba(236, 72, 153, 0.5);
+    /* O fundo já é da cor de destaque: o vão escuro separa o anel dele */
+    box-shadow: var(--ns-focus-ring-vao), 0 8px 30px rgba(236, 72, 153, 0.5);
 }
 
 .secondary-btn.focused {
     border-color: var(--ns-accent);
     background: rgba(var(--ns-accent-rgb), 0.3);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .favorite-btn.focused {
     transform: scale(1.2);
-    box-shadow: 0 0 25px rgba(239, 68, 68, 0.6);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .season-tab.focused {
     border-color: var(--ns-accent) !important;
     background: linear-gradient(135deg, rgba(var(--ns-accent-rgb), 0.5), rgba(236, 72, 153, 0.3)) !important;
     transform: scale(1.1);
-    box-shadow: 0 0 20px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .episode-item.focused {
     background: linear-gradient(135deg, rgba(var(--ns-accent-rgb), 0.35), rgba(236, 72, 153, 0.25));
     border-color: var(--ns-accent);
     transform: scale(1.02);
-    box-shadow: 0 0 15px rgba(var(--ns-accent-rgb), 0.4);
+    /* Para dentro: a lista rola e o overflow cortava o lado de baixo do anel. */
+    box-shadow: inset 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9);
 }
 
 /* Versões do mesmo título (item 21) + classificação (item 35) */
@@ -865,7 +858,7 @@
 }
 
 .modal-versions-label {
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-size: 14px;
     margin-right: 10px;
 }
@@ -893,7 +886,7 @@
 }
 
 .modal-versions .version-btn.tv-focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.85);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.06);
 }
 
@@ -908,14 +901,17 @@
 .modal-saga-label {
     display: block;
     font-size: 15px;
-    color: rgba(255, 255, 255, 0.65);
+    color: var(--text-secondary);
     margin-bottom: 10px;
 }
 
 .saga-row {
     display: flex;
     overflow-x: auto;
-    padding-bottom: 6px;
+    /* Respiro para o anel de foco do 1º card (o overflow corta o que passa):
+       a margem negativa devolve o espaço */
+    padding: 6px 6px 12px;
+    margin: -6px;
 }
 
 .saga-row::-webkit-scrollbar {
@@ -974,7 +970,7 @@
 
 .saga-card.focused {
     border-color: var(--ns-accent);
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.35);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* ---- Elenco (item 34) ----
@@ -987,7 +983,7 @@
 .modal-cast-label {
     display: block;
     font-size: 15px;
-    color: rgba(255, 255, 255, 0.65);
+    color: var(--text-secondary);
     margin-bottom: 10px;
 }
 
@@ -1041,7 +1037,7 @@
     display: block;
     font-size: 16px;
     line-height: 1.2;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     /* duas linhas: 2 x 16 x 1.2 */
     max-height: 39px;
     overflow: hidden;

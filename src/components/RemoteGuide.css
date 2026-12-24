@@ -39,7 +39,7 @@
 .guide-sub {
     display: block;
     margin-top: 6px;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-muted);
     font-size: 15px;
 }
 
@@ -91,7 +91,7 @@
 .guide-footer {
     padding: 14px 30px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-muted);
     font-size: 14px;
     line-height: 1.5;
 }

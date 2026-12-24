@@ -46,6 +46,8 @@ export function MyList({ onNavigate }: MyListProps) {
     const [capasQuebradas, setCapasQuebradas] = useState<Set<string>>(() => new Set());
     const [removingId, setRemovingId] = useState<string | null>(null);
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [kidsActive] = useState(() => kidsFilter.isKidsActive());
 
     // Playback / modal
@@ -65,7 +67,7 @@ export function MyList({ onNavigate }: MyListProps) {
     useEffect(() => {
         if (focusArea !== 'tabs') return;
         const aba = abasRef.current?.querySelectorAll('.tab')[focusedTabIndex] as HTMLElement | undefined;
-        aba?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        aba?.scrollIntoView({ block: 'nearest', inline: 'center' });
     }, [focusArea, focusedTabIndex]);
 
     useEffect(() => {
@@ -407,17 +409,17 @@ export function MyList({ onNavigate }: MyListProps) {
                     </p>
                     <div className="empty-suggestions">
                         <button
-                            className={`suggestion-btn ${emptyFocusIndex === 0 ? 'tv-focused' : ''}`}
+                            className={`suggestion-btn ${noConteudo && emptyFocusIndex === 0 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('movies')}
                         >
                             <span>🎬</span>
                             <span>Explorar Filmes</span>
                         </button>
                         <button
-                            className={`suggestion-btn ${emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
+                            className={`suggestion-btn ${noConteudo && emptyFocusIndex === 1 ? 'tv-focused' : ''}`}
                             onClick={() => onNavigate?.('series')}
                         >
-                            <span>📺</span>
+                            <span>🍿</span>
                             <span>Explorar Séries</span>
                         </button>
                     </div>
@@ -445,7 +447,7 @@ export function MyList({ onNavigate }: MyListProps) {
                 </div>
                 {temLimparTudo && (
                     <button
-                        className={`clear-btn ${focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
+                        className={`clear-btn ${noConteudo && focusArea === 'tabs' && focusedTabIndex >= tabs.length ? 'tv-focused' : ''} ${clearArmed ? 'armed' : ''}`}
                         onClick={armarOuLimpar}
                     >
                         <span>🗑️</span>
@@ -457,24 +459,24 @@ export function MyList({ onNavigate }: MyListProps) {
             {/* Tabs */}
             <div className="tabs-container" ref={abasRef}>
                 <button
-                    className={`tab ${activeTab === 'all' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 0 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'all' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 0 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('all')}
                 >
                     <span>Todos</span>
                     <span className="tab-count">{items.length}</span>
                 </button>
                 <button
-                    className={`tab ${activeTab === 'movies' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 1 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'movies' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 1 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('movies')}
                 >
                     <span>🎬 Filmes</span>
                     <span className="tab-count">{movies.length}</span>
                 </button>
                 <button
-                    className={`tab ${activeTab === 'series' ? 'active' : ''} ${focusArea === 'tabs' && focusedTabIndex === 2 ? 'tv-focused' : ''}`}
+                    className={`tab ${activeTab === 'series' ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && focusedTabIndex === 2 ? 'tv-focused' : ''}`}
                     onClick={() => setActiveTab('series')}
                 >
-                    <span>📺 Séries</span>
+                    <span>🍿 Séries</span>
                     <span className="tab-count">{series.length}</span>
                 </button>
 
@@ -484,7 +486,7 @@ export function MyList({ onNavigate }: MyListProps) {
                     return (
                         <button
                             key={lista.id}
-                            className={`tab ${activeTab === aba ? 'active' : ''} ${focusArea === 'tabs' && tabs[focusedTabIndex] === aba ? 'tv-focused' : ''}`}
+                            className={`tab ${activeTab === aba ? 'active' : ''} ${noConteudo && focusArea === 'tabs' && tabs[focusedTabIndex] === aba ? 'tv-focused' : ''}`}
                             onClick={() => setActiveTab(aba)}
                         >
                             <span>📌 {lista.nome}</span>
@@ -494,7 +496,7 @@ export function MyList({ onNavigate }: MyListProps) {
                 })}
                 {listas.length < MAX_LISTAS && (
                     <button
-                        className={`tab ${focusArea === 'tabs' && tabs[focusedTabIndex] === 'new' ? 'tv-focused' : ''}`}
+                        className={`tab ${noConteudo && focusArea === 'tabs' && tabs[focusedTabIndex] === 'new' ? 'tv-focused' : ''}`}
                         onClick={() => { setSugestaoIndex(0); setCriandoLista(true); }}
                     >
                         <span>＋ Nova lista</span>
@@ -558,7 +560,7 @@ export function MyList({ onNavigate }: MyListProps) {
                 {displayItems.map((item, index) => (
                     <div
                         key={`${item.type}-${item.id}`}
-                        className={`card ${removingId === item.id ? 'removing' : ''} ${focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
+                        className={`card ${removingId === item.id ? 'removing' : ''} ${noConteudo && focusArea === 'items' && safeItemIndex === index ? 'tv-focused' : ''}`}
                         style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
                         onClick={() => openItem(item)}
                     >
@@ -573,11 +575,11 @@ export function MyList({ onNavigate }: MyListProps) {
                         >
                             {(!item.poster || capasQuebradas.has(`${item.type}-${item.id}`)) && (
                                 <div className="poster-placeholder">
-                                    {item.type === 'movie' ? '🎬' : '📺'}
+                                    {item.type === 'movie' ? '🎬' : '🍿'}
                                 </div>
                             )}
                             <div className="card-type">
-                                {item.type === 'movie' ? '🎬' : '📺'}
+                                {item.type === 'movie' ? '🎬' : '🍿'}
                             </div>
                             {/* Na TV o overlay aparece no card em foco (T035), e
                                 os botões não recebem foco do D-pad: cada um leva

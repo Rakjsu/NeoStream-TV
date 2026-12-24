@@ -49,7 +49,7 @@
 .live-panel-empty {
     padding: 48px 24px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--text-muted);
     font-size: 17px;
 }
 
@@ -58,7 +58,7 @@
     justify-content: center;
     padding: 12px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-muted);
     font-size: 13px;
 }
 
@@ -108,7 +108,7 @@
 }
 
 .fav-now-time {
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 14px;
     white-space: nowrap;
 }
@@ -169,7 +169,7 @@
 .sports-channel {
     min-width: 170px;
     max-width: 170px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 15px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -194,7 +194,7 @@
 }
 
 .sports-badge-hint {
-    color: rgba(255, 255, 255, 0.35);
+    color: var(--text-muted);
     font-size: 13px;
     white-space: nowrap;
 }
@@ -228,7 +228,7 @@
 }
 
 .reminder-toast-hint {
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 14px;
     white-space: nowrap;
 }

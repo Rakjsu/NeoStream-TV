@@ -51,7 +51,7 @@
 
 .home-date {
     font-size: 16px;
-    color: rgba(156, 163, 175, 1);
+    color: var(--text-secondary);
     margin-bottom: 6px;
     text-transform: capitalize;
 }
@@ -102,7 +102,7 @@
 
 .home-subtitle {
     font-size: 14px;
-    color: rgba(156, 163, 175, 1);
+    color: var(--text-secondary);
     margin: 0;
 }
 
@@ -139,7 +139,7 @@
 
 .stat-card.tv-focused {
     outline: none;
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .stat-card-live {
@@ -154,7 +154,7 @@
 /* O anel do foco junto da sombra: sozinha, esta regra vinha depois de
    `.stat-card.tv-focused` e trocava o box-shadow inteiro (sem anel) */
 .stat-card-live.tv-focused {
-    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9), 0 20px 40px rgba(239, 68, 68, 0.2);
+    box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(239, 68, 68, 0.2);
 }
 
 .stat-card-vod {
@@ -169,7 +169,7 @@
 /* O anel do foco junto da sombra: sozinha, esta regra vinha depois de
    `.stat-card.tv-focused` e trocava o box-shadow inteiro (sem anel) */
 .stat-card-vod.tv-focused {
-    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9), 0 20px 40px rgba(59, 130, 246, 0.2);
+    box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(59, 130, 246, 0.2);
 }
 
 .stat-card-series {
@@ -184,7 +184,7 @@
 /* O anel do foco junto da sombra: sozinha, esta regra vinha depois de
    `.stat-card.tv-focused` e trocava o box-shadow inteiro (sem anel) */
 .stat-card-series.tv-focused {
-    box-shadow: 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9), 0 20px 40px rgba(139, 92, 246, 0.2);
+    box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(139, 92, 246, 0.2);
 }
 
 .stat-icon {
@@ -240,10 +240,11 @@
     overflow-x: auto;
     overflow-y: visible;
     /* Allow zoom to show above */
-    padding: 14px;
+    padding: 18px;
     /* Padding for zoom overflow: o card de 200x317 cresce 12,7px pra cada
-       lado no scale(1.08) do foco — com 12px a borda de foco seria cortada */
-    margin: -14px;
+       lado no scale(1.08) do foco, mais os 4px do anel: com menos que 17px
+       a borda de foco seria cortada */
+    margin: -18px;
     /* Compensate padding to keep alignment */
     margin-bottom: 8px;
     scrollbar-width: none;
@@ -276,7 +277,8 @@
 
 .content-card.tv-focused {
     outline: none;
-    border-color: rgba(var(--ns-accent-rgb), 0.5);
+    border-color: rgba(var(--ns-accent-rgb), 0.9);
+    box-shadow: var(--ns-focus-ring), 0 15px 40px rgba(0, 0, 0, 0.5);
 }
 
 .card-image {
@@ -370,7 +372,7 @@
 
 .quick-item.tv-focused {
     outline: none;
-    box-shadow: 0 0 0 2px rgba(var(--ns-accent-rgb), 0.5);
+    box-shadow: var(--ns-focus-ring);
 }
 
 .quick-icon {
@@ -393,7 +395,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    color: rgba(156, 163, 175, 0.5);
+    color: var(--text-muted);
     font-size: 16px;
 }
 /* Continuar Assistindo */
@@ -434,7 +436,7 @@
 }
 
 .continue-episode {
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     /* px e não em: 0.85em do título dava 10–12px, conforme a folha que
        ganhava o `.card-title` no bundle */
     font-size: 16px;
@@ -505,7 +507,7 @@
 }
 
 .home-expiry-hint {
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 14px;
     white-space: nowrap;
     margin-left: 18px;
@@ -517,7 +519,7 @@
     /* Texto de apoio lido a 3 metros: piso de 16px (ver tipografia10ft.test.ts). */
     font-size: 16px;
     font-weight: 400;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
 }
 
 /* Falha ao carregar o catálogo (antes a Home só mostrava zeros) */
