@@ -190,6 +190,8 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
     useEffect(() => {
         void Promise.resolve().then(() => {
             profileService.initialize();
+            // Aberto de dentro do app o perfil ativo está aberto; na escolha ninguém digitou o PIN
+            if (!escolhendo) profileService.recarimbarPerfilAtivo();
             refreshProfiles();
             // O foco nasce no último perfil usado: na maioria das noites é só OK
             if (escolhendo) {

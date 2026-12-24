@@ -230,7 +230,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const switchPlaylist = (entry: PlaylistEntry) => {
         if (entry.id === activePlaylistId) return;
         if (playlistService.setActive(entry.id)) {
-            window.location.reload();
+            escolhaDePerfil.recarregar();
         } else {
             setMessage(SEM_ESPACO);
         }
@@ -268,7 +268,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             setMessage(resultado.guardado
                 ? 'Preferências restauradas (as de antes ficaram guardadas como o ponto mais novo). Recarregando…'
                 : 'Preferências restauradas. Recarregando…');
-            setTimeout(() => window.location.reload(), 900);
+            setTimeout(() => escolhaDePerfil.recarregar(), 900);
         }
     };
 
@@ -541,7 +541,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     recarregando.current = true;
                     setResetArmed(false);
                     setMessage(`${result.removed} registro(s) apagados. Recarregando…`);
-                    setTimeout(() => window.location.reload(), 900);
+                    setTimeout(() => escolhaDePerfil.recarregar(), 900);
                 }
             }
             else if (focusZone === 'wrapped') setShowWrapped(true);

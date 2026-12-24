@@ -7,6 +7,7 @@
 
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useFocusZone } from '../contexts/FocusContext';
+import { escolhaDePerfil } from '../services/escolhaDePerfil';
 import './ErrorScreen.css';
 
 interface ErrorScreenProps {
@@ -23,7 +24,7 @@ interface ErrorScreenProps {
 export function ErrorScreen({ icon, title, message, className = '', onRetry }: ErrorScreenProps) {
     const { focusZone, setFocusZone } = useFocusZone();
 
-    const retry = onRetry ?? (() => window.location.reload());
+    const retry = onRetry ?? (() => escolhaDePerfil.recarregar());
 
     useTVNavigation({
         onEnter: retry,
