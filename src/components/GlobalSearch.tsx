@@ -15,7 +15,7 @@ import { VideoPlayer } from './VideoPlayer';
 import { MoviePlayer } from './MoviePlayer';
 import { SeriesQueuePlayer } from './SeriesQueuePlayer';
 import { ContentDetailModal } from './ContentDetailModal';
-import { montarFilaOuAviso, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
+import { montarFilaOuAviso, marcarSerieVista, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './GlobalSearch.css';
 
 interface GlobalSearchProps {
@@ -105,6 +105,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
         } else if (item.kind === 'movie') {
             setPlayingMovie(versaoParaTocar(item.movie));
         } else {
+            marcarSerieVista(item.series.series_id, item.series.last_modified);
             setModalSeries(item.series);
         }
     };

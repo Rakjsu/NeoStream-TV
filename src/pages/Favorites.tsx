@@ -15,7 +15,7 @@ import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { PosterPreguicoso } from '../components/PosterPreguicoso';
-import { montarFilaOuAviso, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
+import { montarFilaOuAviso, marcarSerieVista, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './Favorites.css';
 
 interface FavoritesProps {
@@ -118,6 +118,7 @@ export function Favorites({ onNavigate }: FavoritesProps) {
         if (item.type === 'channel') {
             setPlayingChannel(item);
         } else {
+            if (item.type === 'series') marcarSerieVista(item.id);
             setModalItem(item);
         }
     };

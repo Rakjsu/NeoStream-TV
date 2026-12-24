@@ -14,7 +14,7 @@ import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import { SeriesQueuePlayer } from '../components/SeriesQueuePlayer';
 import { PosterPreguicoso } from '../components/PosterPreguicoso';
-import { montarFilaOuAviso, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
+import { montarFilaOuAviso, marcarSerieVista, type EpisodeQueue, type ContextoDoPlay } from '../services/seriesPlayback';
 import './MyList.css';
 
 interface MyListProps {
@@ -183,6 +183,7 @@ export function MyList({ onNavigate }: MyListProps) {
     // Abrir item: ambos os tipos abrem a ficha (o modal resolve episódios)
     const openItem = (item: WatchLaterItem) => {
         cancelarAbertura();
+        if (item.type === 'series') marcarSerieVista(item.id);
         setModalItem(item);
     };
 
