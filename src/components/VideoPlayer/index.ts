@@ -1,2 +1,2 @@
 export { VideoPlayer } from './VideoPlayer';
-export type { VideoPlayerProps, PlayerChannel } from './VideoPlayer';
+export type { VideoPlayerProps, PlayerChannel, SleepTimer } from './VideoPlayer';

@@ -21,6 +21,7 @@ import {
     type SubtitleSize,
 } from '../../services/playerPrefs';
 import { logWarning } from '../../services/diagnostics';
+import { burnIn } from '../../services/burnIn';
 import './VideoPlayer.css';
 
 export interface PlayerChannel {
@@ -34,6 +35,13 @@ export interface VideoPlayerProps {
     src: string;
     title?: string;
     poster?: string;
+    /**
+     * Logo do canal, para o que não tem imagem de cena (ao vivo e arquivo de
+     * programa). Sem esta prop, no ao vivo o `poster` é tratado como logo.
+     * Nunca vira o poster do <video>: esticado até a tela cheia escondia o
+     * "Carregando..." e, com fundo branco, deixava a sala toda branca.
+     */
+    logo?: string;
     onClose?: () => void;
     isLive?: boolean;
     autoPlay?: boolean;
@@ -48,6 +56,8 @@ export interface VideoPlayerProps {
     liveEpg?: { now: EpgProgram | null; next: EpgProgram | null } | null;
     /** Lista de canais pro zapping (CH+/CH−, dígitos e overlay 📺) */
     channelList?: PlayerChannel[];
+    /** Variantes (FHD/HD/SD) que a lista agrupada esconde: o número digitado também as acha */
+    variantesDaLista?: PlayerChannel[];
     currentChannelId?: number;
     onSwitchChannel?: (streamId: number) => void;
     /** Chave pra lembrar a proporção por conteúdo (ex.: "live-123") */
@@ -67,6 +77,7 @@ export interface VideoPlayerProps {
      * "emendar o próximo episódio" das Configurações — que é sobre SÉRIES.
      * A fila de catch-up passa `true`: é ela que devolve o usuário ao AO VIVO
      * quando alcança o programa no ar, e isso não pode depender daquela opção.
+     * O "Ainda está assistindo?" continua valendo: protege a TV esquecida ligada.
      */
     autoAdvance?: boolean;
     /**
@@ -87,10 +98,25 @@ export interface VideoPlayerProps {
      * episódio), e um contador interno voltaria a zero toda vez.
      */
     autoAdvanceCountRef?: React.MutableRefObject<number>;
+    /**
+     * Timer de dormir guardado FORA do player (valor + função, como o contador
+     * acima): o remount por episódio, a fila do arquivo e o voltar ao vivo
+     * apagavam o estado interno. Quem passa limpa ao fechar o player. Sem
+     * `onSleepTimerChange` o player guarda o timer sozinho.
+     */
+    sleepTimer?: SleepTimer | null;
+    onSleepTimerChange?: (timer: SleepTimer | null) => void;
 }
 
-// Control buttons: close, prev, play, next, options, channels, sleep, aspect
-type ControlButton = 'close' | 'prev' | 'play' | 'golive' | 'next' | 'options' | 'channels' | 'sleep' | 'aspect';
+/** `ate`: instante do vencimento; `escolha`: posição em SLEEP_CHOICES (o botão segue o ciclo). */
+export interface SleepTimer {
+    ate: number;
+    escolha: number;
+}
+
+// Botões da fileira de setas: prev, play, next, options, channels, sleep, aspect.
+// O ✕ não entra: a saída no controle é o Voltar (T123)
+type ControlButton = 'prev' | 'play' | 'golive' | 'next' | 'options' | 'channels' | 'sleep' | 'aspect';
 // 'seekbar' = barra de progresso focada (seek por D-pad, item 37)
 type PlayerFocus = 'controls' | 'menu' | 'zap-list' | 'seekbar';
 // Uma tela por vez; 'root' lista as seções (item 39/40/41/48)
@@ -113,6 +139,11 @@ const RESUME_REWIND_SECONDS = 5;
 // Episódios emendados sem NENHUM toque no controle antes de perguntar (item 51)
 const AUTO_EPISODE_LIMIT = 3;
 const STILL_WATCHING_TIMEOUT_MS = 90000;
+// Pausado (ou parado no último quadro) a TV volta a poder descansar a tela
+// depois disto: alguns minutos dão tempo de ir à cozinha sem perder a imagem
+const PAUSA_SEGURA_DESCANSO_MS = 3 * 60 * 1000;
+// Fim de filme/episódio sem próximo: avisa e fecha sozinho depois disto
+const FIM_FECHA_MS = 10000;
 const DIGIT_TIMEOUT_MS = 1400;
 /** Posição na lista do canal de número `num` (-1 se não há). Coerção: muitos
  *  painéis Xtream mandam num como string no JSON. */
@@ -120,7 +151,10 @@ const indiceDoNumero = (lista: PlayerChannel[] | undefined, num: number) =>
     lista ? lista.findIndex(c => Number(c.num) === num) : -1;
 // CH+/CH− acumulam; a troca sai uma vez, quando a tecla assenta (T002)
 const ZAP_COMMIT_MS = 600;
-const ZAP_WINDOW = 9; // linhas visíveis no overlay de zapping
+const ZAP_WINDOW = 12; // linhas visíveis no overlay de zapping (cabe a 100% e a 130%)
+const AVISO_NUMERO_MS = 1500;
+// Barra de progresso focada sem pulo pendente e sem tecla: devolve o foco e deixa a barra sumir
+const SEEKBAR_OCIOSA_MS = 6000;
 
 // Mensagem acionável por causa (R1 item 45)
 const CAUSE_MESSAGES: Record<string, string> = {
@@ -198,6 +232,15 @@ function holdSystemScreenSaver(hold: boolean): void {
     }
 }
 
+/** Logo do canal: se a imagem não carrega, cai no 📺/📻 em vez do ícone de imagem quebrada. */
+function LogoCanal({ src, alt, className, classeVazio, vazio }: {
+    src?: string; alt: string; className: string; classeVazio: string; vazio: string;
+}) {
+    const [quebrada, setQuebrada] = useState<string | null>(null);
+    if (!src || quebrada === src) return <div className={classeVazio}>{vazio}</div>;
+    return <img key={src} decoding="async" className={className} src={src} alt={alt} onError={() => setQuebrada(src)} />;
+}
+
 function formatClock(ms: number): string {
     const d = new Date(ms);
     return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
@@ -227,6 +270,7 @@ export function VideoPlayer({
     src,
     title,
     poster,
+    logo,
     onClose,
     isLive = false,
     autoPlay = false,
@@ -239,6 +283,7 @@ export function VideoPlayer({
     contentType = 'movie',
     liveEpg,
     channelList,
+    variantesDaLista,
     currentChannelId,
     onSwitchChannel,
     contentKey,
@@ -246,6 +291,8 @@ export function VideoPlayer({
     onRequestPauseLive,
     isRadio = false,
     autoAdvanceCountRef,
+    sleepTimer,
+    onSleepTimerChange,
     navEnabled = true,
     autoAdvance,
     isOverlayOwner = false
@@ -268,6 +315,9 @@ export function VideoPlayer({
 
     const isLiveContent = isLive || contentType === 'live';
     const canZap = isLiveContent && !!channelList?.length && !!onSwitchChannel;
+    // Logo do canal (ao vivo ou arquivo): vai para a tela de carregando e o modo
+    // rádio, nunca para o poster do <video>
+    const logoDoCanal = isRadio ? undefined : (logo ?? (isLiveContent ? poster : undefined));
 
     // Toda a reconexão (backoff, vigia, pausa da pessoa, replay, standby, rede)
     // mora em services/reconexao.ts; o player só traduz sensores em eventos.
@@ -320,6 +370,8 @@ export function VideoPlayer({
     const localAutoAdvanceRef = useRef(0);
     const autoAdvanceRef = autoAdvanceCountRef ?? localAutoAdvanceRef;
     const [stillWatching, setStillWatching] = useState(false);
+    // Acabou um filme/episódio sem próximo item: avisa e fecha sozinho
+    const [fimAviso, setFimAviso] = useState(false);
 
     // Zapping (live)
     const [digitBuffer, setDigitBuffer] = useState('');
@@ -372,9 +424,19 @@ export function VideoPlayer({
         : null;
 
     // Sleep timer
-    const [sleepChoiceIndex, setSleepChoiceIndex] = useState(0);
-    const [sleepUntil, setSleepUntil] = useState<number | null>(null);
-    const [sleepRemainingMin, setSleepRemainingMin] = useState<number | null>(null);
+    const [sleepLocal, setSleepLocal] = useState<SleepTimer | null>(null);
+    const sleep = onSleepTimerChange ? (sleepTimer ?? null) : sleepLocal;
+    const sleepChoiceIndex = sleep?.escolha ?? 0;
+    const sleepUntil = sleep?.ate ?? null;
+    // Função em ref: o pai pode passar uma função nova a cada render e isso
+    // não pode reiniciar o tique do timer
+    const setSleepRef = useRef<(t: SleepTimer | null) => void>(setSleepLocal);
+    useEffect(() => {
+        setSleepRef.current = onSleepTimerChange ?? setSleepLocal;
+    }, [onSleepTimerChange]);
+    // Remontado com o timer já armado (próximo episódio): o rótulo nasce certo
+    const [sleepRemainingMin, setSleepRemainingMin] = useState<number | null>(() =>
+        sleepTimer ? Math.max(1, Math.ceil((sleepTimer.ate - Date.now()) / 60000)) : null);
 
     // Proporção/zoom (lembrada por conteúdo quando contentKey existe)
     const [aspectMode, setAspectMode] = useState<AspectMode>(() =>
@@ -385,9 +447,23 @@ export function VideoPlayer({
     // derivados do conteúdo precisam resetar aqui, no render (padrão React
     // de ajuste durante render; effect com setState síncrono é proibido).
     const [lastSrc, setLastSrc] = useState(src);
+    // Logo e nome na tela de carregando só até a primeira imagem desta fonte:
+    // engasgo no meio do programa mostra só o anel, sem cobrir a cena
+    const [jaTocou, setJaTocou] = useState(false);
     if (src !== lastSrc) {
         setLastSrc(src);
-        if (canZap && title) setZapBanner({ num: channelList?.find(c => c.stream_id === currentChannelId)?.num, name: title });
+        setJaTocou(false);
+        // O botão Voltar ao vivo some com a troca: o foco volta ao play de verdade
+        setFocusedControl(prev => prev === 'golive' ? 'play' : prev);
+        if (canZap && title) {
+            // O número é o do canal que abriu (o id vem no contentKey), não o do representante
+            // do grupo. Nome é só a reserva: há canais diferentes com o mesmo nome
+            const todos = [...(channelList ?? []), ...(variantesDaLista ?? [])];
+            const dono = todos.find(c => `live-${c.stream_id}` === contentKey)
+                ?? todos.find(c => c.stream_id === currentChannelId && c.name === title)
+                ?? todos.find(c => c.name === title);
+            setZapBanner({ num: dono?.num, name: title });
+        }
         setLoading(true);
         setDigitBuffer('');
         setAspectMode(contentKey ? aspectPrefs.get(contentKey) : 'original');
@@ -499,6 +575,7 @@ export function VideoPlayer({
             // `playing`/`loadedmetadata` do vídeo antigo seriam tomados pela carga nova
             recarregar: () => {
                 setLoading(true);
+                setJaTocou(false);
                 const video = videoRef.current;
                 video?.pause();
                 cleanup();
@@ -573,21 +650,43 @@ export function VideoPlayer({
         return () => clearInterval(interval);
     }, [isLiveContent, hlsRef]);
 
-    // Segura o screensaver do sistema enquanto o player existe (R1 item 77)
+    // Segura o screensaver do sistema enquanto TOCA (R1 item 77). Pausado ou
+    // parado no último quadro, solta depois de uma folga: o filme que acabou
+    // (ou a pausa esquecida) deixava a TV a noite no mesmo quadro.
+    // Rádio tocando já deixa `playing` verdadeiro (o som sai do mesmo <video>);
+    // carregando e reconectando contam só se a pessoa quer tocar: pausa
+    // esquecida num "Carregando" mudo, ou rádio pausada/caída, tem de soltar.
+    const tocandoDeVerdade = playing || mostraPausa ||
+        ((loading || reconnecting) && !error && vista.quer === 'tocar');
     useEffect(() => {
-        holdSystemScreenSaver(true);
-        // Marca pro CSS: o anti burn-in (item 78) escurece a interface parada,
-        // mas não pode escurecer o que a pessoa está assistindo
-        document.documentElement.dataset.playing = '1';
+        if (tocandoDeVerdade) {
+            holdSystemScreenSaver(true);
+            // Marca pro CSS: o anti burn-in (item 78) escurece a interface parada,
+            // mas não pode escurecer o que a pessoa está assistindo
+            document.documentElement.dataset.playing = '1';
+            return;
+        }
+        const timeout = setTimeout(() => {
+            holdSystemScreenSaver(false);
+            delete document.documentElement.dataset.playing;
+        }, PAUSA_SEGURA_DESCANSO_MS);
+        return () => clearTimeout(timeout);
+    }, [tocandoDeVerdade]);
+
+    // `data-player` = existe player aberto (o CSS segura as animações de trás
+    // dele); `data-playing` acima é só o tocar de verdade
+    useEffect(() => {
+        document.documentElement.dataset.player = '1';
         return () => {
             holdSystemScreenSaver(false);
             delete document.documentElement.dataset.playing;
+            delete document.documentElement.dataset.player;
         };
     }, []);
 
     // Build list of available control buttons
     const getControlButtons = useCallback((): ControlButton[] => {
-        const buttons: ControlButton[] = ['close'];
+        const buttons: ControlButton[] = [];
         if (canGoPrevious && onPreviousEpisode) buttons.push('prev');
         buttons.push('play');
         if (isLiveContent && isBehindLive) buttons.push('golive');
@@ -600,6 +699,9 @@ export function VideoPlayer({
         buttons.push('aspect');
         return buttons;
     }, [canGoPrevious, canGoNext, onPreviousEpisode, onNextEpisode, canZap, isLiveContent, isBehindLive]);
+    // Voltar ao vivo some quando o canal alcança o vivo: o foco guardado nele
+    // virava o OK que deixava o play aceso e mandava ao vivo na pausa seguinte
+    if (focusedControl === 'golive' && !getControlButtons().includes('golive')) setFocusedControl('play');
 
     // ----- Zapping helpers (live) -----
     const currentChannelIndex = useMemo(() => {
@@ -655,7 +757,22 @@ export function VideoPlayer({
         };
     }, []);
 
-    // Digit-jump: número digitado vira canal após pequena pausa
+    // Número que não existe: o OSD diz isso por um instante em vez de sumir calado
+    const [avisoNumero, setAvisoNumero] = useState<string | null>(null);
+    useEffect(() => {
+        if (!avisoNumero) return;
+        const timeout = setTimeout(() => setAvisoNumero(null), AVISO_NUMERO_MS);
+        return () => clearTimeout(timeout);
+    }, [avisoNumero]);
+
+    // Variante escondida que o OK vai abrir. Vive o mesmo tempo que o aviso na
+    // tela (fica aceso até a próxima tecla): o OK nunca troca por algo que a
+    // pessoa não está vendo
+    const [variantePendente, setVariantePendente] = useState<{ id: number; texto: string } | null>(null);
+
+    // Digit-jump: número digitado vira canal após pequena pausa. Na lista
+    // agrupada o canal pode ser uma variante escondida (FHD/HD/SD): a troca
+    // por id funciona do mesmo jeito, só a linha da lista não existe.
     useEffect(() => {
         if (!digitBuffer) return;
         if (digitTimeoutRef.current) clearTimeout(digitTimeoutRef.current);
@@ -664,12 +781,24 @@ export function VideoPlayer({
             const num = Number(digitBuffer);
             setDigitBuffer('');
             const index = indiceDoNumero(channelList, num);
-            if (index < 0) return;
+            const naLista = playerFocusRef.current === 'zap-list';
+            const variante = index < 0 ? indiceDoNumero(variantesDaLista, num) : -1;
+            if (index < 0 && variante < 0) {
+                setAvisoNumero(`Canal ${num} não está nesta lista`);
+                return;
+            }
+            if (naLista && index < 0) {
+                // Variante escondida pelo agrupamento: não há linha para acender,
+                // então o OK seguinte troca para ela (T004: quem troca é o OK)
+                const v = variantesDaLista![variante];
+                setVariantePendente({ id: v.stream_id, texto: `Canal ${num}, ${v.name}: OK troca` });
+                return;
+            }
             // Com a lista 📺 aberta o número só leva o FOCO ao canal (T004):
             // quem troca continua sendo o OK. Abrir/fechar a lista zera o
             // buffer, então o modo lido aqui é o mesmo de quando se digitou.
-            if (playerFocusRef.current === 'zap-list') setZapIndex(index);
-            else onSwitchChannel?.(channelList![index].stream_id);
+            if (naLista) setZapIndex(index);
+            else onSwitchChannel?.((index >= 0 ? channelList![index] : variantesDaLista![variante]).stream_id);
         }, DIGIT_TIMEOUT_MS);
         return () => {
             if (digitTimeoutRef.current) {
@@ -677,7 +806,7 @@ export function VideoPlayer({
                 digitTimeoutRef.current = null;
             }
         };
-    }, [digitBuffer, channelList, onSwitchChannel]);
+    }, [digitBuffer, channelList, variantesDaLista, onSwitchChannel]);
 
     // Teclas extras do controle: CH+/CH− (427/428, PageUp/PageDown) e dígitos.
     // Na camada de controles elas zapeiam; na lista 📺 elas só movem o foco da
@@ -706,12 +835,23 @@ export function VideoPlayer({
 
     useEffect(() => {
         if (!showControls) return;
+        // Barra focada sem pulo pendente: espera mais e depois devolve o foco aos
+        // botões e esconde. Esconder logo deixaria o seek às cegas; nunca esconder
+        // deixava a imagem parada por horas num painel OLED (item 23)
+        const naBarra = playerFocusRef.current === 'seekbar';
         const timeout = setTimeout(() => {
-            // Esconder a barra com ela FOCADA deixaria o seek às cegas
-            if (playing && !menu && playerFocusRef.current !== 'seekbar') {
-                setShowControls(false);
+            if (!playing || menu) return;
+            if (playerFocusRef.current === 'seekbar') {
+                if (seekTargetRef.current != null) {
+                    // Pulo ainda pendente: esconder agora o deixaria às cegas, mas sair
+                    // sem rearmar prendia a barra na frente do filme para sempre
+                    setActivityTick(tick => tick + 1);
+                    return;
+                }
+                setPlayerFocus('controls');
             }
-        }, 3000);
+            setShowControls(false);
+        }, naBarra ? SEEKBAR_OCIOSA_MS : 3000);
         return () => clearTimeout(timeout);
     }, [showControls, playing, menu, activityTick]);
     useEffect(() => {
@@ -724,6 +864,7 @@ export function VideoPlayer({
         const ultimo = channelList!.length - 1;
         const paginarLista = (passo: number) => {
             setDigitBuffer('');
+            setVariantePendente(null);
             setZapIndex(prev => Math.max(0, Math.min(ultimo, prev + passo)));
         };
         const handleExtraKeys = (event: KeyboardEvent) => {
@@ -732,14 +873,14 @@ export function VideoPlayer({
             const key = event.key || String(event.keyCode);
             const code = event.keyCode;
 
-            if (key === 'MediaChannelUp' || code === 427 || key === 'PageUp' || code === 33) {
+            if (key === 'MediaChannelUp' || key === 'ChannelUp' || code === 427 || key === 'PageUp' || code === 33) {
                 event.preventDefault();
                 // Trocar de canal reexibe a barra: sem isso o usuário zapeava
                 // sem nenhuma pista de onde tinha caído
                 resetHideControlsTimer();
                 if (foco === 'zap-list') paginarLista(-ZAP_WINDOW);
                 else nudgeZap(-1);
-            } else if (key === 'MediaChannelDown' || code === 428 || key === 'PageDown' || code === 34) {
+            } else if (key === 'MediaChannelDown' || key === 'ChannelDown' || code === 428 || key === 'PageDown' || code === 34) {
                 event.preventDefault();
                 resetHideControlsTimer();
                 if (foco === 'zap-list') paginarLista(ZAP_WINDOW);
@@ -749,6 +890,8 @@ export function VideoPlayer({
                 // Digitar um número muda de ideia: o CH± pendente não sai
                 cancelZap();
                 const digit = /^[0-9]$/.test(key) ? key : String(code >= 96 ? code - 96 : code - 48);
+                setAvisoNumero(null);
+                setVariantePendente(null);
                 setDigitBuffer(prev => (prev + digit).slice(0, 4));
             }
         };
@@ -761,9 +904,34 @@ export function VideoPlayer({
     // interval — nunca no corpo do effect (regra react-hooks/set-state-in-effect).
     useEffect(() => {
         if (!sleepUntil) return;
+        const descartar = () => {
+            setSleepRef.current(null);
+            setSleepRemainingMin(null);
+        };
+        // A TV desligada/suspensa não é a pessoa dormindo no filme: o timer que
+        // venceu ENQUANTO o app estava escondido é de outra noite e é descartado
+        // na volta, sem fechar nada. O que não venceu continua valendo a hora.
+        let escondeu = false;
+        const aoMudarVisibilidade = () => {
+            if (document.visibilityState === 'hidden') {
+                escondeu = true;
+                return;
+            }
+            escondeu = false;
+            const remaining = sleepUntil - Date.now();
+            if (remaining <= 0) descartar();
+            else setSleepRemainingMin(Math.ceil(remaining / 60000));
+        };
+        document.addEventListener('visibilitychange', aoMudarVisibilidade);
         const interval = setInterval(() => {
+            if (document.visibilityState === 'hidden') return;
             const remaining = sleepUntil - Date.now();
             if (remaining <= 0) {
+                // O tique pode chegar antes do evento de volta
+                if (escondeu) {
+                    descartar();
+                    return;
+                }
                 // Quem liga o timer vai dormir: só pausar deixava a TV a noite
                 // inteira num quadro congelado, com o screensaver do sistema
                 // segurado pelo app e o anti burn-in (theme.css) barrado pelo
@@ -774,22 +942,22 @@ export function VideoPlayer({
                 enviar({ tipo: 'pessoa_pausa', replayUrl: null });
                 videoRef.current?.pause();
                 holdSystemScreenSaver(false);
-                setSleepUntil(null);
-                setSleepChoiceIndex(0);
-                setSleepRemainingMin(null);
+                descartar();
                 handleCloseRef.current?.();
             } else {
                 setSleepRemainingMin(Math.ceil(remaining / 60000));
             }
         }, 15000);
-        return () => clearInterval(interval);
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', aoMudarVisibilidade);
+        };
     }, [sleepUntil, enviar]);
 
     const cycleSleep = useCallback(() => {
         const nextIndex = (sleepChoiceIndex + 1) % SLEEP_CHOICES.length;
-        setSleepChoiceIndex(nextIndex);
         const minutes = SLEEP_CHOICES[nextIndex];
-        setSleepUntil(minutes ? Date.now() + minutes * 60000 : null);
+        setSleepRef.current(minutes ? { ate: Date.now() + minutes * 60000, escolha: nextIndex } : null);
         setSleepRemainingMin(minutes ?? null);
     }, [sleepChoiceIndex]);
 
@@ -819,12 +987,14 @@ export function VideoPlayer({
     // digit-jump desarma a pausa quando o buffer esvazia.
     const openZapList = useCallback(() => {
         setDigitBuffer('');
+        setVariantePendente(null);
         setPlayerFocus('zap-list');
         setZapIndex(currentChannelIndex >= 0 ? currentChannelIndex : 0);
     }, [currentChannelIndex]);
 
     const closeZapList = useCallback(() => {
         setDigitBuffer('');
+        setVariantePendente(null);
         setPlayerFocus('controls');
     }, []);
 
@@ -890,26 +1060,78 @@ export function VideoPlayer({
 
     // Auto go to next episode when video ends
     useEffect(() => {
-        if (!videoRef.current || !onNextEpisode || !canGoNext) return;
-
         const video = videoRef.current;
+        if (!video) return;
         const handleEnded = () => {
             // Emendar o próximo é opcional (item 66); o botão ⏭ continua valendo.
             // Lido AQUI (não no render) pra não ler localStorage durante o render.
-            const emendar = autoAdvance ?? playbackPrefs.get().autoNextEpisode;
-            if (!emendar) return;
+            const emendar = !!onNextEpisode && canGoNext && (autoAdvance ?? playbackPrefs.get().autoNextEpisode);
+            if (!emendar) {
+                // Filme ou último episódio: ninguém emenda, e o último quadro
+                // ficaria na tela por horas. Canal ao vivo e replay da pausa
+                // também podem dar 'ended', e ali o certo NÃO é fechar
+                // Com próximo episódio (emendar desligado) o ⏭ segue à mão e a
+                // folga do descanso de tela já cuida do último quadro.
+                if (!isLiveContent && !(onNextEpisode && canGoNext)) setFimAviso(true);
+                return;
+            }
             autoAdvanceRef.current += 1;
             if (autoAdvanceRef.current >= AUTO_EPISODE_LIMIT) {
                 // Não emenda: pergunta e para de consumir banda até responder
                 setStillWatching(true);
                 return;
             }
-            onNextEpisode();
+            onNextEpisode?.();
         };
 
         video.addEventListener('ended', handleEnded);
         return () => video.removeEventListener('ended', handleEnded);
-    }, [onNextEpisode, canGoNext, autoAdvanceRef, autoAdvance]);
+    }, [onNextEpisode, canGoNext, autoAdvanceRef, autoAdvance, isLiveContent]);
+
+    // Avisou o fim: fecha em ~10 s. Acorda a tela antes: sem tecla, o anti
+    // burn-in já teria escurecido a página que volta (o data-playing sai junto)
+    useEffect(() => {
+        if (!fimAviso) return;
+        const timeout = setTimeout(() => {
+            burnIn.acordar();
+            handleCloseRef.current?.();
+        }, FIM_FECHA_MS);
+        return () => clearTimeout(timeout);
+    }, [fimAviso]);
+
+    // Qualquer tecla cancela o aviso (e só cancela). Tecla segurada manda
+    // repetições da mesma pressão: continuam engolidas até a próxima pressão
+    // ou o keyup, como no burnIn. Com o aviso de lembrete por cima
+    // (teclasAtivas falso) a tecla é dele: cancela sem engolir.
+    const pararDeEngolirRef = useRef<(() => void) | null>(null);
+    useEffect(() => () => pararDeEngolirRef.current?.(), []);
+    useEffect(() => {
+        if (!fimAviso) return;
+        const cancelar = (e: Event) => {
+            setFimAviso(false);
+            if (!teclasAtivas) return;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            const engolir = (ev: Event) => {
+                if (ev.type === 'keydown' && (ev as KeyboardEvent).repeat) {
+                    ev.stopImmediatePropagation();
+                    ev.preventDefault();
+                    return;
+                }
+                parar();
+            };
+            const parar = () => {
+                window.removeEventListener('keydown', engolir, true);
+                window.removeEventListener('keyup', engolir, true);
+                pararDeEngolirRef.current = null;
+            };
+            window.addEventListener('keydown', engolir, true);
+            window.addEventListener('keyup', engolir, true);
+            pararDeEngolirRef.current = parar;
+        };
+        window.addEventListener('keydown', cancelar, true);
+        return () => window.removeEventListener('keydown', cancelar, true);
+    }, [fimAviso, teclasAtivas]);
 
     // Sem resposta = a TV ficou ligada sozinha: fecha o player
     useEffect(() => {
@@ -956,7 +1178,10 @@ export function VideoPlayer({
             }
         };
         const handleWaiting = () => setLoading(true);
-        const handlePlaying = () => setLoading(false);
+        const handlePlaying = () => {
+            setLoading(false);
+            setJaTocou(true);
+        };
         const handleCanPlay = () => setLoading(false);
 
         video.addEventListener('play', handlePlay);
@@ -1125,10 +1350,16 @@ export function VideoPlayer({
                 handleClose();
             } else if (key === 'MediaRewind' || code === 412) {
                 event.preventDefault();
-                if (!isLiveContent) nudgeSeek(-1);
+                if (!isLiveContent) {
+                    nudgeSeek(-1);
+                    if (playerFocusRef.current === 'seekbar') resetHideControlsTimer();
+                }
             } else if (key === 'MediaFastForward' || code === 417) {
                 event.preventDefault();
-                if (!isLiveContent) nudgeSeek(1);
+                if (!isLiveContent) {
+                    nudgeSeek(1);
+                    if (playerFocusRef.current === 'seekbar') resetHideControlsTimer();
+                }
             } else if (key === 'MediaTrackNext' || code === 10233) {
                 event.preventDefault();
                 if (canGoNext) onNextEpisode?.();
@@ -1308,6 +1539,12 @@ export function VideoPlayer({
         }
     }
 
+    // A lista rola com o foco: linha fora da janela é escolha às cegas
+    useEffect(() => {
+        if (!menu) return;
+        containerRef.current?.querySelector('.quality-menu-item.focused')?.scrollIntoView?.({ block: 'nearest' });
+    }, [menu, menuIndex]);
+
     const MENU_TITLES: Record<MenuId, string> = {
         root: 'Opções',
         quality: 'Qualidade',
@@ -1318,10 +1555,8 @@ export function VideoPlayer({
 
     // Execute focused control action
     const executeControlAction = useCallback(() => {
-        switch (focusedControl) {
-            case 'close':
-                handleClose();
-                break;
+        // Foco órfão (o botão sumiu, ex.: golive) age como o play
+        switch (getControlButtons().includes(focusedControl) ? focusedControl : 'play') {
             case 'prev':
                 onPreviousEpisode?.();
                 break;
@@ -1347,7 +1582,7 @@ export function VideoPlayer({
                 cycleAspect();
                 break;
         }
-    }, [focusedControl, handleClose, onPreviousEpisode, togglePlay, onNextEpisode, openMenu, openZapList, cycleSleep, cycleAspect, seekToLive]);
+    }, [focusedControl, getControlButtons, onPreviousEpisode, togglePlay, onNextEpisode, openMenu, openZapList, cycleSleep, cycleAspect, seekToLive]);
 
     // TV Navigation handler
     const handleNavigate = useCallback((direction: 'up' | 'down' | 'left' | 'right') => {
@@ -1361,6 +1596,8 @@ export function VideoPlayer({
 
         if (playerFocus === 'zap-list') {
             const total = channelList?.length || 0;
+            // Qualquer seta (mesmo na ponta, sem mudar a linha) cancela o "OK troca"
+            setVariantePendente(null);
             // Voltar pro D-pad descarta um número digitado (T004): sem isso o
             // foco seria puxado pro número segundos depois de o usuário andar
             if (direction === 'up' || direction === 'down') setDigitBuffer('');
@@ -1399,7 +1636,7 @@ export function VideoPlayer({
             if (direction === 'left' || direction === 'right') {
                 const buttons = getControlButtons();
                 // Botão focado pode ter sumido (ex.: golive após voltar ao
-                // vivo) — reancora no play em vez de cair no índice 0 (close)
+                // vivo) — reancora no play em vez de cair no índice 0
                 const rawIndex = buttons.indexOf(focusedControl);
                 const currentIndex = rawIndex === -1 ? buttons.indexOf('play') : rawIndex;
                 if (direction === 'left') {
@@ -1408,19 +1645,6 @@ export function VideoPlayer({
                 } else {
                     const newIndex = Math.min(buttons.length - 1, currentIndex + 1);
                     setFocusedControl(buttons[newIndex]);
-                }
-            }
-            // Seek with left/right when on play button
-            if (focusedControl === 'play') {
-                if (direction === 'left') {
-                    // Only seek if already at leftmost position
-                    const buttons = getControlButtons();
-                    const currentIndex = buttons.indexOf(focusedControl);
-                    if (currentIndex === 0 || (currentIndex === 1 && buttons[0] === 'close')) {
-                        // Don't seek, just navigate
-                    }
-                } else if (direction === 'right') {
-                    // Don't seek, just navigate
                 }
             }
         }
@@ -1441,6 +1665,17 @@ export function VideoPlayer({
             tentarDeNovo();
             return;
         }
+        // Número + OK na barra: o OK confirma o número agora, como na lista de
+        // canais. Pausar o canal por baixo deixava 'Pausado' junto do aviso
+        if (playerFocus === 'controls' && digitBuffer) {
+            const num = Number(digitBuffer);
+            const index = indiceDoNumero(channelList, num);
+            const variante = index < 0 ? indiceDoNumero(variantesDaLista, num) : -1;
+            setDigitBuffer('');
+            if (index < 0 && variante < 0) setAvisoNumero(`Canal ${num} não está nesta lista`);
+            else onSwitchChannel?.((index >= 0 ? channelList![index] : variantesDaLista![variante]).stream_id);
+            return;
+        }
         // Com a barra escondida, o primeiro OK só TRAZ os controles de volta.
         // Executar o botão que por acaso estava focado fechava o player na
         // cara de quem só queria ver a barra.
@@ -1455,24 +1690,36 @@ export function VideoPlayer({
             // linha acesa: quem digita 33 e aperta OK quer o 33. Número que
             // não existe só some — trocar pra linha acesa seria um canal que
             // ninguém pediu.
-            const alvo = digitBuffer ? indiceDoNumero(channelList, Number(digitBuffer)) : zapIndex;
+            const num = Number(digitBuffer);
+            const alvo = digitBuffer ? indiceDoNumero(channelList, num) : zapIndex;
+            // Variante escondida pelo agrupamento: digitada agora ou já avisada
+            const idVariante = digitBuffer
+                ? (alvo < 0 ? variantesDaLista?.[indiceDoNumero(variantesDaLista, num)]?.stream_id ?? null : null)
+                : variantePendente?.id ?? null;
+            if (digitBuffer && alvo < 0 && idVariante == null) setAvisoNumero(`Canal ${num} não está nesta lista`);
             setDigitBuffer('');
             const channel = channelList?.[alvo];
-            if (channel) {
+            if (idVariante != null) {
+                setVariantePendente(null);
+                onSwitchChannel?.(idVariante);
+                closeZapList();
+            } else if (channel) {
                 onSwitchChannel?.(channel.stream_id);
                 closeZapList();
             }
         } else if (playerFocus === 'menu') {
             menuEntries[menuIndex]?.run();
         } else if (playerFocus === 'seekbar') {
-            // OK confirma o pulo pendente; sem pulo, é play/pause
-            if (seekTargetRef.current != null) commitSeek();
-            else togglePlay();
+            // OK confirma o pulo pendente e devolve o foco aos botões, como diz a
+            // dica. Deixá-lo na barra mantinha os controles na frente do filme
+            // para sempre e fazia o OK seguinte pausar sem a pessoa ver o botão
+            commitSeek();
+            setPlayerFocus('controls');
         } else {
             executeControlAction();
         }
     }, [playerFocus, menuIndex, menuEntries, executeControlAction, resetHideControlsTimer,
-        channelList, zapIndex, onSwitchChannel, closeZapList, commitSeek, togglePlay, digitBuffer,
+        channelList, variantesDaLista, variantePendente, zapIndex, onSwitchChannel, closeZapList, commitSeek, digitBuffer,
         stillWatching, confirmStillWatching, showControls, error, tentarDeNovo]);
 
     const handleBack = useCallback(() => {
@@ -1555,16 +1802,44 @@ export function VideoPlayer({
         return level?.label || 'Auto';
     };
 
+    // Com a lista 📺 aberta o título e a barra saem do desenho (sem mexer em
+    // showControls): ficavam por cima da lista e cada seta os reacendia
+    const barraVisivel = showControls && playerFocus !== 'zap-list';
+    // Um só foco aceso: com a tela de erro o OK é "Tentar de novo"
+    const focoEfetivo: ControlButton = getControlButtons().includes(focusedControl) ? focusedControl : 'play';
+    const botaoFocado = (botao: ControlButton) => focoEfetivo === botao && playerFocus === 'controls' && !error;
+    // Arquivo da TV ao vivo: ⏮/⏭ levam a outro programa do canal, não a episódio
+    const ehArquivoDoCanal = !!logo || !!contentKey?.startsWith('live-');
+    const etiquetaDoBotao = (botao: ControlButton): string => {
+        switch (botao) {
+            case 'prev': return ehArquivoDoCanal ? 'Programa anterior' : 'Episódio anterior';
+            case 'play': return mostraPausa ? 'Pausar' : 'Reproduzir';
+            case 'golive': return 'Voltar ao vivo';
+            case 'next': return ehArquivoDoCanal ? 'Próximo programa' : 'Próximo episódio';
+            case 'options': {
+                const itens = [
+                    qualityLevels.length > 0 && 'qualidade',
+                    audioTracks.length > 1 && 'áudio',
+                    subtitleTracks.length > 0 && 'legendas',
+                ].filter(Boolean);
+                return itens.length ? `Opções: ${itens.join(', ')}` : 'Opções';
+            }
+            case 'channels': return 'Lista de canais';
+            case 'sleep': return `Timer de desligamento: ${sleepRemainingMin != null ? `${sleepRemainingMin} min` : 'desligado'}`;
+            case 'aspect': return `Proporção da imagem: ${ASPECT_LABELS[aspectMode]}`;
+        }
+    };
+
     return (
         <div
             ref={containerRef}
             className="video-player-container"
             onMouseMove={resetHideControlsTimer}
         >
-            {/* Close Button */}
-            {onClose && showControls && (
+            {/* Só mouse: o ✕ não está na fileira de setas, a saída no controle é o Voltar */}
+            {onClose && barraVisivel && (
                 <button
-                    className={`video-player-close ${focusedControl === 'close' && playerFocus === 'controls' ? 'focused' : ''}`}
+                    className="video-player-close"
                     onClick={handleClose}
                     aria-label="Fechar o player"
                 >
@@ -1573,7 +1848,7 @@ export function VideoPlayer({
             )}
 
             {/* Title */}
-            {title && showControls && (
+            {title && barraVisivel && (
                 <div className="video-player-title">{title}</div>
             )}
 
@@ -1584,19 +1859,17 @@ export function VideoPlayer({
                 <video
                     ref={videoRef}
                     className={`video-element aspect-${aspectMode} sub-${subSize} ${isRadio ? 'radio-hidden' : ''}`}
-                    poster={isRadio ? undefined : poster}
+                    poster={isRadio || logoDoCanal ? undefined : poster}
                     onClick={togglePlay}
                     playsInline
                 />
                 {/* Modo rádio (item 13): sem imagem no stream — logo + relógio */}
                 {isRadio && (
                     <div className="radio-stage">
-                        {poster
-                            ? <img decoding="async" className="radio-logo" src={poster} alt={title || 'Rádio'} />
-                            : <div className="radio-logo radio-logo-fallback">📻</div>}
+                        <LogoCanal src={poster} alt={title || 'Rádio'} className="radio-logo" classeVazio="radio-logo radio-logo-fallback" vazio="📻" />
                         <div className="radio-name">{title}</div>
                         <RadioClock />
-                        <div className="radio-hint">CH+ / CH− trocam de estação</div>
+                        <div className="radio-hint">{loading && !error ? 'Carregando...' : 'CH+ / CH− trocam de estação'}</div>
                     </div>
                 )}
             </div>
@@ -1609,7 +1882,7 @@ export function VideoPlayer({
             )}
 
             {/* Onde eu caí? (banner curto na troca de canal) */}
-            {canZap && zapBanner && !showControls && (
+            {canZap && zapBanner && !showControls && playerFocus !== 'zap-list' && (
                 <div className="zap-banner">
                     {zapBanner.num != null && <span className="zap-banner-num">{zapBanner.num}</span>}
                     <span className="zap-banner-name">{zapBanner.name}</span>
@@ -1627,6 +1900,9 @@ export function VideoPlayer({
             {/* OSD do digit-jump (troca de canal por número) */}
             {digitBuffer && (
                 <div className="digit-osd">{digitBuffer}</div>
+            )}
+            {!digitBuffer && (avisoNumero ?? (playerFocus === 'zap-list' ? variantePendente?.texto : null)) && (
+                <div className="digit-osd digit-osd-aviso" role="status">{avisoNumero ?? variantePendente?.texto}</div>
             )}
 
             {/* Overlay de zapping (lista de canais) */}
@@ -1671,12 +1947,19 @@ export function VideoPlayer({
                 <div className="still-watching">
                     <div className="still-watching-title">Ainda está assistindo?</div>
                     <div className="still-watching-sub">
-                        {AUTO_EPISODE_LIMIT} episódios seguidos sem toque no controle.
+                        {AUTO_EPISODE_LIMIT} vídeos seguidos sem toque no controle.
                     </div>
                     <button className="still-watching-btn" onClick={confirmStillWatching}>
                         ▶ Continuar
                     </button>
                     <div className="still-watching-hint">OK continua · Voltar sai</div>
+                </div>
+            )}
+
+            {fimAviso && (
+                <div className="still-watching">
+                    <div className="still-watching-title">Acabou</div>
+                    <div className="still-watching-hint">Fechando em instantes · qualquer tecla cancela</div>
                 </div>
             )}
 
@@ -1699,7 +1982,7 @@ export function VideoPlayer({
             )}
 
             {/* Central Play Button */}
-            {!playing && !loading && !error && (
+            {!playing && !loading && !error && !seekDisplay && (
                 <div className="central-play-button" onClick={togglePlay}>
                     <div className="central-play-icon">
                         <FaPlay />
@@ -1708,8 +1991,14 @@ export function VideoPlayer({
             )}
 
             {/* Loading Spinner */}
-            {loading && !error && (
+            {loading && !error && !isRadio && !reconnecting && (
                 <div className="video-player-loading">
+                    {logoDoCanal && !jaTocou && (
+                        <>
+                            <LogoCanal src={logoDoCanal} alt="" className="loading-logo" classeVazio="loading-logo loading-logo-fallback" vazio="📺" />
+                            {title && <div className="loading-nome">{title}</div>}
+                        </>
+                    )}
                     <div className="modern-spinner">
                         <div className="spinner-ring"></div>
                         <div className="spinner-ring"></div>
@@ -1742,7 +2031,7 @@ export function VideoPlayer({
                 <div className="video-player-error">
                     <p>⚠️ {error}</p>
                     <div className="video-player-error-actions">
-                        <button className="tv-focused" onClick={tentarDeNovo}>Tentar de novo (OK)</button>
+                        <button className={playerFocus === 'menu' || playerFocus === 'zap-list' ? undefined : 'tv-focused'} onClick={tentarDeNovo}>Tentar de novo (OK)</button>
                         {onClose && <button onClick={handleClose}>Fechar (Voltar)</button>}
                     </div>
                 </div>
@@ -1771,7 +2060,11 @@ export function VideoPlayer({
             )}
 
             {/* Controls */}
-            <div className={`video-player-controls ${showControls ? 'visible' : 'hidden'}`}>
+            <div className={`video-player-controls ${barraVisivel ? 'visible' : 'hidden'}`}>
+                {/* Nome e estado do botão focado: os botões são só desenho (item 38) */}
+                {barraVisivel && playerFocus === 'controls' && !error && (
+                    <div className={`controls-etiqueta ${['options', 'channels', 'sleep', 'aspect'].includes(focoEfetivo) ? 'controls-etiqueta-dir' : ''}`}>{etiquetaDoBotao(focoEfetivo)}</div>
+                )}
                 {/* Mini-EPG (live) */}
                 {isLiveContent && liveEpg?.now && (
                     <div className="player-mini-epg">
@@ -1797,12 +2090,12 @@ export function VideoPlayer({
                 {!isLive && contentType !== 'live' && (
                     <div
                         ref={progressRef}
-                        className={`progress-container ${playerFocus === 'seekbar' ? 'seek-focused' : ''}`}
+                        className={`progress-container ${playerFocus === 'seekbar' && !error ? 'seek-focused' : ''}`}
                         onClick={handleProgressClick}
                         onMouseMove={handleProgressHover}
                         onMouseLeave={() => setHoverTime(null)}
                     >
-                        {playerFocus === 'seekbar' && (
+                        {playerFocus === 'seekbar' && !error && (
                             <div className="seek-hint">← → pulam · OK confirma · ↓ volta</div>
                         )}
                         {hoverTime !== null && (
@@ -1836,9 +2129,9 @@ export function VideoPlayer({
                         {/* Previous Episode */}
                         {canGoPrevious && onPreviousEpisode && (
                             <button
-                                className={`control-btn ${focusedControl === 'prev' && playerFocus === 'controls' ? 'focused' : ''}`}
+                                className={`control-btn ${botaoFocado('prev') ? 'focused' : ''}`}
                                 onClick={onPreviousEpisode}
-                                aria-label="Episódio anterior"
+                                aria-label={etiquetaDoBotao('prev')}
                             >
                                 <FaStepBackward />
                             </button>
@@ -1846,7 +2139,7 @@ export function VideoPlayer({
 
                         {/* Play/Pause */}
                         <button
-                            className={`control-btn ${focusedControl === 'play' && playerFocus === 'controls' ? 'focused' : ''}`}
+                            className={`control-btn ${botaoFocado('play') ? 'focused' : ''}`}
                             onClick={togglePlay}
                             aria-label={mostraPausa ? 'Pausar' : 'Reproduzir'}
                         >
@@ -1856,9 +2149,9 @@ export function VideoPlayer({
                         {/* Next Episode */}
                         {canGoNext && onNextEpisode && (
                             <button
-                                className={`control-btn ${focusedControl === 'next' && playerFocus === 'controls' ? 'focused' : ''}`}
+                                className={`control-btn ${botaoFocado('next') ? 'focused' : ''}`}
                                 onClick={onNextEpisode}
-                                aria-label="Próximo episódio"
+                                aria-label={etiquetaDoBotao('next')}
                             >
                                 <FaStepForward />
                             </button>
@@ -1868,7 +2161,7 @@ export function VideoPlayer({
                         {isLiveContent ? (
                             isBehindLive ? (
                                 <button
-                                    className={`live-badge live-badge-behind ${focusedControl === 'golive' && playerFocus === 'controls' ? 'focused' : ''}`}
+                                    className={`live-badge live-badge-behind ${botaoFocado('golive') ? 'focused' : ''}`}
                                     onClick={seekToLive}
                                 >
                                     <span className="live-dot" />
@@ -1892,9 +2185,10 @@ export function VideoPlayer({
                     <div className="controls-right">
                         {/* Options Button (qualidade, áudio, legendas, stats) */}
                         <button
-                            className={`control-btn quality-btn ${focusedControl === 'options' && playerFocus === 'controls' ? 'focused' : ''}`}
+                            className={`control-btn quality-btn ${botaoFocado('options') ? 'focused' : ''}`}
                             onClick={() => openMenu('root')}
                             title="Opções"
+                            aria-label="Opções"
                         >
                             <FaCog />
                             {qualityLevels.length > 0 && (
@@ -1905,9 +2199,10 @@ export function VideoPlayer({
                         {/* Channel List Button (live) */}
                         {canZap && (
                             <button
-                                className={`control-btn ${focusedControl === 'channels' && playerFocus === 'controls' ? 'focused' : ''}`}
+                                className={`control-btn ${botaoFocado('channels') ? 'focused' : ''}`}
                                 onClick={openZapList}
                                 title="Lista de canais"
+                                aria-label="Lista de canais"
                             >
                                 <FaListUl />
                             </button>
@@ -1915,9 +2210,10 @@ export function VideoPlayer({
 
                         {/* Sleep Timer Button */}
                         <button
-                            className={`control-btn ${sleepUntil ? 'active' : ''} ${focusedControl === 'sleep' && playerFocus === 'controls' ? 'focused' : ''}`}
+                            className={`control-btn ${sleepUntil ? 'active' : ''} ${botaoFocado('sleep') ? 'focused' : ''}`}
                             onClick={cycleSleep}
                             title="Timer de desligamento"
+                            aria-label={etiquetaDoBotao('sleep')}
                         >
                             <FaMoon />
                             {sleepRemainingMin != null && (
@@ -1927,9 +2223,10 @@ export function VideoPlayer({
 
                         {/* Aspect Ratio Button */}
                         <button
-                            className={`control-btn ${focusedControl === 'aspect' && playerFocus === 'controls' ? 'focused' : ''}`}
+                            className={`control-btn ${botaoFocado('aspect') ? 'focused' : ''}`}
                             onClick={cycleAspect}
                             title="Proporção"
+                            aria-label={etiquetaDoBotao('aspect')}
                         >
                             <FaExpand />
                             {aspectMode !== 'original' && (
