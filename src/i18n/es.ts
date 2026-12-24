@@ -39,6 +39,16 @@ export const es = {
     login_error_auth: "Usuario o contraseña incorrectos",
     login_error_timeout: "Tiempo de espera agotado",
     login_error_generic: "Error de conexión",
+    login_error_refused: "El servidor rechazó el acceso",
+    login_error_response: "El servidor respondió algo que no es una cuenta IPTV",
+    boot_title_noconn: "Sin conexión con el servidor",
+    boot_title_provider: "El proveedor no responde bien",
+    boot_title_auth: "Usuario o contraseña rechazados",
+    boot_text_net: "Se conservó tu acceso. Revisa la red de la TV y pulsa OK para reintentar, o usa otro acceso si el problema es del proveedor.",
+    boot_text_auth: "El proveedor rechazó el usuario o la contraseña. Tu acceso sigue guardado: consulta con el proveedor o usa otro acceso.",
+    boot_text_http: "El proveedor rechazó o falló: el problema es suyo, no de la red de la TV. Se conservó tu acceso.",
+    boot_text_response: "El proveedor respondió, pero sin los datos de la cuenta. Se conservó tu acceso.",
+    boot_text_timeout: "Tiempo agotado: el proveedor tardó demasiado en responder. Se conservó tu acceso.",
 
     // Sidebar
     sidebar_search: "Buscar",

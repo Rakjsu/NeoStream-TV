@@ -7,7 +7,7 @@
 // Monta o App de verdade com duas playlists salvas e dirige pelo teclado.
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, cleanup, act, screen } from '@testing-library/react';
-import { api } from './services/api';
+import { api, ErroDeLogin } from './services/api';
 import { scopedKey } from './services/profileScope';
 import { playlistService } from './services/playlistService';
 import { parentalService } from './services/parentalService';
@@ -74,7 +74,7 @@ afterEach(() => {
 describe('tela sem conexão com outras playlists salvas', () => {
     it('provedor ativo respondeu 403: diz o motivo real e OK em "Usar B" entra no app com a B', async () => {
         duasPlaylists();
-        providerAFalha(new Error('HTTP 403: Forbidden'));
+        providerAFalha(new ErroDeLogin('recusado', 'HTTP 403: Forbidden', 403));
         render(<App />);
 
         await screen.findByText('O provedor não está respondendo direito');
@@ -94,7 +94,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
 
     it('senha recusada: NÃO apaga a credencial nem as playlists, e oferece a outra', async () => {
         duasPlaylists();
-        providerAFalha(new Error('Usuário ou senha incorretos'));
+        providerAFalha(new ErroDeLogin('credencial', 'Usuário ou senha incorretos'));
         render(<App />);
 
         await screen.findByText('Usuário ou senha recusados');
@@ -108,7 +108,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
 
     it('senha recusada, "Usar outro login" abre o Login já preenchido e Voltar volta a esta tela', async () => {
         duasPlaylists();
-        providerAFalha(new Error('Usuário ou senha incorretos'));
+        providerAFalha(new ErroDeLogin('credencial', 'Usuário ou senha incorretos'));
         render(<App />);
         await screen.findByText('Usuário ou senha recusados');
         await esvaziarEfeitos();
@@ -127,7 +127,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
 
     it('memória cheia: avisa na tela e não tenta de novo a mesma conta', async () => {
         duasPlaylists();
-        providerAFalha(new Error('Failed to fetch'));
+        providerAFalha(new ErroDeLogin('rede', 'Erro de conexão.'));
         vi.spyOn(playlistService, 'setActive').mockReturnValue(false);
         render(<App />);
         await screen.findByText('Sem conexão com o servidor');
@@ -144,7 +144,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
 
     it('com PIN parental nas Configurações, trocar de playlist pede o PIN antes', async () => {
         duasPlaylists();
-        providerAFalha(new Error('Tempo esgotado. O servidor demorou muito para responder.'));
+        providerAFalha(new ErroDeLogin('tempo', 'Tempo esgotado.'));
         vi.spyOn(parentalService, 'requires').mockReturnValue(true);
         const trocar = vi.spyOn(playlistService, 'setActive');
         render(<App />);
@@ -162,7 +162,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
     it('sem outras playlists a tela continua só com as duas saídas', async () => {
         duasPlaylists();
         localStorage.setItem('neostream_playlists', JSON.stringify({ activeId: 'a', playlists: [A] }));
-        providerAFalha(new Error('Failed to fetch'));
+        providerAFalha(new ErroDeLogin('rede', 'Erro de conexão.'));
         render(<App />);
         await screen.findByText('Sem conexão com o servidor');
         expect(screen.getByText(/Verifique a rede da TV/)).toBeTruthy();
@@ -175,7 +175,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
         ['JSON sem user_info', 'Resposta inválida do servidor'],
     ])('provedor respondeu %s: não manda verificar a rede da TV', async (_nome, erro) => {
         duasPlaylists();
-        providerAFalha(new Error(erro));
+        providerAFalha(new ErroDeLogin('resposta', erro));
         render(<App />);
         await screen.findByText('O provedor não está respondendo direito');
         expect(screen.getByText(/respondeu, mas sem os dados da conta/)).toBeTruthy();
@@ -184,7 +184,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
 
     it('Voltar na tela sem conexão fecha o app (dois toques), em vez de ficar alternando com o Login', async () => {
         duasPlaylists();
-        providerAFalha(new Error('Failed to fetch'));
+        providerAFalha(new ErroDeLogin('rede', 'Erro de conexão.'));
         const sair = vi.spyOn(tizenApp, 'exitApp').mockReturnValue(true);
         render(<App />);
         await screen.findByText('Sem conexão com o servidor');
@@ -200,7 +200,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
 
     it('Voltar do Login, que veio da tela sem conexão, volta a ela e o Voltar seguinte ainda sai', async () => {
         duasPlaylists();
-        providerAFalha(new Error('Failed to fetch'));
+        providerAFalha(new ErroDeLogin('rede', 'Erro de conexão.'));
         const sair = vi.spyOn(tizenApp, 'exitApp').mockReturnValue(true);
         render(<App />);
         await screen.findByText('Sem conexão com o servidor');
@@ -218,7 +218,7 @@ describe('tela sem conexão com outras playlists salvas', () => {
     it('dado gravado pela versão antiga (playlists A e B, sem credencial): abre na ativa e, se ela falha, oferece a outra', async () => {
         duasPlaylists();
         localStorage.removeItem('neostream_credentials');
-        providerAFalha(new Error('Usuário ou senha incorretos'));
+        providerAFalha(new ErroDeLogin('credencial', 'Usuário ou senha incorretos'));
         render(<App />);
 
         await screen.findByText('Usuário ou senha recusados');

@@ -39,6 +39,16 @@ export const pt = {
     login_error_auth: "Usuário ou senha incorretos",
     login_error_timeout: "Tempo limite excedido",
     login_error_generic: "Erro ao conectar",
+    login_error_refused: "O servidor recusou o acesso",
+    login_error_response: "O servidor respondeu algo que não é uma conta IPTV",
+    boot_title_noconn: "Sem conexão com o servidor",
+    boot_title_provider: "O provedor não está respondendo direito",
+    boot_title_auth: "Usuário ou senha recusados",
+    boot_text_net: "Suas credenciais foram mantidas. Verifique a rede da TV e pressione OK para tentar de novo — ou use outro login se o problema for do provedor.",
+    boot_text_auth: "O provedor recusou o usuário ou a senha. Suas credenciais continuam guardadas: confira com o provedor ou entre com outro login.",
+    boot_text_http: "O provedor recusou ou falhou: o problema é dele, não da rede da TV. Suas credenciais foram mantidas.",
+    boot_text_response: "O provedor respondeu, mas sem os dados da conta. Suas credenciais foram mantidas.",
+    boot_text_timeout: "Tempo esgotado: o provedor demorou demais para responder. Suas credenciais foram mantidas.",
 
     // Sidebar
     sidebar_search: "Buscar",

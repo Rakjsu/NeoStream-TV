@@ -39,6 +39,16 @@ export const en = {
     login_error_auth: "Invalid username or password",
     login_error_timeout: "Connection timed out",
     login_error_generic: "Connection error",
+    login_error_refused: "The server refused access",
+    login_error_response: "The server replied with something that is not an IPTV account",
+    boot_title_noconn: "No connection to the server",
+    boot_title_provider: "The provider is not answering properly",
+    boot_title_auth: "Username or password refused",
+    boot_text_net: "Your login was kept. Check the TV network and press OK to try again, or use another login if the provider is at fault.",
+    boot_text_auth: "The provider refused the username or password. Your login is still saved: check with the provider or use another login.",
+    boot_text_http: "The provider refused or failed: the problem is on its side, not the TV network. Your login was kept.",
+    boot_text_response: "The provider answered, but without the account data. Your login was kept.",
+    boot_text_timeout: "Timed out: the provider took too long to answer. Your login was kept.",
 
     // Sidebar
     sidebar_search: "Search",

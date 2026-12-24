@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { KeyboardEvent } from 'react';
 import { FaTv, FaServer, FaUser, FaLock, FaSignInAlt, FaStar, FaArrowLeft, FaGlobe } from 'react-icons/fa';
-import { api, AUTENTICACAO_CANCELADA } from '../services/api';
+import { api, ErroDeLogin } from '../services/api';
 import { storage } from '../services/storage';
 import { playlistService } from '../services/playlistService';
 import { useTVNavigation, teclaFechaCampo } from '../hooks/useTVNavigation';
@@ -140,19 +140,15 @@ export function Login({ onLoginSuccess, onBack, startBlank = false }: LoginProps
         } catch (err: unknown) {
             // Cancelado por quem desistiu: não é falha de login
             if (tentativa.signal.aborted) return;
-            const message = err instanceof Error ? err.message : '';
-            if (message === AUTENTICACAO_CANCELADA) return;
-            if (message.includes('Invalid URL') || message.includes('invalid url')) {
-                setError(t('login_error_invalid_url'));
-            } else if (message.includes('fetch') || message.includes('ENOTFOUND') || message.includes('ECONNREFUSED')) {
-                setError(t('login_error_connection'));
-            } else if (message.includes('401') || message.includes('Unauthorized') || message.includes('authentication')) {
-                setError(t('login_error_auth'));
-            } else if (message.includes('timeout')) {
-                setError(t('login_error_timeout'));
-            } else {
-                setError(message || t('login_error_generic'));
-            }
+            const codigo = err instanceof ErroDeLogin ? err.codigo : null;
+            if (codigo === 'cancelado') return;
+            if (codigo === 'url') setError(t('login_error_invalid_url'));
+            else if (codigo === 'credencial') setError(t('login_error_auth'));
+            else if (codigo === 'recusado') setError(`${t('login_error_refused')} (HTTP ${(err as ErroDeLogin).status})`);
+            else if (codigo === 'rede') setError(t('login_error_connection'));
+            else if (codigo === 'tempo') setError(t('login_error_timeout'));
+            else if (codigo === 'resposta') setError(t('login_error_response'));
+            else setError(t('login_error_generic'));
         } finally {
             if (loginAbortRef.current === tentativa) loginAbortRef.current = null;
             if (!tentativa.signal.aborted) setLoading(false);
