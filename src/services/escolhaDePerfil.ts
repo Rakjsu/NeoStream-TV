@@ -9,6 +9,8 @@ import { profileService } from './profileService';
 import { removeKey, writeRaw } from './safeStorage';
 
 const KEY = 'neostream_ask_profile_on_boot';
+/** Marca de uso único: o app se recarregou sozinho, a pessoa continua a mesma. */
+const MARCA_RECARGA = 'neostream_reload_keep_profile';
 /** Os dois perfis que o profileService cria no primeiro uso. */
 const PERFIS_AUTOMATICOS = 2;
 
@@ -27,5 +29,25 @@ export const escolhaDePerfil = {
         if (!this.get()) return false;
         const perfis = profileService.getAllProfiles();
         return perfis.length > PERFIS_AUTOMATICOS || perfis.some(p => !!p.pin);
+    },
+
+    /**
+     * Recarrega o app por dentro (trocar de playlist, restaurar ponto, 🔴 na
+     * rede): quem já entrou não escolhe perfil nem digita PIN de novo. A marca
+     * vive no sessionStorage e é lida UMA vez no boot seguinte.
+     */
+    recarregar(): void {
+        try { sessionStorage.setItem(MARCA_RECARGA, '1'); } catch { /* sem marca, só pergunta de novo */ }
+        window.location.reload();
+    },
+
+    /** O boot veio de um recarregar()? Só lê (o render pode rodar duas vezes). */
+    veioDeRecarga(): boolean {
+        try { return sessionStorage.getItem(MARCA_RECARGA) === '1'; } catch { return false; }
+    },
+
+    /** Gasta a marca: o próximo boot (app fechado e aberto) volta a perguntar. */
+    gastarMarcaDeRecarga(): void {
+        try { sessionStorage.removeItem(MARCA_RECARGA); } catch { /* nada a gastar */ }
     },
 };

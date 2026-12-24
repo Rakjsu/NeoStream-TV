@@ -410,6 +410,34 @@ describe('TV ao Vivo — VOLTAR na grade limpa a busca antes de sair', () => {
         expect(rodape('.livetv-hints')).toMatch(/← Limpar busca/);
     });
 
+    it('busca sem resultado: ↓ leva ao menu e o VOLTAR ainda limpa a busca, sem sair da página', async () => {
+        await montarTV();
+        await buscar('zzz');
+        await waitFor(() => expect(nomesNaGrade()).toEqual([]));
+        await tecla('ArrowDown');
+        await waitFor(() => expect(document.querySelector('.category-toggle-btn.tv-focused')).not.toBeNull());
+        expect(rodape('.livetv-hints')).toMatch(/← Limpar busca/);
+
+        await tecla('XF86Back');
+        expect(campo().value).toBe('');
+        await waitFor(() => expect(nomesNaGrade()).toEqual(NOMES));
+        expect(setFocusZone).not.toHaveBeenCalled();
+    });
+
+    it('🔴 que esvazia a grade e 🔴 de novo: o anel volta ao card, não fica no menu', async () => {
+        // Sem EPG nenhum, o 🔴 (só com guia) esvazia a grade
+        vi.spyOn(api, 'getLiveStreams').mockResolvedValue(NOMES.map((n, i) => ({ ...canal(i + 1, n), epg_channel_id: '' })));
+        montar(<LiveTV />);
+        await waitFor(() => expect(nomesNaGrade()).toEqual(NOMES));
+        await tecla('ColorF0Red');
+        await waitFor(() => expect(nomesNaGrade()).toEqual([]));
+        await waitFor(() => expect(document.querySelector('.category-toggle-btn.tv-focused')).not.toBeNull());
+        await tecla('ColorF0Red');
+        await waitFor(() => expect(nomesNaGrade()).toEqual(NOMES));
+        await waitFor(() => expect(document.querySelector('.channel-card.tv-focused')).not.toBeNull());
+        expect(document.querySelector('.category-toggle-btn.tv-focused')).toBeNull();
+    });
+
     it('🔵 continua ocultando o canal (não virou "limpar busca" aqui)', async () => {
         await montarTV();
         await buscar('bravo');

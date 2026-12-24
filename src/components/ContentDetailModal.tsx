@@ -766,7 +766,7 @@ export function ContentDetailModal({
             }
         }
     }, [isOpen, focusZone, contentType, seasons.length, episodes.length, episodeFocusIndex,
-        hasVersions, versions?.length, hasCollection, saga?.itens.length, hasTrailer, temMaisSinopse]);
+        hasVersions, versions?.length, hasCollection, saga?.itens.length, hasTrailer, temMaisSinopse, loading]);
 
     // Item completo pra salvar em Favoritos/Minha Lista (com pôster e título —
     // a página de listas depende desses campos pra renderizar o card)

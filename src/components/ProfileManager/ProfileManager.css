@@ -165,6 +165,15 @@
     box-shadow: var(--ns-focus-ring), 0 20px 40px rgba(16, 185, 129, 0.3);
 }
 
+/* Foco em Editar/Excluir: o anel é do botão; o cartão fica só com borda e sombra */
+.pm-profile-card.focused.sub-foco {
+    box-shadow: 0 20px 40px rgba(var(--ns-accent-rgb), 0.3);
+}
+
+.pm-profile-card.active.focused.sub-foco {
+    box-shadow: 0 20px 40px rgba(16, 185, 129, 0.3);
+}
+
 /* Active Badge */
 .pm-active-badge {
     position: absolute;

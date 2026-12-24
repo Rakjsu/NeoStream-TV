@@ -236,7 +236,8 @@ describe('ProfileManager — PIN de perfil esquecido (item 54)', () => {
         storage.saveCredentials({ url: 'http://prov.invalid', username: 'dono', password: SENHA });
         await profileService.updateProfile('default', { pin: PIN_ADULTO });
         storage.saveCredentials(conta);
-        profileService.initialize(); // boot / abrir Perfis
+        profileService.initialize(); // boot
+        profileService.recarimbarPerfilAtivo(); // abrir Perfis por dentro (o perfil está aberto)
         expect(profileService.setActiveProfile('kids-default')).toBe(true);
         await montar();
 

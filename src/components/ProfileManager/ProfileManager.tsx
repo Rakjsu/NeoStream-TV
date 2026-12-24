@@ -192,6 +192,8 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
     useEffect(() => {
         void Promise.resolve().then(() => {
             profileService.initialize();
+            // Aberto de dentro do app o perfil ativo está aberto; na escolha ninguém digitou o PIN
+            if (!escolhendo) profileService.recarimbarPerfilAtivo();
             refreshProfiles();
             // O foco nasce no último perfil usado: na maioria das noites é só OK
             if (escolhendo) {
@@ -595,7 +597,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                         return (
                             <div
                                 key={profile.id}
-                                className={`pm-profile-card ${isActive ? 'active' : ''} ${isFocused ? 'focused' : ''}`}
+                                className={`pm-profile-card ${isActive ? 'active' : ''} ${isFocused ? 'focused' : ''} ${isFocused && cardZone !== 'card' ? 'sub-foco' : ''}`}
                                 onClick={() => {
                                     setFocusedIndex(index);
                                     if (isActive && !escolhendo) {
@@ -808,8 +810,8 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                 ficava inacessível no controle. */}
             {mode === 'pin-verify' && pendingProfile && !recuperando && (
                 <PinPrompt
-                    title="Digite o PIN"
                     enabled={enabled}
+                    title="Digite o PIN"
                     hint={`Perfil: ${pendingProfile.name}`}
                     confirmLabel={ROTULO_ACAO[pendingAction]}
                     trava={profileService.travaDoPin(pendingProfile.id)}
@@ -877,8 +879,8 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled =
                 num perfil adulto a partir do Kids também (T046) */}
             {parentalTarget && (
                 <PinPrompt
-                    title={pendingAction === 'switch' ? 'Sair do modo Kids' : 'Controle parental'}
                     enabled={enabled}
+                    title={pendingAction === 'switch' ? 'Sair do modo Kids' : 'Controle parental'}
                     parental
                     confirmLabel={pendingAction === 'switch' ? undefined : ROTULO_ACAO[pendingAction]}
                     hint={pendingAction === 'switch'

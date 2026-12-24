@@ -26,6 +26,8 @@ interface CategoryMenuProps {
     /** Categorias ocultas (item 16) — 🔵 alterna na categoria focada */
     hiddenCategoryIds?: Set<string>;
     onToggleHideCategory?: (categoryId: string) => void;
+    /** Um aviso por cima (ex.: PIN) é o dono das teclas: o menu não responde */
+    pausado?: boolean;
 }
 
 /** Linhas que o CH+/CH− pula no painel: cabem ~10 na tela. */
@@ -42,6 +44,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
         extraCategories = [],
         hiddenCategoryIds,
         onToggleHideCategory,
+        pausado = false,
     }, ref) {
         const [isOpen, setIsOpen] = useState(false);
         const [isClosing, setIsClosing] = useState(false);
@@ -176,7 +179,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                     }
                 }
             },
-            enabled: isOpen,
+            enabled: isOpen && !pausado,
         });
 
         // Mantém o item focado visível

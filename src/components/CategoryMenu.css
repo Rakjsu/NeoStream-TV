@@ -470,7 +470,19 @@
 
 .category-item.tv-focused {
     background: rgba(var(--ns-accent-rgb), 0.25);
-    box-shadow: inset 0 0 0 2px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: inset 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9);
+}
+
+/* Escolhida E focada: o anel é o de destaque (a pulsação amarela vencia o anel) */
+.category-item.selected.tv-focused {
+    border-color: var(--ns-accent);
+    box-shadow: inset 0 0 0 4px rgba(var(--ns-accent-rgb), 0.9);
+    animation: none;
+}
+
+.category-item.selected.tv-focused::before {
+    background: none;
+    animation: none;
 }
 
 /* Categoria oculta (item 16) */

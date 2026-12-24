@@ -19,7 +19,8 @@ import { render, cleanup, act, screen } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { api } from './services/api';
 import { profileService } from './services/profileService';
-import { scopedKey } from './services/profileScope';
+import { scopedKey, garantirDonoDosDados } from './services/profileScope';
+import { playlistService } from './services/playlistService';
 import type { AuthResponse } from './types';
 import App from './App';
 
@@ -29,9 +30,26 @@ if (!globalThis.crypto?.subtle) {
 
 vi.mock('./pages/Welcome', () => ({ Welcome: () => null }));
 vi.mock('./pages/LanguageSelection', () => ({ LanguageSelection: () => null }));
-vi.mock('./pages/Login', () => ({
-    Login: ({ onLoginSuccess }: { onLoginSuccess: () => void }) => <button data-testid="entrar" onClick={onLoginSuccess} />,
-}));
+// O Login de verdade registra a playlist antes de avisar o App: é isso que
+// apaga o último canal do provedor anterior
+vi.mock('./pages/Login', async () => {
+    const { playlistService } = await import('./services/playlistService');
+    const { storage } = await import('./services/storage');
+    return {
+        Login: ({ onLoginSuccess }: { onLoginSuccess: () => void }) => (
+            <button
+                data-testid="entrar"
+                onClick={() => {
+                    // Como o Login de verdade: grava a credencial e depois registra
+                    const nova = { url: 'http://novo.invalid', username: 'n', password: 'p' };
+                    storage.saveCredentials(nova);
+                    playlistService.registerFromLogin(nova);
+                    onLoginSuccess();
+                }}
+            />
+        ),
+    };
+});
 vi.mock('./pages/Settings', () => ({ Settings: () => null }));
 vi.mock('./pages/Home', () => ({ Home: () => <div data-testid="pagina-home" /> }));
 vi.mock('./pages/LiveTV', () => ({ LiveTV: () => null }));
@@ -255,6 +273,12 @@ describe('login novo e último canal', () => {
     it('depois do login a escolha não liga o último canal do provedor anterior', async () => {
         await comTerceiroPerfil();
         localStorage.setItem('neostream_boot_last_channel', 'on');
+        // O provedor de antes existe de verdade: o canal 123 é dele, guardado POR
+        // provedor (o novo não o enxerga, e o antigo o reencontra ao voltar)
+        const antigo = { url: 'http://a.invalid:8080', username: 'ua', password: 'pa' };
+        storage.saveCredentials(antigo);
+        playlistService.registerFromLogin(antigo);
+        garantirDonoDosDados();
         storage.setLastChannel(123);
         vi.spyOn(api, 'authenticate').mockRejectedValue(new Error('timeout'));
         render(<App />);
@@ -269,5 +293,10 @@ describe('login novo e último canal', () => {
         await esvaziarEfeitos();
 
         expect(sessionStorage.getItem('neostream_autoplay_last')).toBeNull();
+        expect(storage.getLastChannel()).toBeNull();
+        // voltar ao provedor antigo reencontra o canal dele
+        const idAntigo = playlistService.list().find(p => p.url.includes('a.invalid'))!.id;
+        expect(playlistService.setActive(idAntigo)).toBe(true);
+        expect(storage.getLastChannel()).toBe(123);
     });
 });

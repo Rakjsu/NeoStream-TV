@@ -237,7 +237,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const switchPlaylist = (entry: PlaylistEntry) => {
         if (entry.id === activePlaylistId) return;
         if (playlistService.setActive(entry.id)) {
-            window.location.reload();
+            escolhaDePerfil.recarregar();
         } else {
             setMessage(SEM_ESPACO);
         }
@@ -275,7 +275,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             setMessage(resultado.guardado
                 ? 'Preferências restauradas (as de antes ficaram guardadas como o ponto mais novo). Recarregando…'
                 : 'Preferências restauradas. Recarregando…');
-            setTimeout(() => window.location.reload(), 900);
+            setTimeout(() => escolhaDePerfil.recarregar(), 900);
         }
     };
 
@@ -549,7 +549,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     recarregando.current = true;
                     setResetArmed(false);
                     setMessage(`${result.removed} registro(s) apagados. Recarregando…`);
-                    setTimeout(() => window.location.reload(), 900);
+                    setTimeout(() => escolhaDePerfil.recarregar(), 900);
                 }
             }
             else if (focusZone === 'wrapped') setShowWrapped(true);
@@ -625,9 +625,6 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     const hasSavedKey = savedKey.length > 0;
     const expiryDays = accountService.daysUntilExpiry(account);
 
-    // PIN esquecido (T073): sem isto a trava de entrada não tinha saída — o
-    // único apagador do PIN morava DENTRO da página trancada. Só é oferecido
-    // quando há senha de conta pra conferir.
     // Entrar com OUTRA conta troca quem resgata o PIN (a senha da conta ativa):
     // com PIN definido e a página destravada sem ele (trava de entrada
     // desligada), o ➕ pede o PIN, como Sair e "Usar outro login" já pedem.
@@ -647,6 +644,10 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
         }
         onAddPlaylist?.();
     };
+
+    // PIN esquecido (T073): sem isto a trava de entrada não tinha saída — o
+    // único apagador do PIN morava DENTRO da página trancada. Só é oferecido
+    // quando há senha de conta pra conferir.
 
     const esqueciOPin = (de: 'entry' | 'unlock') => (
         parentalService.podeResgatar()
@@ -763,7 +764,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
             <PinPrompt
                 title="Criar PIN parental"
                 enabled={appFocusZone === 'content'}
-                hint="4 dígitos. Vale pra abrir as Configurações e pra sair do modo Kids."
+                hint="4 dígitos. Vale para abrir as Configurações, sair do modo Kids, sair da conta e entrar com outra."
                 onSubmit={async (pin) => {
                     const ok = await parentalService.set(pin);
                     if (!ok) {
@@ -787,7 +788,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
     }
 
     return (
-        <div className={`settings-page${appFocusZone === 'sidebar' ? ' sem-foco' : ''}`}>
+        <div className={`settings-page${appFocusZone !== 'content' ? ' sem-foco' : ''}`}>
             <div className="settings-panel">
                 <header className="settings-header">
                     <span className="settings-kicker">Configurações</span>
@@ -1098,7 +1099,7 @@ export function Settings({ onAddPlaylist }: SettingsProps) {
                     </div>
                     <p className="settings-muted">
                         {pinSet
-                            ? 'Sem o PIN não dá pra sair do modo Kids nem mexer aqui.'
+                            ? 'Sem o PIN não dá pra sair do modo Kids nem mexer aqui. Sair da conta e entrar com outra pedem o PIN sempre, mesmo com as travas desligadas.'
                             : 'Enquanto não houver PIN, estas travas ficam inativas — o modo Kids é contornável em dois cliques.'}
                     </p>
                 </section>
