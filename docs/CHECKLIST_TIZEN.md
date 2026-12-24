@@ -76,6 +76,26 @@ que o CI recusaria.
 - [ ] Sem scroll com mouse — tudo deve responder a Page Up/Down ou D-pad
 - [ ] Imagens com fallback (`brokenImages` Set já implementado em LiveTV/Movies)
 
+## Leva da auditoria de 12/2026: o que só a TV real responde
+Cerca de 20 minutos, nesta ordem. Tudo aqui passou nos testes e num Chrome que imita o Chromium 69; o
+que falta é o aparelho.
+
+- [ ] Instalar POR CIMA da versão antiga: perfis, PIN, favoritos, progresso e playlists continuam lá
+- [ ] Ligar a TV: com PIN ou perfil extra, "Quem está assistindo?" aparece e o OK entra no perfil certo
+- [ ] Canal em H.264/TS do provedor de verdade toca, troca de qualidade e de canal (o hls.js perdeu DRM,
+      telemetria e anúncios; o Chrome de teste não toca H.264)
+- [ ] Tirar o Wi-Fi com um canal tocando e devolver em 20 s: volta sozinho
+- [ ] Desligar a TV no controle com um filme tocando e ligar de novo: volta na mesma posição
+- [ ] Teclas GUIA e INFO na TV ao vivo: abrem o guia e a agenda do APP, e não o guia da Samsung
+- [ ] Filme com dois áudios: ⚙ > Áudio aparece e a troca muda o som
+- [ ] A 3 metros, em 100% e 130%: grades, guia, ficha do canal, menu do player e Login
+- [ ] Segurar ↓ em Filmes por 10 s: a rolagem acompanha e o anel não some
+- [ ] Perfil Kids: só categorias infantis; ocultar um canal com 🔵 e conferir que ele só volta com o PIN
+- [ ] Trocar para outro provedor: a pergunta "Trazer?" aparece uma vez, e voltar ao antigo reencontra tudo
+- [ ] Guia de Voz da TV ligado: o app fala o item em foco no menu, na grade e no player
+- [ ] Deixar um filme terminar: "Acabou" e o player fecha em 10 s; qualquer tecla cancela
+- [ ] Pausar por 10 minutos: a tela escurece ou descansa; a tecla que acorda só acende
+
 ## Certificado de assinatura (validade e renovação)
 O certificado de **autor** que assina o `.wgt` tem validade de um ano. O atual
 (perfil `NeoStreamTV`, CN=Rakjsu) vale de 23/12/2025 a **23/12/2026 03:48 UTC**
