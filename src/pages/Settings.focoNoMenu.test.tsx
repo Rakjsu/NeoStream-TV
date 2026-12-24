@@ -38,3 +38,17 @@ describe('Configurações: um só realce', () => {
         expect(css).toMatch(/html\[data-contrast="alto"\] \.settings-page\.sem-foco \.focused\s*\{[^}]*outline:\s*none !important/);
     });
 });
+
+describe('Configurações: nada aceso com o foco fora do conteúdo', () => {
+    it('com um aviso por cima (zona overlay) a página também marca sem-foco', () => {
+        expect(montar('overlay').classList.contains('sem-foco')).toBe(true);
+    });
+
+    it('sem-foco apaga a linha inteira, a borda do campo e o preto do botão no alto contraste', () => {
+        const css = readFileSync(join(__dirname, 'Settings.css'), 'utf8').replace(/\r\n/g, '\n');
+        expect(css).toMatch(/\.settings-page\.sem-foco \.settings-row\.settings-row-foco\s*\{[^}]*background:\s*none[^}]*box-shadow:\s*none/);
+        expect(css).toMatch(/\.settings-page\.sem-foco \.settings-input\.focused[^{]*\{[^}]*border-color:\s*var\(--border-color\)/);
+        expect(css).toMatch(/\.settings-page\.sem-foco \.settings-button\.primary\.focused\s*\{[^}]*border-color:\s*transparent/);
+        expect(css).toMatch(/html\[data-contrast="alto"\] \.settings-page\.sem-foco \.settings-button\.primary\.focused\s*\{[^}]*background:\s*var\(--accent-gradient\)/);
+    });
+});
