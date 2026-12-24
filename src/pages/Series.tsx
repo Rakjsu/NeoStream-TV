@@ -157,6 +157,9 @@ export function Series() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [newEpisodesTick]);
 
+    // A marca pode mudar por fora (ficha ou busca aberta por cima desta página)
+    useEffect(() => newEpisodes.subscribe(() => setNewEpisodesTick(t => t + 1)), []);
+
     // Quem tem episódio novo, calculado UMA vez por lista: o selo era perguntado
     // por card a cada seta do D-pad, e cada pergunta relia o localStorage (T022)
     const comNovosEpisodios = useMemo(() => {

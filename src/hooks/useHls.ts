@@ -30,6 +30,19 @@ export interface MediaTrack {
     lang?: string;
 }
 
+/** AudioTrackList do <video>: só algumas TVs expõem (Chrome e o Tizen antigo, não). */
+interface AudioTrackDoVideo { enabled: boolean; label?: string; language?: string }
+interface AudioTrackListDoVideo {
+    length: number;
+    [indice: number]: AudioTrackDoVideo;
+    addEventListener?: (tipo: string, ouvinte: () => void) => void;
+    removeEventListener?: (tipo: string, ouvinte: () => void) => void;
+}
+const faixasDeAudioDoVideo = (video: HTMLVideoElement): AudioTrackListDoVideo | null => {
+    const lista = (video as unknown as { audioTracks?: AudioTrackListDoVideo }).audioTracks;
+    return lista && typeof lista.length === 'number' ? lista : null;
+};
+
 interface UseHlsOptions {
     src: string;
     videoRef: RefObject<HTMLVideoElement | null>;
@@ -139,11 +152,20 @@ export function useHls({
 
     // Troca a faixa de áudio (dublado ↔ original)
     const setAudioTrack = useCallback((id: number) => {
-        if (!hlsRef.current) return;
+        if (!hlsRef.current) {
+            // Arquivo direto (filme/episódio): liga a faixa pelo próprio <video>
+            const video = videoRef.current;
+            const lista = video ? faixasDeAudioDoVideo(video) : null;
+            if (!lista || id < 0 || id >= lista.length) return;
+            preferredAudioRef.current = id;
+            for (let i = 0; i < lista.length; i++) lista[i].enabled = i === id;
+            setCurrentAudioTrack(id);
+            return;
+        }
         preferredAudioRef.current = id;
         hlsRef.current.audioTrack = id;
         setCurrentAudioTrack(id);
-    }, []);
+    }, [videoRef]);
 
     // -1 desliga a legenda. subtitleDisplay tem que acompanhar: só mudar o
     // índice deixa a faixa selecionada porém invisível em algumas builds.
@@ -193,6 +215,7 @@ export function useHls({
             preferredSubtitleRef.current = null;
         }
         srcRef.current = src;
+        let soltarFaixasDoArquivo: (() => void) | null = null;
 
         // Reset video state
         video.pause();
@@ -332,9 +355,35 @@ export function useHls({
             // Direct video source (MP4, etc.). O erro do <video> (filme e episódio
             // não passam pelo hls.js) é traduzido pela máquina de reconexão (T121).
             video.src = src;
+            // Mais de uma faixa de áudio só entra no menu se a TV as expuser;
+            // legenda embutida de arquivo não é lida aqui (não confirmada na TV)
+            const lista = faixasDeAudioDoVideo(video);
+            if (lista) {
+                const ler = () => {
+                    if (lista.length < 2) return;
+                    const wanted = preferredAudioRef.current;
+                    if (wanted != null && wanted >= 0 && wanted < lista.length) {
+                        for (let i = 0; i < lista.length; i++) lista[i].enabled = i === wanted;
+                    }
+                    setAudioTracks(Array.from({ length: lista.length }, (_, index) => ({
+                        id: index,
+                        label: lista[index].label || lista[index].language || `Faixa ${index + 1}`,
+                        lang: lista[index].language || undefined,
+                    })));
+                    const ligada = Array.from({ length: lista.length }, (_, i) => i).find(i => lista[i].enabled);
+                    setCurrentAudioTrack(ligada ?? 0);
+                };
+                video.addEventListener('loadedmetadata', ler);
+                lista.addEventListener?.('addtrack', ler);
+                soltarFaixasDoArquivo = () => {
+                    video.removeEventListener('loadedmetadata', ler);
+                    lista.removeEventListener?.('addtrack', ler);
+                };
+            }
         }
 
         return () => {
+            soltarFaixasDoArquivo?.();
             cleanup();
             srcRef.current = '';
         };

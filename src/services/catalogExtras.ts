@@ -111,7 +111,15 @@ function readBaseline(): Record<string, string> {
     }
 }
 
+const ouvintesDaMarca = new Set<() => void>();
+
 export const newEpisodes = {
+    /** Avisa quando a marca muda: página montada atrás de uma ficha ou da busca refaz o selo. */
+    subscribe(fn: () => void): () => void {
+        ouvintesDaMarca.add(fn);
+        return () => { ouvintesDaMarca.delete(fn); };
+    },
+
     /** Semeia baselines de séries seguidas ainda não conhecidas. */
     seed(entries: Array<{ seriesId: string; lastModified: string }>): void {
         const baseline = readBaseline();
@@ -138,6 +146,7 @@ export const newEpisodes = {
         if (baseline[seriesId] !== lastModified) {
             baseline[seriesId] = lastModified;
             safeWrite(NEW_EPISODES_KEY(), JSON.stringify(baseline));
+            ouvintesDaMarca.forEach(fn => fn());
         }
     },
 

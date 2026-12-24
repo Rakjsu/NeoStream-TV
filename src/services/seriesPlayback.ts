@@ -3,7 +3,19 @@
 // Series, MyList, Favorites e Home (continuar assistindo).
 
 import { api } from './api';
+import { newEpisodes } from './catalogExtras';
 import type { SeriesInfo } from '../types';
+
+/**
+ * Abrir a ficha de uma série por Favoritos, Minha Lista ou busca é ver o
+ * episódio novo: o selo NOVOS EPS some também na Home e em Séries. Usa o
+ * last_modified da lista que o app já tem na memória; sem ela não inventa marca.
+ */
+export function marcarSerieVista(seriesId: string | number, lastModified?: string): void {
+    const modificada = lastModified || api.serieJaCarregada(seriesId)?.last_modified;
+    if (!modificada) return;
+    newEpisodes.markSeenAvancando(String(seriesId), modificada);
+}
 
 export interface QueueEpisode {
     id: string;

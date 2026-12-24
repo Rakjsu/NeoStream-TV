@@ -13,7 +13,7 @@ import { TrailerOverlay } from './TrailerOverlay';
 import { ImagemPreguicosa } from './ImagemPreguicosa';
 import { extrairChaveYoutube } from '../services/trailer';
 import { progressService } from '../services/progressService';
-import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, type ContextoDoPlay } from '../services/seriesPlayback';
+import { DURACAO_DO_AVISO_DE_SERIE_MS, AVISO_SERIE_FALHOU, marcarSerieVista, type ContextoDoPlay } from '../services/seriesPlayback';
 import type { Episode, SeriesInfo } from '../types';
 import './ContentDetailModal.css';
 
@@ -489,6 +489,8 @@ export function ContentDetailModal({
             .then(data => {
                 if (cancelado) return;
                 setSeriesInfo(data);
+                // Sem a lista de séries na memória (vence em 5 min), é a ficha quem sabe o last_modified
+                marcarSerieVista(contentId, data?.info?.last_modified);
                 // Abrir sempre em T1E1 ignorava o progresso que já está salvo:
                 // quem parou no E14 da T2 reencontrava "Assistir T1 E1"
                 const progresso = progressService.getSeries(String(contentId));
@@ -1189,7 +1191,7 @@ export function ContentDetailModal({
                             className={`action-btn play-btn ${focusZone === 'play' ? 'focused' : ''}`}
                             onClick={tocar}
                         >
-                            <span className="icon">▶</span>
+                            <span className="icon" aria-hidden="true">▶</span>
                             {/* Rótulo em <span>: sem gap em flex (Chromium 69) o texto
                                 solto colava no ícone. Antes da lista de episódios o
                                 botão não promete T1 E1: o OK espera, ou retoma o salvo. */}
@@ -1210,7 +1212,7 @@ export function ContentDetailModal({
                                 setRefresh(r => r + 1);
                             }}
                         >
-                            <span className="icon">{salvo ? '✓' : '+'}</span>
+                            <span className="icon" aria-hidden="true">{salvo ? '✓' : '+'}</span>
                             <span>{salvo ? 'Salvo' : 'Assistir Depois'}</span>
                         </button>
 
@@ -1222,6 +1224,7 @@ export function ContentDetailModal({
                                 setRefresh(r => r + 1);
                             }}
                             title={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
+                            aria-label={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
                         >
                             {favorito ? '♥' : '♡'}
                         </button>

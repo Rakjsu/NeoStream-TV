@@ -510,6 +510,9 @@
     font-weight: 600;
     color: rgba(255, 255, 255, 0.9);
     margin-bottom: 60px;
+    /* O fundo fixo (z-index 0) pintava por cima do texto, sem posição própria */
+    position: relative;
+    z-index: 1;
 }
 
 .loading-dots {
