@@ -1,0 +1,22 @@
+.kids-sem-categoria {
+    max-width: 900px;
+    margin: 24px auto 0;
+    padding: 20px 28px;
+    border-radius: 12px;
+    background: rgba(251, 191, 36, 0.12);
+    border: 2px solid rgba(251, 191, 36, 0.6);
+    text-align: center;
+}
+
+.kids-sem-categoria strong {
+    display: block;
+    font-size: 26px;
+    color: #fff;
+    margin-bottom: 8px;
+}
+
+.kids-sem-categoria .kids-sem-categoria-dica {
+    display: block;
+    font-size: 22px;
+    color: rgba(255, 255, 255, 0.85);
+}
