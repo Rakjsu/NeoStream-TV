@@ -1,6 +1,6 @@
 // Home Page - Matching NeoStream Desktop
 
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { api } from '../services/api';
 import type { VODStream, Series, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
@@ -177,6 +177,14 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
     const [newEpisodesList, setNewEpisodesList] = useState<Series[]>(retrato?.newEpisodesList ?? []);
     // Séries cuja ficha já foi aberta nesta visita: o selo some ao voltar
     const [episodiosVistos, setEpisodiosVistos] = useState<Set<string>>(() => new Set());
+    // A marca pode mudar por fora (ficha aberta pela busca por cima da Home): refaz o selo
+    const [marcaTick, setMarcaTick] = useState(0);
+    useEffect(() => newEpisodes.subscribe(() => setMarcaTick(t => t + 1)), []);
+    // Calculado uma vez por mudança: por card, relia o localStorage a cada seta (T022)
+    const comNovosEpisodios = useMemo(() => {
+        void marcaTick;
+        return new Set(newEpisodesList.filter(s => newEpisodes.has(String(s.series_id), s.last_modified || '0')).map(s => String(s.series_id)));
+    }, [newEpisodesList, marcaTick]);
     // Ids de stream da lista de filmes que chegou (null = ainda não chegou):
     // o Continuar Assistindo confere se a versão salva ainda existe
     // Lista de filmes que chegou (null = ainda não chegou) e seus stream_id. Sem
@@ -846,9 +854,15 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
 
     // Aviso de validade da lista (item 68). Adiável: 🔴 some por 24h — a Home
     // é a primeira tela do app e um aviso que não some vira ruído permanente.
-    const [expiryWarning, setExpiryWarning] = useState(() =>
-        accountService.shouldWarnExpiry() ? accountService.daysUntilExpiry() : null
-    );
+    // Conta bloqueada, ou 'Expired' sem data/com data futura, conta como vencida (-1)
+    const [expiryWarning, setExpiryWarning] = useState<number | null>(() => {
+        if (!accountService.shouldWarnExpiry()) return null;
+        const dias = accountService.daysUntilExpiry();
+        const situacao = accountService.situacao();
+        if (situacao === 'vencida' || situacao === 'bloqueada') return dias !== null && dias < 0 ? dias : -1;
+        return dias;
+    });
+    const [contaBloqueada] = useState(() => accountService.situacao() === 'bloqueada');
 
     // Only enable navigation when content is focused and no player is open
     useTVNavigation({
@@ -943,11 +957,13 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
             {expiryWarning !== null && (
                 <div className={`home-expiry ${expiryWarning < 0 ? 'expired' : ''}`}>
                     <span className="home-expiry-text">
-                        {expiryWarning < 0
-                            ? '⚠️ Sua lista venceu — fale com o provedor pra renovar.'
-                            : expiryWarning === 0
-                                ? '⚠️ Sua lista vence hoje.'
-                                : `⚠️ Sua lista vence em ${expiryWarning} dia(s).`}
+                        {contaBloqueada
+                            ? '⚠️ Sua lista está bloqueada — fale com o provedor.'
+                            : expiryWarning < 0
+                                ? '⚠️ Sua lista venceu — fale com o provedor pra renovar.'
+                                : expiryWarning === 0
+                                    ? '⚠️ Sua lista vence hoje.'
+                                    : `⚠️ Sua lista vence em ${expiryWarning} dia(s).`}
                     </span>
                     <span className="home-expiry-hint">🔴 lembrar depois</span>
                 </div>
@@ -1096,7 +1112,7 @@ export function Home({ onNavigate , onRequestExit, onCancelExit}: HomeProps) {
                                 >
                                     <div className="card-image card-image-poster">
                                         <CardCapa src={s.cover} alt={s.name} icon="🍿" />
-                                        {!episodiosVistos.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
+                                        {!episodiosVistos.has(String(s.series_id)) && comNovosEpisodios.has(String(s.series_id)) && <div className="new-episodes-badge">NOVOS EPS</div>}
                                     </div>
                                     <div className="card-title">{s.name}</div>
                                 </button>

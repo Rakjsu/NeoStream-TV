@@ -81,7 +81,12 @@ function focadoDaZonaAtiva(): HTMLElement | null {
 function textoVisivel(el: Element): string {
     const partes: string[] = [];
     const andador = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let no = andador.nextNode(); no; no = andador.nextNode()) partes.push(no.nodeValue ?? '');
+    for (let no = andador.nextNode(); no; no = andador.nextNode()) {
+        // Ícone decorativo (✓, +, ▶) marcado com aria-hidden não é falado
+        const oculto = no.parentElement?.closest('[aria-hidden="true"]');
+        if (oculto && el.contains(oculto)) continue;
+        partes.push(no.nodeValue ?? '');
+    }
     return partes.join(' ');
 }
 

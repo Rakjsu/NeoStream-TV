@@ -511,6 +511,13 @@ class XtreamAPI {
         return this.listagem<Series>('get_series');
     }
 
+    /** A série na lista que já está na memória; nunca baixa nada (undefined se não há lista). */
+    serieJaCarregada(seriesId: string | number): Series | undefined {
+        const guardado = catalogoMemoria.get(`${this.baseUrl}|${this.username}|get_series`);
+        if (!guardado || Date.now() - guardado.at >= CATALOG_TTL_MS) return undefined;
+        return (guardado.data as Series[]).find(s => String(s.series_id) === String(seriesId));
+    }
+
     async getSeriesInfo(seriesId: number): Promise<SeriesInfo> {
         return this.makeRequest<SeriesInfo>('get_series_info', { series_id: String(seriesId) });
     }
