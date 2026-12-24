@@ -5,7 +5,9 @@
 // uma TV, um provedor e uma queda de rede na hora certa. Cada uma já causou um
 // bug de verdade — e cada uma agora tem teste.
 
-export type StreamErrorCause = 'notfound' | 'network' | 'media' | 'fatal';
+// 'forbidden' (403) e 'codec' (a TV não toca este stream) são definitivos como
+// 'notfound', mas cada um com a sua mensagem: citar "404" num 403 despista.
+export type StreamErrorCause = 'notfound' | 'forbidden' | 'network' | 'media' | 'codec' | 'fatal';
 
 /** Quantas reconexões antes de desistir e passar pro failover de variante. */
 export const MAX_RECONNECT_ATTEMPTS = 4;
@@ -21,14 +23,42 @@ export function classifyStreamError(
     tipo: 'network' | 'media' | 'other',
     status?: number
 ): StreamErrorCause {
-    if (tipo === 'network') return status === 404 || status === 403 ? 'notfound' : 'network';
+    if (tipo === 'network') {
+        if (status === 403) return 'forbidden';
+        return status === 404 ? 'notfound' : 'network';
+    }
     if (tipo === 'media') return 'media';
     return 'fatal';
 }
 
 /** A causa dispensa tentar de novo? */
 export function isTerminalCause(cause: StreamErrorCause | 'stall'): boolean {
-    return cause === 'notfound';
+    return cause === 'notfound' || cause === 'forbidden' || cause === 'codec';
+}
+
+/**
+ * Erros de mídia que recuperar não adianta: o codec que o manifesto declara
+ * (ou que o buffer recusou) a TV não toca. Insistir repetiria o mesmo erro
+ * para sempre; o certo é passar logo para a variante seguinte.
+ */
+export function ehErroDeCodec(detalhe: string | undefined): boolean {
+    return detalhe === 'manifestIncompatibleCodecsError'
+        || detalhe === 'bufferIncompatibleCodecsError'
+        || detalhe === 'bufferAddCodecError';
+}
+
+/**
+ * Erro fatal do hls.js -> causa. 404 e 403 só significam "o canal não existe
+ * aqui" em erro de REDE; no de mídia o trecho chegou. Qualquer outro tipo
+ * fatal (mux, chaves, etc.) é 'fatal'.
+ */
+export function classificarHls(
+    dados: { type?: string; details?: string; response?: { code?: number } | undefined },
+    tipos: { NETWORK_ERROR: string; MEDIA_ERROR: string }
+): StreamErrorCause {
+    if (dados.type === tipos.NETWORK_ERROR) return classifyStreamError('network', dados.response?.code);
+    if (dados.type === tipos.MEDIA_ERROR) return ehErroDeCodec(dados.details) ? 'codec' : 'media';
+    return 'fatal';
 }
 
 /**

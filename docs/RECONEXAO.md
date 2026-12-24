@@ -1,0 +1,69 @@
+# Reconexão do player
+
+Toda a decisão de "recarrega? toca? pausa? desiste?" mora em `src/services/reconexao.ts`: uma função
+pura `reduzir(estado, evento) -> { estado, efeitos }`, sem DOM, sem timer, sem React, sem `Date.now()`
+(o relógio entra no evento, em `ev.s.t`). O `VideoPlayer` e o adaptador `src/hooks/useReconexao.ts` só
+traduzem sensores (`<video>`, hls.js, rede, tela, teclas) em eventos e executam os efeitos. O `useHls`
+perdeu `autoPlay` e todos os `play()`: quem toca e quem pausa é a máquina.
+
+Testes: `src/services/reconexao.test.ts` (exemplos de cada falha que já apareceu em revisão + sorteio com
+semente fixa contra as invariantes) e, com o player de verdade, `VideoPlayer.rede`, `.hlsFalhas`,
+`.revisaoPlayer1`, `.reconexaoHls`, `.reconexaoVod`.
+
+## Regras que seguram o resto
+
+1. A pessoa tem UMA intenção, `quer: 'tocar' | 'pausar'`; só evento da pessoa (ou a troca de fonte) a
+   muda. Nenhum efeito `tocar` sai com `quer = 'pausar'`. O `paused` do `<video>` só decide o clique
+   com o vídeo ABERTO; em "Carregando" e "Reconectando" o `load()` já o pausou, e vale a intenção.
+2. UM timer, no estado: `silencio` (25 s sem byte), `espera` (2/4/8/16 s), `vigia` (4 s) ou `religar` (5 s).
+   Timer vencido com id velho é ignorado.
+3. O contador de tentativas só volta a zero por PROVA DE SAÚDE ou por decisão da pessoa/rede/standby.
+   Carregar, `loadedmetadata`, `playing` e `progress` nunca zeram. Saúde = 15 s de imagem andando
+   (salto para trás não conta) E, no canal ao vivo, a lista de trechos diferente da que havia na falha
+   (canal congelado repete 28 s de imagem e não é saudável).
+
+## Fases e dados
+
+`carregando` (recebeu a fonte, ainda sem `loadedmetadata`), `aberta` (vigia olhando a imagem quando
+`quer = 'tocar'`), `esperando` (falha aceita, recarga agendada ou, com a tela apagada, pendente) e `erro`
+(tela com OK; a única fase terminal e sempre recuperável). A fonte é `principal` (canal, filme, episódio)
+ou `replay` (timeshift da pausa, só ao vivo). Campos que carregam o resto: `tentativa`, `causa`, `origem`
+(a falha nasceu do nosso timer ou do pipeline), `recusaT`, `recuperou`, `religou`, `listaNaFalha`,
+`viu` (0 nada, 1 abriu, 2 tocou, por fonte), `posRetomar`, `tela`, `pendente`.
+
+## Eventos e efeitos
+
+Eventos (todos com o instantâneo `s = { t, pos, paused, lista, oculta, erro, fim }`): `fonte`, `meta`,
+`tocando`, `byte`, `falha { causa, hls }`, `erro_generico`, `acabou`, `timer`, `rede_voltou`, `tela`,
+`pessoa_toca`, `pessoa_pausa { replayUrl }`, `pessoa_tenta`, `pessoa_ao_vivo`.
+
+Efeitos: `armar`, `cancelar`, `recarregar`, `recuperarMidia`, `religar`, `soltar { tudo }`, `tocar`,
+`pausar`, `buscar`, `irAoVivo`, `desistir { causa, avisarPai }`. `armar`/`cancelar` saem sempre primeiro;
+o executor tem fila (evento que chega durante a execução, como o `loadedmetadata` dentro de
+`recoverMediaError`, espera a lista terminar).
+
+## Como cada pedido do dono é cumprido
+
+| pedido | onde |
+|---|---|
+| falha de rede: 4 tentativas (2/4/8/16 s), aviso discreto, depois troca de variante ou tela de erro com OK | `falhar` passo "contar"; `terminar` |
+| oscilação curta do hls.js não corta a imagem | 1ª falha de rede com o vídeo aberto só religa (`startLoad`); trecho em 5 s encerra, senão conta |
+| decodificação passageira volta sozinha; repetida conta; codec vai direto para outra variante | `recuperou` (uma recuperação silenciosa por prova de saúde); `codec` -> `terminar` |
+| 404/403 em canal que já tocava: uma recarga; congelado e "toca e quebra" chegam à troca | `recusaT` (60 s); `saudavel` exige 15 s de imagem e lista nova |
+| pausa da pessoa vence tudo | regra 1; `meta` emite `pausar`; `tocando` com `quer = 'pausar'` emite `pausar` |
+| pausar ao vivo com arquivo entra no replay; recusado volta ao canal; voltar ao vivo descarta tudo | `pessoa_pausa`, `terminar`, `voltarAoPrincipal` |
+| servidor mudo: 25 s sem byte é falha; filme lento abre sem recarga | `silencio` + `byte` (inclusive bytes do trecho em download); `meta`/`tocando` em `esperando` adotam a carga |
+| rede que volta e volta do standby: do zero, uma vez só; com a tela apagada espera acender | `rede_voltou`, `tela`, `pendente` |
+| trocar de canal/episódio zera tudo | `fonte` devolve `estadoInicial` |
+| conta vencida ou bloqueada: a mensagem fala da lista, sem cortar as variantes | `textoDaFalha` + `accountService.situacao()` |
+
+## Limites conhecidos (só a TV responde)
+
+- Não vem da TV: `online` e `visibilitychange` confiáveis no Tizen 5.5, `loadedmetadata` depois de
+  `recoverMediaError()`, `video.error` com código 3. Se algum faltar, o `silencio` (25 s, teto 120 s com
+  byte pingando) e o vigia ainda terminam na tela de erro; nunca em laço.
+- `hls.levels[loadLevel].details.endSN` precisa existir para a regra da lista; se vier `null`, só valem
+  os 15 s de imagem (o canal congelado pode então passar por saudável).
+- Resolução do vigia: 4 s (15 s de imagem são medidos em múltiplos de 4: na prática 16 s).
+- Canal HLS pausado (sem replay) continua pedindo a lista ao provedor; só a tela apagada com o canal
+  TOCANDO solta a conexão.
