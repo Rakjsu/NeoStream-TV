@@ -19,6 +19,8 @@ import './GlobalSearch.css';
 
 interface GlobalSearchProps {
     onClose: () => void;
+    /** Falso quando outra coisa é dona das teclas (o aviso de lembrete): uma tecla, uma ação */
+    enabled?: boolean;
 }
 
 type ResultItem =
@@ -28,7 +30,7 @@ type ResultItem =
 
 const GROUP_LIMIT = 8;
 
-export function GlobalSearch({ onClose }: GlobalSearchProps) {
+export function GlobalSearch({ onClose, enabled = true }: GlobalSearchProps) {
     const [query, setQuery] = useState('');
     const [catalog, setCatalog] = useState<SearchCatalogData | null>(null);
     const [loadError, setLoadError] = useState(false);
@@ -110,7 +112,7 @@ export function GlobalSearch({ onClose }: GlobalSearchProps) {
     const overlayBusy = !!(playingChannel || playingMovie || modalSeries || seriesQueue);
 
     useTVNavigation({
-        enabled: !overlayBusy,
+        enabled: enabled && !overlayBusy,
         onNavigate: (direction) => {
             if (direction === 'down') {
                 setFocusedIndex(prev => Math.min(results.length - 1, prev + 1));

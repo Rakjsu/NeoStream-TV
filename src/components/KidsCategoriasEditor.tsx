@@ -8,7 +8,7 @@ import { api } from '../services/api';
 import { profileService } from '../services/profileService';
 import { parentalService } from '../services/parentalService';
 import {
-    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId,
+    chaveDaCategoria, estadoDaCategoria, estaLiberada, isAdultCategoryName, liberadaPorPadrao, listaAtivaId, listaAtivaIdAntigo,
     type EstadoDaCategoria,
 } from '../services/kidsFilter';
 import { useTVNavigation, teclaAtualRepete } from '../hooks/useTVNavigation';
@@ -70,6 +70,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
     // Sobe a cada gravação para reler as escolhas do armazenamento
     const [versao, setVersao] = useState(0);
     const listaId = listaAtivaId();
+    const reserva = listaAtivaIdAntigo() ?? undefined;
     const perfil = perfisKids[perfilIndex];
 
     useEffect(() => {
@@ -94,9 +95,9 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
 
     const escolhas = useMemo(() => {
         void versao;
-        const g = perfil ? parentalService.getKidsEscolhas(perfil.id, listaId) : { liberadas: [], bloqueadas: [] };
+        const g = perfil ? parentalService.getKidsEscolhas(perfil.id, listaId, reserva) : { liberadas: [], bloqueadas: [] };
         return { liberadas: new Set(g.liberadas), bloqueadas: new Set(g.bloqueadas) };
-    }, [perfil, listaId, versao]);
+    }, [perfil, listaId, reserva, versao]);
 
     const lista = linhas ?? SEM_LINHAS;
     const semNada = linhas !== null && linhas.length === 0;
@@ -134,7 +135,7 @@ export function KidsCategoriasEditor({ onClose }: { onClose: () => void }) {
             const liberar = !estaLiberada(estado);
             // Voltar ao que a regra de fábrica já faz apaga a escolha
             const alvo = liberar === liberadaPorPadrao(linha.nome) ? 'padrao' : liberar ? 'liberar' : 'bloquear';
-            if (parentalService.setKidsEscolha(perfil.id, listaId, linha.chave, alvo)) {
+            if (parentalService.setKidsEscolha(perfil.id, listaId, linha.chave, alvo, reserva)) {
                 setAviso('');
                 setVersao(v => v + 1);
             } else {

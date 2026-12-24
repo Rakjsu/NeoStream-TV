@@ -9,6 +9,11 @@
 // ORIGINAIS: quem tem um provedor só não vê nada mudar e nada é copiado ou
 // apagado. Os outros provedores usam `<chave>[__p_<perfil>]__v_<marca>`.
 // Tema, texto, PIN e estatísticas de tempo são do aparelho/gosto: sem marca.
+// Exceções que também levam o provedor, por usarem o id Xtream: a qualidade e o zoom
+// lembrados por conteúdo (`chaveDoConteudo`: `<marca>:live-120` fora do dono) e a
+// escolha do adulto no Kids (`prov-<marca>`, no kidsTabela, trazida junto na herança).
+// Dado de antes da separação que servia a mais de uma playlist fica marcado
+// (`neostream_heranca_legado`) para a pergunta não aconselhar "Não" a quem só nunca o separou.
 // Endereço novo do mesmo provedor: a pergunta de herança oferece o dado de cada outro
 // provedor que tenha favoritos, listas, progresso ou ocultos (selo de episódios e
 // lembretes o app grava sozinho: vêm junto, mas não contam), até a pessoa responder.
@@ -24,7 +29,8 @@
 import { KEYS_PROGRESSO, KEYS_LISTAS, SUFIXO_PERFIL, SUFIXO_PROVEDOR, HOME_SNAPSHOT_BASE } from './storageKeys';
 import { normalizarUrlDoServidor } from './api';
 import { readJson, removeKey, writeJson, writeRaw } from './safeStorage';
-import { MAX_LISTAS, MAX_ITENS_POR_LISTA } from './listsService';
+import { MAX_LISTAS, MAX_ITENS_POR_LISTA, nomeDisponivel } from './listsService';
+import { semearEscolhas, mesclarEscolhas, idAntigoDaLista, idDoProvedor } from './kidsTabela';
 
 const PROFILES_KEY = 'neostream_tv_profiles';
 const SUFFIX = SUFIXO_PERFIL;
@@ -57,6 +63,11 @@ const HERANCA_KEY = 'neostream_heranca_perguntada';
 // { marca: { em: quando foi o provedor ativo pela última vez, nome: endereço } }:
 // é daqui que sai "o provedor que a pessoa usava antes", já que o Sair apaga a lista
 const USO_KEY = 'neostream_provedores_usados';
+// A marca do provedor cujo dado já existia, para mais de uma playlist de servidores
+// diferentes, ANTES da separação por provedor: quem usava duas playlists tinha tudo
+// misturado nas mesmas chaves. A pergunta da herança usa isto para não dizer que o
+// outro provedor "não tem nada seu" nem aconselhar "Não" a quem só nunca teve dado separado.
+const LEGADO_KEY = 'neostream_heranca_legado';
 
 /** Bases cujo conteúdo é id do provedor. O tempo assistido (usage_stats) é do gosto da pessoa. */
 const BASES_POR_PROVEDOR: readonly string[] = [...KEYS_PROGRESSO, ...KEYS_LISTAS].filter(
@@ -140,6 +151,14 @@ export function marcaDoProvedorAtivo(): string | null {
     return provedorAtivo()?.marca ?? null;
 }
 
+function legadoDosDados(): string | null {
+    try {
+        return localStorage.getItem(LEGADO_KEY);
+    } catch {
+        return null;
+    }
+}
+
 function donoDosDados(): string | null {
     try {
         return localStorage.getItem(DONO_KEY);
@@ -160,10 +179,47 @@ function registrarUso(p: Provedor | null): void {
     writeJson(USO_KEY, Object.fromEntries(recentes));
 }
 
+/** Marcas dos servidores das playlists guardadas na lista. */
+function marcasDaLista(): Set<string> {
+    const marcas = new Set<string>();
+    try {
+        const dados = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) || '{}') as { playlists?: Array<{ url?: string }> };
+        for (const p of dados.playlists ?? []) {
+            const e = p?.url ? enderecoDoServidor(p.url) : null;
+            if (e) marcas.add(marcaDoEndereco(e));
+        }
+    } catch {
+        // sem lista legível, sem marca
+    }
+    return marcas;
+}
+
 /** Grava o dono (pela memória que poda cache). Devolve false só se o dono era preciso e não coube. */
 function gravarDono(marca: string | null): boolean {
     if (!marca || donoDosDados()) return true;
-    return writeRaw(DONO_KEY, marca).ok;
+    const gravou = writeRaw(DONO_KEY, marca).ok;
+    // Primeira vez com dado de antes da separação e mais de um servidor na lista:
+    // esse dado é de TODAS as playlists, não só do dono (uma gravação minúscula)
+    if (gravou && marcasDaLista().size > 1 && chavesComDado(marca, BASES_QUE_CONTAM).length > 0) {
+        writeRaw(LEGADO_KEY, marca);
+    }
+    return gravou;
+}
+
+/** Copia a escolha do Kids (chave de antes: URL + usuário) para a chave do provedor, enquanto a playlist existe. */
+function semearKidsDoProvedor(): void {
+    try {
+        const p = provedorAtivo();
+        if (!p) return;
+        const dados = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) || '{}') as {
+            activeId?: string; playlists?: Array<{ id?: string; url?: string; username?: string }>;
+        };
+        const ativa = dados.playlists?.find(x => x?.id === dados.activeId);
+        if (!ativa?.url) return;
+        semearEscolhas(idDoProvedor(p.marca), [idAntigoDaLista(ativa.url, ativa.username ?? '')]);
+    } catch {
+        // é uma cópia de cortesia: a leitura de reserva do kidsFilter cobre o resto
+    }
 }
 
 /**
@@ -188,6 +244,7 @@ export function garantirDonoDosDados(de?: Provedor | null): boolean {
         // O dono (menos de 80 bytes) é o que não pode faltar: grava antes do registro de uso
         const gravou = gravarDono(dono?.marca ?? null);
         registrarUso(p);
+        semearKidsDoProvedor();
         return gravou;
     } catch {
         return false;
@@ -215,6 +272,19 @@ function sufixoDoProvedor(base: string): string {
     const marca = marcaDoProvedorAtivo();
     if (!dono || !marca || marca === dono) return '';
     return `${SUFIXO_PROVEDOR}${marca}`;
+}
+
+/**
+ * Chave de um conteúdo (`live-120`, `movie-7`...) dentro de um mapa do APARELHO
+ * (qualidade e zoom lembrados): o id é Xtream, então o canal 120 de outro provedor
+ * é outro canal. O dono do dado mantém a chave de sempre (quem tem um provedor só
+ * não perde nada); os outros provedores levam a marca na frente.
+ */
+export function chaveDoConteudo(contentKey: string): string {
+    const dono = donoDosDados();
+    const marca = marcaDoProvedorAtivo();
+    if (!dono || !marca || marca === dono) return contentKey;
+    return `${marca}:${contentKey}`;
 }
 
 /** Chave de dado no escopo do perfil (e do provedor) ativo. */
@@ -424,7 +494,8 @@ function marcasConhecidas(): Map<string, { em: number; nome: string; usuario: st
     return mapa;
 }
 
-export interface OrigemDaHeranca { marca: string; nome: string }
+/** `legado`: o dado dessa origem é de ANTES da separação por provedor e era compartilhado com as outras playlists */
+export interface OrigemDaHeranca { marca: string; nome: string; legado: boolean }
 
 /**
  * De onde pode vir a herança: todo outro provedor com dado seu. Primeiro o da
@@ -438,7 +509,7 @@ export function origensDaHeranca(): OrigemDaHeranca[] {
     return Array.from(marcasConhecidas())
         .filter(([marca]) => marca !== ativo.marca && chavesComDado(marca, BASES_QUE_CONTAM).length > 0)
         .sort((x, y) => mesmaConta(y[1]) - mesmaConta(x[1]) || y[1].em - x[1].em)
-        .map(([marca, v]) => ({ marca, nome: v.nome }));
+        .map(([marca, v]) => ({ marca, nome: v.nome, legado: marca === legadoDosDados() }));
 }
 
 /** A origem que a pergunta oferece primeiro. */
@@ -519,7 +590,7 @@ const atualizadoEm = (v: unknown) => (v && typeof v === 'object' ? Number((v as 
  * `addedAt` muda a cada favoritar), as listas nomeadas se unem pelo id da lista
  * e os mapas de progresso ficam com o registro mais novo de cada id.
  */
-function juntar(base: string, destino: string, origem: string): string {
+function juntar(base: string, destino: string, origem: string, relatorio?: { listasDeFora: number }): string {
     try {
         const d: unknown = JSON.parse(destino);
         const o: unknown = JSON.parse(origem);
@@ -539,7 +610,17 @@ function juntar(base: string, destino: string, origem: string): string {
                     }
                 }
                 const listas = (d as Array<Record<string, unknown>>).map(l => porId.get(String(l?.id)) as Record<string, unknown>);
-                return JSON.stringify([...listas, ...novas].slice(0, MAX_LISTAS));
+                // Duas listas com o mesmo nome e ids diferentes (a pessoa criou "Clássicos" nos dois
+                // provedores): a que vem da origem ganha "Clássicos 2", como na criação
+                const nomes = listas.map(l => String(l?.nome ?? ''));
+                const nomeadas = novas.map(l => {
+                    const nome = nomeDisponivel(String(l?.nome ?? ''), nomes);
+                    nomes.push(nome);
+                    return { ...l, nome };
+                });
+                const todas = [...listas, ...nomeadas];
+                if (relatorio) relatorio.listasDeFora += Math.max(0, todas.length - MAX_LISTAS);
+                return JSON.stringify(todas.slice(0, MAX_LISTAS));
             }
             // Ocultos e ordem são valores simples: a identidade é o próprio valor
             const simples = base !== 'neostream_favorites' && base !== 'neostream_watch_later' && base !== 'neostream_reminders';
@@ -563,18 +644,27 @@ function juntar(base: string, destino: string, origem: string): string {
     return destino;
 }
 
+export interface ResultadoDaHeranca {
+    ok: boolean;
+    /** Listas nomeadas da origem que não couberam no teto de listas (continuam no provedor de origem) */
+    listasDeFora: number;
+}
+
 /**
  * Responde "sim": COPIA (nunca move) o dado do provedor de origem para o ativo,
- * de todos os perfis, juntando ao que o ativo já tem. Sem espaço, desfaz o que
- * copiou nesta chamada, devolve false e não marca como respondida.
+ * de todos os perfis, juntando ao que o ativo já tem. O que o adulto bloqueou no
+ * Kids vem junto (o bloqueio vence). Sem espaço, desfaz o que copiou nesta
+ * chamada, devolve ok=false e não marca como respondida.
  */
-export function aceitarHeranca(marcaDaOrigem?: string): boolean {
+export function aceitarHerancaComResumo(marcaDaOrigem?: string): ResultadoDaHeranca {
+    const falhou: ResultadoDaHeranca = { ok: false, listasDeFora: 0 };
     const atual = marcaDoProvedorAtivo();
     const origem = marcaDaOrigem
         ? origensDaHeranca().find(o => o.marca === marcaDaOrigem) ?? null
         : origemDaHeranca();
-    if (!atual || !origem) return false;
+    if (!atual || !origem) return falhou;
     const sufixo = atual === donoDosDados() ? '' : `${SUFIXO_PROVEDOR}${atual}`;
+    const relatorio = { listasDeFora: 0 };
     const feitas: Array<{ chave: string; antes: string | null }> = [];
     const desfazer = () => {
         for (const { chave, antes } of feitas.reverse()) {
@@ -588,18 +678,57 @@ export function aceitarHeranca(marcaDaOrigem?: string): boolean {
         try {
             const antes = localStorage.getItem(destino);
             const doOrigem = localStorage.getItem(nome) as string;
-            const novo = vazio(antes) ? doOrigem : juntar(p.base, antes as string, doOrigem);
+            const novo = vazio(antes) ? doOrigem : juntar(p.base, antes as string, doOrigem, relatorio);
             if (novo === antes) continue;
             if (!writeRaw(destino, novo).ok) {
                 desfazer();
-                return false;
+                return falhou;
             }
             feitas.push({ chave: destino, antes });
         } catch {
             desfazer();
-            return false;
+            return falhou;
         }
     }
+    // O que o adulto liberou e bloqueou no Kids é por provedor: sem isto a categoria
+    // bloqueada voltaria a aparecer para a criança no endereço novo
+    const kidsAntes = localStorage.getItem(KIDS_KEY);
+    if (!mesclarKidsDaOrigem(origem.marca, atual)) {
+        desfazer();
+        if (kidsAntes === null) removeKey(KIDS_KEY);
+        else writeRaw(KIDS_KEY, kidsAntes);
+        return falhou;
+    }
     anexarMarca(HERANCA_KEY, atual);
-    return true;
+    return { ok: true, listasDeFora: relatorio.listasDeFora };
+}
+
+export function aceitarHeranca(marcaDaOrigem?: string): boolean {
+    return aceitarHerancaComResumo(marcaDaOrigem).ok;
+}
+
+const KIDS_KEY = 'neostream_kids_categorias';
+
+/** Chaves do Kids do provedor de origem: a nova e a de antes (URL + usuário) das playlists que ainda existem. */
+function mesclarKidsDaOrigem(marcaOrigem: string, marcaAtual: string): boolean {
+    const reservasDe = (marca: string): string[] => {
+        const ids: string[] = [];
+        try {
+            const dados = JSON.parse(localStorage.getItem(PLAYLISTS_KEY) || '{}') as {
+                playlists?: Array<{ url?: string; username?: string }>;
+            };
+            for (const p of dados.playlists ?? []) {
+                const e = p?.url ? enderecoDoServidor(p.url) : null;
+                if (e && marcaDoEndereco(e) === marca) ids.push(idAntigoDaLista(p.url as string, p.username ?? ''));
+            }
+        } catch {
+            // fica só com a chave do provedor
+        }
+        return ids;
+    };
+    return mesclarEscolhas(
+        idDoProvedor(marcaAtual),
+        [idDoProvedor(marcaOrigem), ...reservasDe(marcaOrigem)],
+        reservasDe(marcaAtual)[0]
+    );
 }

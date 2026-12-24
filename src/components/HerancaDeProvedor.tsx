@@ -5,7 +5,8 @@
 
 import { useEffect, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
-import { aceitarHeranca, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado } from '../services/profileScope';
+import { aceitarHerancaComResumo, recusarHeranca, adiarHeranca, origensDaHeranca, provedorAtivoTemDado } from '../services/profileScope';
+import { MAX_LISTAS } from '../services/listsService';
 import './SystemOverlays.css';
 
 interface Props {
@@ -31,6 +32,10 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
     const naoTrazer = origens.length;
     const [indice, setIndice] = useState(naoTrazer);
     const [aviso, setAviso] = useState('');
+    // Trouxe, mas algo ficou de fora: a pessoa precisa ler antes de a pergunta fechar
+    const [deFora, setDeFora] = useState(0);
+    // Dado de antes da separação: era o mesmo para todas as playlists, não "de outro provedor"
+    const doLegado = origens.length === 1 && origens[0].legado;
     const [passouOPrimeiroSegundo, setPassou] = useState(false);
     useEffect(() => {
         if (semOrigem) onDone(false);
@@ -43,8 +48,13 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
 
     const escolher = (i: number) => {
         if (i < naoTrazer) {
-            if (!aceitarHeranca(origens[i].marca)) {
+            const r = aceitarHerancaComResumo(origens[i].marca);
+            if (!r.ok) {
                 setAviso('Sem espaço na TV para trazer tudo. Tente de novo depois de limpar algo em Configurações.');
+                return;
+            }
+            if (r.listasDeFora > 0) {
+                setDeFora(r.listasDeFora);
                 return;
             }
             onDone(true);
@@ -58,12 +68,18 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
     useTVNavigation({
         enabled: enabled && !semOrigem,
         onNavigate: (direction) => {
+            if (deFora > 0) return;
             if (direction === 'left' || direction === 'up') setIndice(i => Math.max(0, i - 1));
             else setIndice(i => Math.min(naoTrazer, i + 1));
         },
-        onEnter: () => escolher(indice),
+        onEnter: () => (deFora > 0 ? onDone(true) : escolher(indice)),
         // Voltar é "não agora": pergunta de novo na próxima abertura, sem copiar nada
         onBack: () => {
+            // Já trouxe: só fecha (a cópia está feita)
+            if (deFora > 0) {
+                onDone(true);
+                return;
+            }
             if (adiarAoVoltar) adiarHeranca();
             onDone(false);
         },
@@ -71,16 +87,41 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
 
     if (semOrigem) return null;
 
+    if (deFora > 0) {
+        return (
+            <div className="sysov-overlay sysov-overlay-acima" role="dialog" aria-modal="true">
+                <div className="sysov-panel sysov-panel-qr">
+                    <h2 className="sysov-title">Favoritos e progresso trazidos</h2>
+                    <p className="sysov-empty">
+                        {deFora === 1 ? '1 lista não coube' : `${deFora} listas não couberam`} aqui (o limite é de {MAX_LISTAS} listas).
+                        {' '}{deFora === 1 ? 'Ela continua' : 'Elas continuam'} no provedor de origem; apague uma lista daqui e traga de novo pelas Configurações.
+                    </p>
+                    <div className="sysov-actions">
+                        <button className="sysov-btn tv-focused" onClick={() => onDone(true)}>OK</button>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="sysov-overlay sysov-overlay-acima" role="dialog" aria-modal="true">
             <div className="sysov-panel sysov-panel-qr">
                 <h2 className="sysov-title">Trazer favoritos e progresso?</h2>
-                <p className="sysov-subtitle">{temDado ? 'O que você já tem aqui continua' : 'Este provedor ainda não tem nada seu'}</p>
+                <p className="sysov-subtitle">
+                    {doLegado
+                        ? 'Antes desta versão os favoritos eram os mesmos para todas as suas playlists'
+                        : temDado ? 'O que você já tem aqui continua' : 'Este provedor ainda não tem nada seu'}
+                </p>
                 <p className="sysov-empty">
-                    {origens.length > 1
-                        ? 'Se ele só mudou de endereço, escolha de qual endereço trazer os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.'
-                        : `Se ele só mudou de endereço, traga de ${nomeDe(0)} os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.`}
-                    {' '}Se é outro provedor, escolha Não: os números dos canais e filmes não são os mesmos.
+                    {doLegado
+                        ? `Trazer uma cópia ${origens[0].nome ? `de ${origens[0].nome}` : 'do provedor anterior'} para esta também? Os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos de lá não se perdem; só os números dos canais e filmes podem não ser os mesmos aqui.`
+                        : (<>
+                            {origens.length > 1
+                                ? 'Se ele só mudou de endereço, escolha de qual endereço trazer os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.'
+                                : `Se ele só mudou de endereço, traga de ${nomeDe(0)} os favoritos, as listas, o Continuar Assistindo, os lembretes e os canais ocultos.`}
+                            {' '}Se é outro provedor, escolha Não: os números dos canais e filmes não são os mesmos.
+                        </>)}
                 </p>
                 {aviso && <p className="sysov-empty">{aviso}</p>}
                 <div className="sysov-actions">

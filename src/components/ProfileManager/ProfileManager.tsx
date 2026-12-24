@@ -11,6 +11,8 @@ interface ProfileManagerProps {
     onClose: () => void;
     /** Chamado após trocar de perfil (o App remonta a página com o gate certo) */
     onProfileSwitched?: () => void;
+    /** Falso quando outra coisa é dona das teclas (o aviso de lembrete): uma tecla, uma ação */
+    enabled?: boolean;
     /**
      * "Quem está assistindo?" ao ligar a TV: só escolhe. Sem Editar, Excluir,
      * Adicionar nem X; OK entra no perfil (o ativo também, porque é o PIN dele
@@ -60,7 +62,7 @@ const ROTULO_ACAO: Record<AcaoPerfil, string> = {
     delete: 'Excluir perfil',
 };
 
-export function ProfileManager({ onClose, onProfileSwitched, escolher }: ProfileManagerProps) {
+export function ProfileManager({ onClose, onProfileSwitched, escolher, enabled = true }: ProfileManagerProps) {
     const escolhendo = !!escolher;
     const aoMexer = escolher?.onMexer;
     const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -534,7 +536,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
         onBack: handleBack,
         // Com um diálogo de PIN na tela, o OK aqui embaixo trocava o perfil
         // focado por trás dele — vale pro PIN parental e pro do perfil.
-        enabled: !parentalTarget && mode !== 'pin-verify',
+        enabled: enabled && !parentalTarget && mode !== 'pin-verify',
     });
 
     // Handle PIN verification. Devolve false pro PinPrompt mostrar "PIN
@@ -807,6 +809,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             {mode === 'pin-verify' && pendingProfile && !recuperando && (
                 <PinPrompt
                     title="Digite o PIN"
+                    enabled={enabled}
                     hint={`Perfil: ${pendingProfile.name}`}
                     confirmLabel={ROTULO_ACAO[pendingAction]}
                     trava={profileService.travaDoPin(pendingProfile.id)}
@@ -822,6 +825,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             )}
             {mode === 'pin-verify' && pendingProfile && recuperando && (
                 <PinRecovery
+                    enabled={enabled}
                     trava={profileService.travaDoPin(pendingProfile.id)}
                     descricao={`Digite a senha da sua conta IPTV (a mesma do login)${parentalService.isSet() ? ' ou o PIN parental' : ''}. Se conferir, o PIN de "${pendingProfile.name}" é removido; favoritos e progresso ficam.`}
                     conferirSenha={resgatarPin}
@@ -874,6 +878,7 @@ export function ProfileManager({ onClose, onProfileSwitched, escolher }: Profile
             {parentalTarget && (
                 <PinPrompt
                     title={pendingAction === 'switch' ? 'Sair do modo Kids' : 'Controle parental'}
+                    enabled={enabled}
                     parental
                     confirmLabel={pendingAction === 'switch' ? undefined : ROTULO_ACAO[pendingAction]}
                     hint={pendingAction === 'switch'

@@ -1,4 +1,4 @@
-import { scopedKey } from './profileScope';
+import { scopedKey, chaveDoConteudo } from './profileScope';
 import { writeJson as gravarJson } from './safeStorage';
 // Extras da TV ao vivo (port do NeoStream desktop, tudo localStorage):
 // - zapHistory: MRU de canais zapeados (chips "Recentes")
@@ -128,12 +128,13 @@ export const ASPECT_LABELS: Record<AspectMode, string> = {
 export const aspectPrefs = {
     get(contentKey: string): AspectMode {
         const map = readJson<Record<string, AspectMode>>(ASPECT_KEY, {});
-        return map[contentKey] || 'original';
+        return map[chaveDoConteudo(contentKey)] || 'original';
     },
     set(contentKey: string, mode: AspectMode): void {
+        const chave = chaveDoConteudo(contentKey);
         const map = readJson<Record<string, AspectMode>>(ASPECT_KEY, {});
-        if (mode === 'original') delete map[contentKey];
-        else map[contentKey] = mode;
+        if (mode === 'original') delete map[chave];
+        else map[chave] = mode;
         writeJson(ASPECT_KEY, map);
     },
 };

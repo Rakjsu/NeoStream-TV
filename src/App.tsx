@@ -50,6 +50,9 @@ import './components/LivePanels.css';
 // Quanto tempo escondido vale como "desligou a TV" (e não como um intervalo).
 // Número a combinar com o dono: abaixo disso a espera é curta e não pergunta.
 const ESPERA_LONGA_MS = 4 * 60 * 60 * 1000;
+// Aviso que disparou ao acordar de uma espera longa: se o programa começou há
+// menos que isto, ainda vale mostrá-lo (mais velho que isso é da véspera)
+const AVISO_RECENTE_MS = 10 * 60 * 1000;
 
 type Page = 'home' | 'live' | 'movies' | 'series' | 'mylist' | 'favorites' | 'settings';
 type AuthState = 'loading' | 'languageSelection' | 'welcome' | 'login' | 'authenticated' | 'offline' | 'escolhendoPerfil';
@@ -344,6 +347,15 @@ function App() {
   const perfilAoEscolher = useRef<string | null>(null);
   // A escolha veio de um login novo
   const escolhaDeLogin = useRef(false);
+  // "Quem está assistindo?" é do ligar da TV: decidida uma vez por abertura do
+  // app. Tentar de novo na tela de "sem conexão" ou trocar de login depois
+  // não pergunta de novo (a espera longa a reabre).
+  const perfilDecidido = useRef(false);
+  // O app abriu já tocando o último canal ("Ligar e assistir"): responder "trazer
+  // tudo" remonta a TV ao vivo e o canal precisa continuar tocando
+  const abriuTocandoCanal = useRef(false);
+  // Espelho do ➕ Adicionar playlist (a tela de Login por cima do app aberto)
+  const addingPlaylistRef = useRef(false);
   const [currentPage, setCurrentPage] = useState<Page>('home');
   const [focusZone, setFocusZone] = useState<FocusZone>('content');
   const [showProfileManager, setShowProfileManager] = useState(false);
@@ -352,6 +364,9 @@ function App() {
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   // Fluxo ➕ Adicionar playlist: Login abre em branco
   const [addingPlaylist, setAddingPlaylist] = useState(false);
+  useEffect(() => {
+    addingPlaylistRef.current = addingPlaylist;
+  }, [addingPlaylist]);
   // Lembretes vivem no App: disparam em QUALQUER página (na LiveTV só,
   // o aviso morria ao sair da página e o timer era recriado a cada volta)
   const [activeReminder, setActiveReminder] = useState<{ reminder: Reminder; jaComecou: boolean } | null>(null);
@@ -367,6 +382,10 @@ function App() {
   }, [perguntaHeranca]);
   // Sair com PIN: ver mais abaixo (declarado aqui porque a volta da espera o fecha)
   const [pedindoPinSair, setPedindoPinSair] = useState(false);
+  const [resgatandoSair, setResgatandoSair] = useState(false);
+  // Início do programa do aviso na tela (gravado junto com ele, sem esperar um
+  // render): a volta da espera decide por ele se o aviso ainda vale
+  const inicioDoAvisoAberto = useRef(0);
   // Remontar a LiveTV à força: é assim que o "Assistir agora" de um lembrete
   // funciona quando o usuário JÁ está na TV ao Vivo (trocar de página seria
   // um no-op e a flag de autoplay ficaria armada pra uma visita futura)
@@ -409,7 +428,10 @@ function App() {
 
   // O "já começou" é decidido na hora em que o aviso APARECE, não quando o
   // lembrete disparou: o segundo da fila pode subir 45s depois do disparo
-  const avisoDe = (reminder: Reminder) => ({ reminder, jaComecou: reminder.startMs <= Date.now() });
+  const avisoDe = (reminder: Reminder) => {
+    inicioDoAvisoAberto.current = reminder.startMs;
+    return { reminder, jaComecou: reminder.startMs <= Date.now() };
+  };
 
   const showReminderToast = useCallback((reminder: Reminder) => {
     if (abertoRef.current) {
@@ -529,7 +551,10 @@ function App() {
       escondidoEm.current = null;
       // Uma noite de espera é "ligar a TV" de novo: o perfil da véspera não
       // continua aberto (e o PIN dele, muito menos). Espera curta não pergunta.
-      if (ficouFora >= ESPERA_LONGA_MS && authStateRef.current === 'authenticated' && escolhaDePerfil.devePerguntar()) {
+      // O Login do ➕ Adicionar playlist também vale: o app segue aberto por baixo dele
+      const appAbertoPorBaixo = authStateRef.current === 'authenticated'
+        || (authStateRef.current === 'login' && addingPlaylistRef.current);
+      if (ficouFora >= ESPERA_LONGA_MS && appAbertoPorBaixo && escolhaDePerfil.devePerguntar()) {
         // Com a escolha na tela ninguém vê o aviso: os timers esperam parados
         // (a lista guardada fica intacta) e o OK rearma com "já começou"
         reminderService.suspender();
@@ -540,13 +565,22 @@ function App() {
         setShowGlobalSearch(false);
         setShowWizard(false);
         setPedindoPinSair(false);
+        setResgatandoSair(false);
         // Aviso da véspera não sobe junto da escolha: os lembretes foram
-        // suspensos e o OK os rearma com "já começou"
-        if (abertoRef.current) hideReminderToast(true);
+        // suspensos e o OK os rearma com "já começou". O que disparou agora, ao
+        // acordar (o programa começou há pouco), segue na lista e sobe na Home
+        // depois da escolha: apagá-lo aqui o faria sumir sem ninguém ver.
+        if (abertoRef.current && inicioDoAvisoAberto.current < Date.now() - AVISO_RECENTE_MS) {
+          hideReminderToast(true);
+        }
         // A pergunta de trazer dados continua aberta: volta a ser a dona das
         // teclas quando a escolha terminar (o Kids a fecha e a deixa pendente)
-        setFocusZone(perguntaHerancaRef.current ? 'overlay' : 'content');
-        setAuthState('escolhendoPerfil');
+        if (abertoRef.current) zoneBeforeReminder.current = perguntaHerancaRef.current ? 'overlay' : 'content';
+        setFocusZone(abertoRef.current || perguntaHerancaRef.current ? 'overlay' : 'content');
+        // Uma noite na tela de Login do ➕ vale como ligar a TV de novo: o
+        // formulário fica como está e a pergunta vem na volta (Voltar ou login)
+        perfilDecidido.current = false;
+        if (authStateRef.current === 'authenticated') setAuthState('escolhendoPerfil');
         return;
       }
       // Fora do app aberto (escolha, sem conexão) não há quem veja o aviso
@@ -636,11 +670,6 @@ function App() {
   const bootAbortRef = useRef<AbortController | null>(null);
   const [falhaDoBoot, setFalhaDoBoot] = useState<FalhaDoBoot>(FALHA_DE_REDE);
 
-  // "Quem está assistindo?" é do ligar da TV: decidida uma vez por abertura do
-  // app. Tentar de novo na tela de "sem conexão" ou trocar de login depois
-  // não pergunta de novo.
-  const perfilDecidido = useRef(false);
-
   // O que vem depois da conta conferida (e do perfil escolhido, quando há
   // escolha): o último canal é do PERFIL, então só se lê aqui
   const entrarNoApp = useCallback((comAutoplay = true) => {
@@ -655,6 +684,7 @@ function App() {
     // (não vale depois de um login novo: o último canal é do provedor anterior)
     if (comAutoplay && bootLastChannel.get() && storage.getLastChannel()) {
       sessionStorage.setItem('neostream_autoplay_last', '1');
+      abriuTocandoCanal.current = true;
       setCurrentPage('live');
     }
     setAuthState('authenticated');
@@ -738,7 +768,10 @@ function App() {
   // começo) e sem autenticar de novo; no primeiro uso volta pras boas-vindas.
   const handleLoginBack = () => {
     // Com conta guardada (veio da tela sem conexão), volta a ela
-    const destino: AuthState = addingPlaylist ? 'authenticated' : storage.getCredentials() ? 'offline' : 'welcome';
+    let destino: AuthState = addingPlaylist ? 'authenticated' : storage.getCredentials() ? 'offline' : 'welcome';
+    // Uma noite de espera na tela de Login: o app que volta por baixo pergunta
+    // "Quem está assistindo?" antes de abrir o perfil da véspera
+    if (destino === 'authenticated' && !perfilDecidido.current && escolhaDePerfil.devePerguntar()) destino = 'escolhendoPerfil';
     setAddingPlaylist(false);
     setAuthState(destino);
   };
@@ -747,8 +780,13 @@ function App() {
     setAddingPlaylist(false);
     // Boot sem conexão + "Usar outro login": é o mesmo ligar da TV, e sem
     // passar pela escolha o último perfil entrava sem o PIN dele
-    if (!addingPlaylist && !perfilDecidido.current && escolhaDePerfil.devePerguntar()) {
+    if (!perfilDecidido.current && escolhaDePerfil.devePerguntar()) {
       escolhaDeLogin.current = true;
+      // O provedor mudou: o aviso e a fila do anterior saem já, e os lembretes
+      // do novo só armam com o perfil decidido (a escolha rearma e avisa na Home)
+      trocouDeProvedor(false);
+      voltouDaEspera.current = false;
+      perfilAoEscolher.current = null;
       setAuthState('escolhendoPerfil');
       return;
     }
@@ -763,8 +801,6 @@ function App() {
 
   // Sair apaga a conta e as playlists, e a senha da conta é o que resgata um PIN
   // esquecido: com PIN definido, só quem o sabe sai (em qualquer perfil)
-  const [resgatandoSair, setResgatandoSair] = useState(false);
-
   const pedirLogout = () => {
     if (!parentalService.isSet()) {
       handleLogout();
@@ -814,7 +850,9 @@ function App() {
           void checkAuth();
         }}
         onOtherLogin={handleGoToLogin}
-        onTrocouDePlaylist={() => trocouDeProvedor(true)}
+        // Só desarma: o perfil ainda não foi decidido, e quem arma os lembretes é
+        // o efeito de 'authenticated' (ou o reset da escolha de perfil)
+        onTrocouDePlaylist={() => trocouDeProvedor(false)}
         onRequestExit={pedirSaida}
         onCancelExit={desarmarSaida}
       />
@@ -833,8 +871,9 @@ function App() {
           onClose={() => {
             const deLogin = escolhaDeLogin.current;
             escolhaDeLogin.current = false;
-            // Login novo passou pela escolha: o provedor mudou como no caminho direto
-            if (deLogin) trocouDeProvedor(true);
+            // Login novo passou pela escolha: o último canal é do provedor anterior.
+            // Os lembretes já foram limpos e rearmados pelo reset da própria escolha:
+            // limpar de novo apagaria o aviso que ele acabou de subir.
             entrarNoApp(!deLogin);
           }}
           onProfileSwitched={aoTrocarDePerfil}
@@ -926,6 +965,8 @@ function App() {
               // o player rodando embaixo dele
               setShowProfileManager(false);
               setShowGlobalSearch(false);
+              // O assistente também: voltaria na próxima abertura por não estar concluído
+              setShowWizard(false);
               setPedindoPinSair(false);
               setResgatandoSair(false);
               // A pergunta de herança fica pendente: volta na próxima abertura
@@ -937,7 +978,7 @@ function App() {
           />
         )}
 
-        {showWizard && <SetupWizard onFinish={closeWizard} />}
+        {showWizard && <SetupWizard onFinish={closeWizard} enabled={!activeReminder} />}
 
         {perguntaHeranca && !showWizard && (
           <HerancaDeProvedor
@@ -945,10 +986,17 @@ function App() {
             adiarAoVoltar
             onDone={(trouxe) => {
               setPerguntaHeranca(false);
+              const tocandoCanal = abriuTocandoCanal.current;
+              abriuTocandoCanal.current = false;
               if (trouxe) {
                 // A página já leu o progresso ao montar, e os lembretes
                 // trazidos ainda não têm timer
                 reminderService.reset();
+                // Remontar a TV ao vivo desligaria o canal que "Ligar e assistir"
+                // abriu por baixo da pergunta: a flag de autoplay já foi consumida
+                if (tocandoCanal && currentPage === 'live' && storage.getLastChannel()) {
+                  sessionStorage.setItem('neostream_autoplay_last', '1');
+                }
                 setProfileTick(t => t + 1);
               }
               // Aviso de lembrete no ar segue dono das teclas
@@ -999,6 +1047,7 @@ function App() {
 
         {showGlobalSearch && (
           <GlobalSearch
+            enabled={!activeReminder}
             onClose={() => {
               setShowGlobalSearch(false);
               // Aviso de lembrete no ar segue dono das teclas (como no gerenciador de perfis)
@@ -1013,6 +1062,7 @@ function App() {
 
         {showProfileManager && (
           <ProfileManager
+            enabled={!activeReminder}
             onClose={closeProfileManager}
             onProfileSwitched={aoTrocarDePerfil}
           />
