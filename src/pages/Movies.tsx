@@ -310,12 +310,13 @@ export function Movies() {
         : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
 
     // A categoria aberta pela lista guardada sumiu da lista de hoje: volta para
-    // Todos, em vez de uma grade vazia sem foco. Ajuste durante o render.
+    // Todos, em vez de uma grade vazia sem foco. Ajuste durante o render. Com a
+    // ficha aberta espera: trocar a categoria limpa a ficha sem o onClose e o
+    // controle ficaria desligado; o ajuste vale quando ela fechar.
     const categoriaSumiu = selectedCategory !== 'all' && categories.length > 0
         && !categories.some(c => c.category_id === selectedCategory);
-    if (categoriaSumiu) {
+    if (categoriaSumiu && !showModal) {
         setSelectedCategory('all');
-        setFocusedCategoryIndex(0);
     }
     // Grade vazia com o foco nela (categoria sem título, filtro que esvaziou):
     // não há card para o anel e OK/↓ ficariam mudos. O foco vai para o botão do

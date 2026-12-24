@@ -151,7 +151,8 @@ describe.each(TELAS)('$nome: qual categoria está aberta (item 39)', (t) => {
         expect(titulo()).toBeNull();
     });
 
-    it('lista guardada: a categoria some da lista de hoje e o foco não se perde (volta para Todos)', async () => {
+    // Lista guardada na tela e a de hoje retida na rede; ao soltar, o id '2' vira '20'.
+    async function montarComListaGuardada() {
         const cats = (id: string): Category[] => [CATEGORIAS[0], { ...CATEGORIAS[1], category_id: id }, CATEGORIAS[2]];
         const antigos = NOMES.map((_, i) => t.tipo === 'movies' ? filme(i) : serie(i));
         if (t.tipo === 'movies') {
@@ -177,12 +178,46 @@ describe.each(TELAS)('$nome: qual categoria está aberta (item 39)', (t) => {
             </FocusContext.Provider>,
         );
         await waitFor(() => expect(anel()).toContain('Alfa'));
+        return () => act(async () => { chegou(hoje as never[]); await Promise.resolve(); });
+    }
+
+    it('lista guardada: a categoria some da lista de hoje e o foco não se perde (volta para Todos)', async () => {
+        const soltar = await montarComListaGuardada();
         await escolherCategoria(2); // Esportes, pela lista guardada
         expect(anel()).toContain('Golf');
 
-        await act(async () => { chegou(hoje as never[]); await Promise.resolve(); });
+        await soltar();
         await waitFor(() => expect(titulo()).toBeNull());
         expect(document.querySelectorAll(t.card).length).toBe(8);
         expect(focados().length).toBeGreaterThan(0);
+    });
+
+    it('lista guardada: o botão da barra que tinha o foco continua com ele quando a categoria some', async () => {
+        const soltar = await montarComListaGuardada();
+        await escolherCategoria(2);
+        await tecla('ArrowUp');
+        await tecla('ArrowRight');
+        await tecla('ArrowRight');
+        const antes = document.querySelector('.tv-focused')?.textContent;
+        expect(document.querySelector(t.card + '.tv-focused'), 'o anel saiu da grade').toBeNull();
+        await soltar();
+        await waitFor(() => expect(titulo()).toBeNull());
+        expect(document.querySelector('.tv-focused')?.textContent).toBe(antes);
+    });
+
+    it('lista guardada: com a ficha aberta quando a categoria some, a ficha segue e o controle responde depois', async () => {
+        const soltar = await montarComListaGuardada();
+        await escolherCategoria(2);
+        await tecla('Enter'); // abre a ficha de 'Golf'
+        await waitFor(() => expect(document.querySelector('.modal-backdrop')).not.toBeNull());
+        await soltar();
+        // a ficha não pode ter sido derrubada sem o Voltar
+        expect(document.querySelector('.modal-backdrop')).not.toBeNull();
+        await tecla('Escape');
+        await waitFor(() => expect(document.querySelector('.modal-backdrop')).toBeNull());
+        await waitFor(() => expect(titulo()).toBeNull());
+        expect(anel()).toContain('Alfa');
+        await tecla('ArrowRight');
+        expect(anel()).toContain('Bravo');
     });
 });
