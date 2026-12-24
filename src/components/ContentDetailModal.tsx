@@ -1178,7 +1178,7 @@ export function ContentDetailModal({
                             className={`action-btn play-btn ${focusZone === 'play' ? 'focused' : ''}`}
                             onClick={tocar}
                         >
-                            <span className="icon">▶</span>
+                            <span className="icon" aria-hidden="true">▶</span>
                             {/* Rótulo em <span>: sem gap em flex (Chromium 69) o texto
                                 solto colava no ícone. Antes da lista de episódios o
                                 botão não promete T1 E1: o OK espera, ou retoma o salvo. */}
@@ -1199,7 +1199,7 @@ export function ContentDetailModal({
                                 setRefresh(r => r + 1);
                             }}
                         >
-                            <span className="icon">{salvo ? '✓' : '+'}</span>
+                            <span className="icon" aria-hidden="true">{salvo ? '✓' : '+'}</span>
                             <span>{salvo ? 'Salvo' : 'Assistir Depois'}</span>
                         </button>
 
@@ -1211,6 +1211,7 @@ export function ContentDetailModal({
                                 setRefresh(r => r + 1);
                             }}
                             title={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
+                            aria-label={favorito ? 'Remover dos Favoritos' : 'Adicionar aos Favoritos'}
                         >
                             {favorito ? '♥' : '♡'}
                         </button>

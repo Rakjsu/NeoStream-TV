@@ -619,6 +619,7 @@ export function MyList({ onNavigate }: MyListProps) {
                             <div className="card-overlay">
                                 <button
                                     className="remove-btn"
+                                    aria-label={`Remover ${item.title} da lista`}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         // O mesmo do 🔴 (T038): numa lista nomeada tira
@@ -632,6 +633,7 @@ export function MyList({ onNavigate }: MyListProps) {
                                 </button>
                                 <button
                                     className="play-btn"
+                                    aria-label={`Assistir ${item.title}`}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         void playItem(item);
