@@ -42,14 +42,14 @@
     white-space: nowrap;
 }
 
-.agenda-close {
-    background: rgba(255, 255, 255, 0.1);
-    border: none;
-    color: #fff;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    cursor: pointer;
+.agenda-header-dia {
+    flex-shrink: 0;
+    margin-left: 16px;
+    color: var(--ns-accent);
+    font-size: 20px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .agenda-list {
@@ -62,8 +62,17 @@
 .agenda-empty {
     padding: 48px 24px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.45);
-    font-size: 17px;
+    color: var(--text-muted);
+    font-size: 18px;
+}
+
+.agenda-day {
+    padding: 10px 24px 4px;
+    color: var(--ns-accent);
+    font-size: 16px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
 }
 
 .agenda-item {
@@ -95,7 +104,7 @@
 
 .agenda-time {
     min-width: 122px;
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
@@ -110,7 +119,7 @@
 .agenda-badge-live {
     background: #dc2626;
     color: #fff;
-    font-size: 12px;
+    font-size: 16px;
     font-weight: 800;
     padding: 3px 8px;
     border-radius: 6px;
@@ -119,7 +128,7 @@
 
 .agenda-badge-replay {
     color: var(--ns-accent);
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 700;
     white-space: nowrap;
 }
@@ -129,8 +138,8 @@
     justify-content: center;
     padding: 12px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 13px;
+    color: var(--text-muted);
+    font-size: 16px;
 }
 
 .agenda-hints > * + * {
@@ -140,7 +149,23 @@
 /* Lembrete de programa futuro (item 3) */
 .agenda-badge-bell {
     color: #facc15;
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 700;
     white-space: nowrap;
+}
+
+/* Programa mais velho que o arquivo do canal (T056) */
+.agenda-badge-expired {
+    color: var(--text-secondary);
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.agenda-aviso {
+    padding: 10px 24px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    color: #facc15;
+    font-size: 16px;
+    text-align: center;
 }

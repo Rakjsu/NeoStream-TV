@@ -1,6 +1,7 @@
 ﻿import { useCallback, useMemo, useState } from 'react';
+import { ehIdioma, metadadosDoIdioma, idiomaDoAparelho, type Language } from '../i18n';
+import { trocarIdioma } from '../services/idioma';
 import { storage } from '../services/storage';
-import type { Language } from '../i18n';
 import { useTranslation } from '../hooks/useTranslation';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import './LanguageSelection.css';
@@ -15,22 +16,25 @@ interface LanguageSelectionProps {
 
 export function LanguageSelection({ onComplete, onRequestExit, onCancelExit }: LanguageSelectionProps) {
     const { t } = useTranslation();
-    const [focusedIndex, setFocusedIndex] = useState(0);
+    // Com idioma salvo (voltou aqui pelo 🌐 do Login) o foco nasce nele; sem
+    // nenhum, o da TV sugere. O título vem dos metadados do sugerido: o t() só
+    // conhece o idioma salvo, e nada é carregado nem gravado antes do OK.
+    const [sugerido] = useState<Language>(() => {
+        const salvo = storage.hasSettings() ? storage.getSettings().language : undefined;
+        return ehIdioma(salvo) ? salvo : idiomaDoAparelho(navigator.language);
+    });
 
-    const languages = useMemo((): Array<{ code: Language; label: string; icon: string }> => [
-        { code: 'pt', label: t('language_pt'), icon: 'BR' },
-        { code: 'en', label: t('language_en'), icon: 'US' },
-        { code: 'es', label: t('language_es'), icon: 'ES' },
-        { code: 'de', label: t('language_de'), icon: 'DE' },
-    ], [t]);
+    const languages = useMemo(() => (Object.keys(metadadosDoIdioma) as Language[]).map(code => ({
+        code,
+        label: t(metadadosDoIdioma[code].rotulo),
+        icon: metadadosDoIdioma[code].icone,
+    })), [t]);
+
+    const [focusedIndex, setFocusedIndex] = useState(() => Math.max(0, languages.findIndex(l => l.code === sugerido)));
 
     const handleSelect = useCallback((code: Language) => {
-        // Save to storage
-        storage.saveSettings({ language: code });
-        // Fire event so hooks update immediately
-        window.dispatchEvent(new Event('neostream-lang-change'));
-        // Proceed to next step in App.tsx
-        onComplete();
+        // A tela seguinte só abre com o idioma já aplicado
+        trocarIdioma(code, onComplete);
     }, [onComplete]);
 
     // Este é o PRIMEIRO contato do usuário com o app, e era a única tela que
@@ -69,7 +73,7 @@ export function LanguageSelection({ onComplete, onRequestExit, onCancelExit }: L
                             <path d="M12 16V20" stroke="currentColor" strokeWidth="2" />
                         </svg>
                         <h1 className="language-title">NeoStream</h1>
-                        <p className="language-subtitle">{t('language_selection_title')}</p>
+                        <p className="language-subtitle">{metadadosDoIdioma[sugerido].titulo}</p>
                     </div>
 
                     <div className="language-options">

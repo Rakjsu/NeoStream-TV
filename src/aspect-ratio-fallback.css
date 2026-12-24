@@ -18,7 +18,7 @@
        filhos BLOCO que ocupam a largura do card: a porcentagem do padding
        resolve contra a largura do bloco que os contém, que aqui é a largura
        deles mesmos. (Ver a nota do .preview-video abaixo, onde isso NÃO vale.) */
-    .card-poster,
+    .favorites-page .card-poster,
     .mylist-page .card-poster,
     .movie-poster,
     .series-poster,

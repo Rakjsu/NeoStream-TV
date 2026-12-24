@@ -6,6 +6,7 @@
 import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
 import type { Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import { useTranslation } from '../hooks/useTranslation';
 import './CategoryMenu.css';
 
@@ -27,7 +28,12 @@ interface CategoryMenuProps {
     /** Categorias ocultas (item 16) — 🔵 alterna na categoria focada */
     hiddenCategoryIds?: Set<string>;
     onToggleHideCategory?: (categoryId: string) => void;
+    /** Um aviso por cima (ex.: PIN) é o dono das teclas: o menu não responde */
+    pausado?: boolean;
 }
+
+/** Linhas que o CH+/CH− pula no painel: cabem ~10 na tela. */
+const LINHAS_POR_PAGINA = 10;
 
 export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
     function CategoryMenu({
@@ -40,8 +46,10 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
         extraCategories = [],
         hiddenCategoryIds,
         onToggleHideCategory,
+        pausado = false,
     }, ref) {
         const { t } = useTranslation();
+        const { focusZone } = useFocusZone();
         const [isOpen, setIsOpen] = useState(false);
         const [isClosing, setIsClosing] = useState(false);
         const [focusedIndex, setFocusedIndex] = useState(0);
@@ -129,6 +137,16 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
         // o fechamento na hora e é consumida aqui — não vaza pra grade com o
         // painel ainda na tela, nem seleciona outra categoria.
         useTVNavigation({
+            // CH± andam uma tela da lista (~10 linhas), como nas grades (item 37)
+            onPage: (direction) => {
+                if (isClosing) {
+                    finishClose();
+                    return;
+                }
+                setFocusedIndex(prev => direction === 'up'
+                    ? Math.max(0, prev - LINHAS_POR_PAGINA)
+                    : Math.min(allEntries.length - 1, prev + LINHAS_POR_PAGINA));
+            },
             onNavigate: (direction) => {
                 if (isClosing) {
                     finishClose();
@@ -165,7 +183,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                     }
                 }
             },
-            enabled: isOpen,
+            enabled: isOpen && !pausado && focusZone !== 'overlay',
         });
 
         // Mantém o item focado visível
@@ -174,30 +192,6 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
             const focused = listRef.current?.querySelector('.category-item.tv-focused');
             focused?.scrollIntoView({ block: 'nearest' });
         }, [focusedIndex, isOpen]);
-
-        const getCategoryIcon = (name: string): string => {
-            const lower = name.toLowerCase();
-            if (lower.includes('ação') || lower.includes('action')) return t('genre_action');
-            if (lower.includes('aventura') || lower.includes('adventure')) return t('genre_adventure');
-            if (lower.includes('drama')) return t('genre_drama');
-            if (lower.includes('romance')) return t('genre_romance');
-            if (lower.includes('comédia') || lower.includes('comedy')) return t('genre_comedy');
-            if (lower.includes('terror') || lower.includes('horror')) return t('genre_horror');
-            if (lower.includes('suspense') || lower.includes('thriller')) return t('genre_thriller');
-            if (lower.includes('ficção') || lower.includes('sci-fi')) return t('genre_scifi');
-            if (lower.includes('fantasia') || lower.includes('fantasy')) return t('genre_fantasy');
-            if (lower.includes('animação') || lower.includes('animation')) return t('genre_animation');
-            if (lower.includes('anime')) return t('genre_anime');
-            if (lower.includes('infantil') || lower.includes('kids')) return t('genre_kids');
-            if (lower.includes('documentário') || lower.includes('documentary')) return t('genre_doc');
-            if (lower.includes('crime') || lower.includes('policial')) return t('genre_crime');
-            if (lower.includes('guerra') || lower.includes('war')) return t('genre_war');
-            if (lower.includes('esporte') || lower.includes('sport')) return t('genre_sport');
-            if (lower.includes('música') || lower.includes('music')) return t('genre_music');
-            if (lower.includes('favorito')) return '⭐';
-            if (type === 'live') return 'TV';
-            return type === 'vod' ? t('type_movie') : t('type_series');
-        };
 
         const getTypeLabel = () => {
             if (type === 'live') return t('cat_all_live');
@@ -211,6 +205,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                 <button
                     className={`category-toggle-btn ${isOpen ? 'active' : ''} ${tvFocused ? 'tv-focused' : ''}`}
                     onClick={handleToggle}
+                    aria-label={t('cat_title')}
                 >
                     <span className="hamburger-line line-1" />
                     <span className="hamburger-line line-2" />
@@ -238,7 +233,7 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                                 <h2>{t('cat_title')}</h2>
                                 <p>{t('cat_subtitle')}{onToggleHideCategory ? t('cat_hide_hint') : ''}</p>
                             </div>
-                            <button className="close-btn" onClick={handleClose}>
+                            <button className="close-btn" onClick={handleClose} aria-label={t('catalogo_fechar')}>
                                 X
                             </button>
                         </div>
@@ -253,9 +248,6 @@ export const CategoryMenu = forwardRef<CategoryMenuHandle, CategoryMenuProps>(
                                         className={`category-item ${selectedCategory === cat.category_id ? 'selected' : ''} ${focusedIndex === index ? 'tv-focused' : ''} ${hiddenCategoryIds?.has(cat.category_id) ? 'category-hidden' : ''}`}
                                         onClick={() => handleSelectCategory(cat.category_id)}
                                     >
-                                        <div className="category-icon">
-                                            {isAll ? 'TV' : getCategoryIcon(cat.category_name)}
-                                        </div>
                                         <span className="category-name">
                                             {isAll ? getTypeLabel() : cat.category_name}
                                         </span>

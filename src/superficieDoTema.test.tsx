@@ -120,14 +120,17 @@ function desenhado(el: Element): boolean {
 }
 
 /**
- * Os orbs decorativos: todo elemento da tela com `filter: blur(...)`. Se o
- * jsdom deixar de expor o `filter`, esta lista sai vazia e os testes de
- * AMOLED/contraste passariam à toa — por isso o bloco de controle (tema
- * padrão) exige que os orbs SEJAM achados antes.
+ * Os orbs decorativos da tela (achados pela classe). Se a classe mudar, esta
+ * lista sai vazia e os testes de AMOLED/contraste passariam à toa — por isso o
+ * bloco de controle (tema padrão) exige que os orbs SEJAM achados antes.
  */
 function orbsDesenhados(raiz: Element): Element[] {
+    // Orb = a bolha decorativa (`.welcome-orb`, `.login-orb`, `.language-orb`...).
+    // Eles já não usam filter: blur (T083: o desfoque de 100 px sobre um degradê
+    // que já vai a transparente só custava quadros na TV), então o que os
+    // identifica é a classe.
     return Array.from(raiz.querySelectorAll('*'))
-        .filter(el => /blur\(/.test(getComputedStyle(el).filter))
+        .filter(el => /(^|[\s-])orb(-\d)?(\s|$)/.test(el.getAttribute('class') ?? ''))
         .filter(desenhado);
 }
 
@@ -194,20 +197,22 @@ afterEach(() => {
 });
 
 describe('tema padrão (controle: o teste enxerga os orbs e o gradiente)', () => {
-    // O assistente não tem orbs: só o gradiente do fundo.
-    it.each(TELAS.filter(t => t.nome !== 'assistente de configuração').map(t => [t.nome, t] as const))(
-        '%s desenha os orbs com blur',
+    // O assistente e o Perfis não têm orbs: só o gradiente do fundo (os do
+    // Perfis saíram no T051 — blur de 80 px animado em laço atrás da lista).
+    const SEM_ORBS = ['assistente de configuração', 'Perfis'];
+    it.each(TELAS.filter(t => !SEM_ORBS.includes(t.nome)).map(t => [t.nome, t] as const))(
+        '%s desenha os orbs, sem filter: blur',
         (_nome, tela) => {
             const raiz = montarTela(tela);
-            expect(orbsDesenhados(raiz).length).toBeGreaterThan(0);
+            const orbs = orbsDesenhados(raiz);
+            expect(orbs.length).toBeGreaterThan(0);
+            for (const orb of orbs) {
+                expect(getComputedStyle(orb).filter, `${orb.className} ainda desfoca`).not.toMatch(/blur\(/);
+            }
         },
     );
 
-    // O idioma fica de fora deste controle: o LanguageSelection.css pinta o
-    // fundo com variáveis que não existem (--color-background,
-    // --color-primary-rgb...). O jsdom devolve o `var(...)` cru; o navegador
-    // descarta a declaração e mostra o body. É outro defeito, não este.
-    it.each(TELAS.filter(t => t.nome !== 'escolha de idioma').map(t => [t.nome, t] as const))(
+    it.each(TELAS.map(t => [t.nome, t] as const))(
         '%s tem o fundo com gradiente próprio',
         (_nome, tela) => {
             const raiz = montarTela(tela);
@@ -227,7 +232,7 @@ describe('AMOLED (preto puro) vale em toda tela de página inteira', () => {
         expect(fundoDe(raiz)).toEqual({ cor: PRETO, imagem: 'none' });
     });
 
-    it.each(TELAS.map(t => [t.nome, t] as const))('%s: nenhum orb com blur desenhado', (_nome, tela) => {
+    it.each(TELAS.map(t => [t.nome, t] as const))('%s: nenhum orb desenhado', (_nome, tela) => {
         const raiz = montarTela(tela);
         expect(orbsDesenhados(raiz).map(el => el.className)).toEqual([]);
     });
@@ -248,7 +253,7 @@ describe('Alto contraste vale em toda tela de página inteira', () => {
         expect(fundoDe(raiz)).toEqual({ cor: PRETO, imagem: 'none' });
     });
 
-    it.each(TELAS.map(t => [t.nome, t] as const))('%s: nenhum orb com blur desenhado', (_nome, tela) => {
+    it.each(TELAS.map(t => [t.nome, t] as const))('%s: nenhum orb desenhado', (_nome, tela) => {
         const raiz = montarTela(tela);
         expect(orbsDesenhados(raiz).map(el => el.className)).toEqual([]);
     });

@@ -13,6 +13,7 @@ import { storage } from './storage';
 const PIN_KEY = 'neostream_parental_pin';
 const GATES_KEY = 'neostream_parental_gates';
 const LOCK_KEY = 'neostream_parental_lock';
+const KIDS_CATS_KEY = 'neostream_kids_categorias';
 // O hash mora em localStorage de um aparelho doméstico e o espaço é de 4
 // dígitos: o sal não torna isso forte, só impede que a mesma tabela sirva
 // para todos os aparelhos. Isto é um obstáculo para criança, não um cofre.
@@ -26,6 +27,45 @@ export interface ParentalGates {
 }
 
 const DEFAULT_GATES: ParentalGates = { settings: true, leaveKids: true };
+
+/**
+ * A escolha do adulto para as categorias de UM perfil Kids. Vale em todas as
+ * playlists: as chaves são o nome normalizado da categoria, não o id, porque o
+ * id muda de provedor para provedor e o nome é o que o adulto vê. Assim trocar
+ * de provedor, de conta ou de endereço não solta nada do que ele bloqueou.
+ */
+export interface EscolhasKids {
+    liberadas: string[];
+    bloqueadas: string[];
+}
+
+type TabelaKids = Record<string, EscolhasKids>;
+
+function listaDeTexto(valor: unknown): string[] {
+    return Array.isArray(valor) ? valor.filter((v): v is string => typeof v === 'string') : [];
+}
+
+function lerTabelaKids(): TabelaKids {
+    try {
+        const bruto: unknown = JSON.parse(localStorage.getItem(KIDS_CATS_KEY) || '{}');
+        const tabela: TabelaKids = {};
+        if (!bruto || typeof bruto !== 'object') return tabela;
+        for (const [perfil, valor] of Object.entries(bruto as Record<string, unknown>)) {
+            if (!valor || typeof valor !== 'object') continue;
+            // Formato de antes: uma escolha por lista dentro do perfil. O que foi
+            // bloqueado em qualquer uma continua bloqueado
+            const v = valor as Record<string, unknown>;
+            const porLista = !Array.isArray(v.liberadas) && !Array.isArray(v.bloqueadas);
+            const partes = (porLista ? Object.values(v) : [v]).map(e => (e || {}) as Record<string, unknown>);
+            const bloqueadas = Array.from(new Set(partes.flatMap(e => listaDeTexto(e.bloqueadas))));
+            const liberadas = Array.from(new Set(partes.flatMap(e => listaDeTexto(e.liberadas))));
+            tabela[perfil] = { liberadas: liberadas.filter(x => !bloqueadas.includes(x)), bloqueadas };
+        }
+        return tabela;
+    } catch {
+        return {};
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Limite de tentativas: 5 erros e a espera cresce (30s, 2min, 10min, 30min).
@@ -135,11 +175,6 @@ export const parentalService = {
         return trava.tentativasRestantes();
     },
 
-    /** Zera a contagem — usado ao definir ou remover o PIN. */
-    limparTrava(): void {
-        trava.limpar();
-    },
-
     getGates(): ParentalGates {
         try {
             const raw = localStorage.getItem(GATES_KEY);
@@ -152,6 +187,27 @@ export const parentalService = {
     /** FALSE quando a trava não coube: a tela mantém o estado anterior. */
     setGates(gates: Partial<ParentalGates>): boolean {
         return writeRaw(GATES_KEY, JSON.stringify({ ...this.getGates(), ...gates })).ok;
+    },
+
+    /** O que o adulto liberou/bloqueou para este perfil Kids. */
+    getKidsEscolhas(perfilId: string): EscolhasKids {
+        return lerTabelaKids()[perfilId] ?? { liberadas: [], bloqueadas: [] };
+    },
+
+    /**
+     * Guarda a escolha de UMA categoria ('padrao' apaga a escolha e volta à
+     * regra de fábrica). FALSE quando não coube: a tela mantém o estado.
+     */
+    setKidsEscolha(perfilId: string, chave: string, estado: 'liberar' | 'bloquear' | 'padrao'): boolean {
+        if (!chave) return false;
+        const tabela = lerTabelaKids();
+        const atual = tabela[perfilId] ?? { liberadas: [], bloqueadas: [] };
+        const liberadas = atual.liberadas.filter(c => c !== chave);
+        const bloqueadas = atual.bloqueadas.filter(c => c !== chave);
+        if (estado === 'liberar') liberadas.push(chave);
+        if (estado === 'bloquear') bloqueadas.push(chave);
+        tabela[perfilId] = { liberadas, bloqueadas };
+        return writeRaw(KIDS_CATS_KEY, JSON.stringify(tabela)).ok;
     },
 
     /** O PIN é exigido pra esta porta agora? */

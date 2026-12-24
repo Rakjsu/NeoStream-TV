@@ -4,6 +4,7 @@
 import { useState, useMemo } from 'react';
 import { usageStats, type UsageKind } from '../services/usageStats';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import { useTranslation } from '../hooks/useTranslation';
 import './WrappedOverlay.css';
 
@@ -20,11 +21,7 @@ function formatHours(seconds: number): string {
 
 export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
     const { t } = useTranslation();
-    const KIND_LABELS: Record<UsageKind, string> = {
-        live: t('wrapped_kind_live'),
-        movie: t('wrapped_kind_movie'),
-        series: t('wrapped_kind_series'),
-    };
+    const { focusZone } = useFocusZone();
     const [slide, setSlide] = useState(0);
     const summary = useMemo(() => usageStats.summary(), []);
 
@@ -35,6 +32,11 @@ export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
     }, [summary]);
 
     const slides = useMemo(() => {
+        const KIND_LABELS: Record<UsageKind, string> = {
+            live: t('wrapped_kind_live'),
+            movie: t('wrapped_kind_movie'),
+            series: t('wrapped_kind_series'),
+        };
         const list: Array<{ title: string; big: string; sub: string }> = [
             {
                 title: t('wrapped_title_recap'),
@@ -58,7 +60,7 @@ export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
             });
         }
         return list;
-    }, [summary, favoriteKind, KIND_LABELS, t]);
+    }, [summary, favoriteKind, t]);
 
     useTVNavigation({
         onNavigate: (direction) => {
@@ -70,12 +72,14 @@ export function WrappedOverlay({ onClose }: WrappedOverlayProps) {
             else onClose();
         },
         onBack: onClose,
+        // O aviso de lembrete assume a zona 'overlay': não fecha a Retrospectiva por baixo
+        enabled: focusZone === 'content',
     });
 
     const current = slides[Math.min(slide, slides.length - 1)];
 
     return (
-        <div className="wrapped-overlay">
+        <div className="wrapped-overlay ns-surface">
             <div className="wrapped-slide">
                 <span className="wrapped-kicker">🏆 NeoStream Wrapped</span>
                 <h2 className="wrapped-title">{current.title}</h2>

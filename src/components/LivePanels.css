@@ -39,17 +39,6 @@
     margin: 0;
 }
 
-.live-panel-close {
-    background: rgba(255, 255, 255, 0.1);
-    border: none;
-    color: #fff;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    font-size: 16px;
-    cursor: pointer;
-}
-
 .live-panel-list {
     flex: 1;
     overflow-y: auto;
@@ -60,8 +49,8 @@
 .live-panel-empty {
     padding: 48px 24px;
     text-align: center;
-    color: rgba(255, 255, 255, 0.45);
-    font-size: 17px;
+    color: var(--text-muted);
+    font-size: 18px;
 }
 
 .live-panel-hints {
@@ -69,8 +58,8 @@
     justify-content: center;
     padding: 12px;
     border-top: 1px solid rgba(255, 255, 255, 0.12);
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 13px;
+    color: var(--text-muted);
+    font-size: 16px;
 }
 
 .live-panel-hints > * + * {
@@ -83,7 +72,7 @@
     align-items: center;
     padding: 12px 24px;
     color: rgba(255, 255, 255, 0.85);
-    font-size: 17px;
+    font-size: 18px;
     cursor: pointer;
 }
 
@@ -119,8 +108,8 @@
 }
 
 .fav-now-time {
-    color: rgba(255, 255, 255, 0.55);
-    font-size: 14px;
+    color: var(--text-secondary);
+    font-size: 16px;
     white-space: nowrap;
 }
 
@@ -150,7 +139,7 @@
     align-items: center;
     padding: 12px 24px;
     color: rgba(255, 255, 255, 0.85);
-    font-size: 17px;
+    font-size: 18px;
     cursor: pointer;
 }
 
@@ -180,8 +169,8 @@
 .sports-channel {
     min-width: 170px;
     max-width: 170px;
-    color: rgba(255, 255, 255, 0.55);
-    font-size: 15px;
+    color: var(--text-secondary);
+    font-size: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -190,7 +179,7 @@
 .sports-badge-live {
     background: #dc2626;
     color: #fff;
-    font-size: 13px;
+    font-size: 16px;
     font-weight: 800;
     padding: 3px 9px;
     border-radius: 6px;
@@ -199,14 +188,14 @@
 
 .sports-badge-bell {
     color: #facc15;
-    font-size: 14px;
+    font-size: 16px;
     font-weight: 700;
     white-space: nowrap;
 }
 
 .sports-badge-hint {
-    color: rgba(255, 255, 255, 0.35);
-    font-size: 13px;
+    color: var(--text-muted);
+    font-size: 16px;
     white-space: nowrap;
 }
 
@@ -239,7 +228,7 @@
 }
 
 .reminder-toast-hint {
-    color: rgba(255, 255, 255, 0.55);
-    font-size: 14px;
+    color: var(--text-secondary);
+    font-size: 16px;
     white-space: nowrap;
 }

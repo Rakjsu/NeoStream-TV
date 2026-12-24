@@ -21,7 +21,6 @@ interface SidebarProps {
 
 interface MenuItem {
     id: string;
-    label: string;
     emoji: string;
     gradient: string;
     requiresTV?: boolean;
@@ -29,14 +28,14 @@ interface MenuItem {
 }
 
 const allMenuItems: MenuItem[] = [
-    { id: 'search', label: 'Buscar', emoji: '🔍', gradient: 'linear-gradient(135deg, #64748b, #475569)' },
-    { id: 'home', label: 'Início', emoji: '🏠', gradient: 'linear-gradient(135deg, #f59e0b, #d97706)' },
-    { id: 'live', label: 'TV ao Vivo', emoji: '📺', gradient: 'linear-gradient(135deg, #a855f7, #7c3aed)', requiresTV: true },
-    { id: 'movies', label: 'Filmes', emoji: '🎬', gradient: 'linear-gradient(135deg, #3b82f6, #1d4ed8)', requiresVOD: true },
-    { id: 'series', label: 'Séries', emoji: '📺', gradient: 'linear-gradient(135deg, #ec4899, #db2777)', requiresVOD: true },
-    { id: 'mylist', label: 'Minha Lista', emoji: '📑', gradient: 'linear-gradient(135deg, #14b8a6, #0891b2)' },
-    { id: 'favorites', label: 'Favoritos', emoji: '❤️', gradient: 'linear-gradient(135deg, #ef4444, #dc2626)' },
-    { id: 'settings', label: 'Configurações', emoji: '⚙️', gradient: 'linear-gradient(135deg, #6b7280, #4b5563)' },
+    { id: 'search', emoji: '🔍', gradient: 'linear-gradient(135deg, #64748b, #475569)' },
+    { id: 'home', emoji: '🏠', gradient: 'linear-gradient(135deg, #f59e0b, #d97706)' },
+    { id: 'live', emoji: '📺', gradient: 'linear-gradient(135deg, #a855f7, #7c3aed)', requiresTV: true },
+    { id: 'movies', emoji: '🎬', gradient: 'linear-gradient(135deg, #3b82f6, #1d4ed8)', requiresVOD: true },
+    { id: 'series', emoji: '🍿', gradient: 'linear-gradient(135deg, #ec4899, #db2777)', requiresVOD: true },
+    { id: 'mylist', emoji: '📑', gradient: 'linear-gradient(135deg, #14b8a6, #0891b2)' },
+    { id: 'favorites', emoji: '❤️', gradient: 'linear-gradient(135deg, #ef4444, #dc2626)' },
+    { id: 'settings', emoji: '⚙️', gradient: 'linear-gradient(135deg, #6b7280, #4b5563)' },
 ];
 
 export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, focused = false , onBack}: SidebarProps) {
@@ -230,6 +229,7 @@ export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, fo
                         onMouseEnter={() => setHoveredItem('profile')}
                         onMouseLeave={() => setHoveredItem(null)}
                         onFocus={() => setFocusedIndex(menuItems.length)}
+                        aria-label={t('sidebar_profile' as TranslationKey)}
                         data-focusable="true"
                     >
                         <div className="profile-ring" />
@@ -259,6 +259,7 @@ export function Sidebar({ activeItem, onItemSelect, onLogout, onProfileClick, fo
                         onMouseEnter={() => setHoveredItem('logout')}
                         onMouseLeave={() => setHoveredItem(null)}
                         onFocus={() => setFocusedIndex(menuItems.length + 1)}
+                        aria-label={sairArmado ? t('sidebar_logout_confirm') : t('sidebar_logout')}
                         data-focusable="true"
                     >
                         <svg className="logout-icon" viewBox="0 0 24 24" fill="none" width="22" height="22">

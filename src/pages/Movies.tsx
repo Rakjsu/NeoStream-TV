@@ -1,11 +1,12 @@
 // Movies Page - Matching NeoStream Desktop Style
 
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from 'react';
 import { api } from '../services/api';
 import type { VODStream, Category } from '../types';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useJanelaDaGrade } from '../hooks/useJanelaDaGrade';
 import { useTranslation } from '../hooks/useTranslation';
+import { tt } from '../i18n';
 import { useFocusZone } from '../contexts/FocusContext';
 import { mapaDeGeneros, generosDisponiveis, rotuloDoGenero } from '../services/catalogGenres';
 import { CategoryMenu, type CategoryMenuHandle } from '../components/CategoryMenu';
@@ -14,22 +15,29 @@ import { ContentDetailModal } from '../components/ContentDetailModal';
 import { MoviePlayer } from '../components/MoviePlayer';
 import {
     catalogSort, sortCatalog, hideWatched, isRecentlyAdded, SORT_LABELS, type CatalogSort,
-    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf,
+    catalogFilters, matchesFilters, normalizeSearch, fuzzyMatches, searchNameOf, letraDe,
     DECADES, MIN_RATINGS, type CatalogFilters,
 } from '../services/catalogExtras';
-import { groupVodVersions, tagsOf, hasTag, versionLabel, ALL_VOD_TAGS, type VodTag } from '../services/vodVariants';
+import { groupVodVersions, hasTag, versionLabel, ALL_VOD_TAGS, type VodTag } from '../services/vodVariants';
 // versionLabel é usado nos botões de versão da ficha (abaixo)
 import { storage } from '../services/storage';
 import { kidsFilter } from '../services/kidsFilter';
+import { KidsSemCategoriaAviso } from '../components/KidsSemCategoriaAviso';
+import { TituloDaCategoria } from '../components/catalogo/TituloDaCategoria';
 import { progressService } from '../services/progressService';
 import { readCatalog, writeCatalog, dropCatalog, trimVod, trimCategory, type CachedVodStream } from '../services/catalogCache';
 import './Movies.css';
 import { ErrorScreen } from '../components/ErrorScreen';
-import { PosterPreguicoso } from '../components/PosterPreguicoso';
+import { CardDePoster } from '../components/catalogo/CardDePoster';
+import { BarraDoCatalogo } from '../components/catalogo/BarraDoCatalogo';
+import { COLUNAS_DOS_POSTERES, setaNaGrade, paginaDaGrade, useRolarAoFoco } from '../components/catalogo/gradeDoCatalogo';
+import { MenuDeContexto } from '../components/catalogo/MenuDeContexto';
 
 export function Movies() {
     const { t } = useTranslation();
     const { focusZone, setFocusZone } = useFocusZone();
+    // Com o foco no menu lateral nada da grade fica aceso: só um anel vale
+    const noConteudo = focusZone === 'content';
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [streams, setStreams] = useState<VODStream[]>([]);
@@ -42,6 +50,13 @@ export function Movies() {
     // playStreamId: id REAL do stream a tocar (versão escolhida); stream_id
     // continua sendo o do grupo, que é a chave de progresso/favoritos
     const [playingMovie, setPlayingMovie] = useState<(VODStream & { playStreamId?: number }) | null>(null);
+    // O provedor pode tirar ou trocar o id da versão em que a pessoa parou: sem
+    // ela no catálogo, toca o representante em vez de pedir um id morto
+    const idDaVersaoQueSumiu = (filme: VODStream): number | undefined => {
+        const salvo = progressService.getMovie(String(filme.stream_id))?.streamId;
+        if (salvo == null || streams.some(v => Number(v.stream_id) === salvo)) return undefined;
+        return Number(filme.stream_id);
+    };
     const [brokenImages, setBrokenImages] = useState<Set<number>>(new Set());
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -52,7 +67,6 @@ export function Movies() {
     const [activeTags, setActiveTags] = useState<VodTag[]>([]);
     const [filters, setFilters] = useState<CatalogFilters>(() => catalogFilters.get('movies'));
     const [contextItem, setContextItem] = useState<VODStream | null>(null);
-    const [contextIndex, setContextIndex] = useState(0);
     const [toast, setToast] = useState<string | null>(null);
     // Congelado no mount: Date.now() no render viola a pureza do react-hooks
     const [nowMs] = useState(() => Date.now());
@@ -71,6 +85,10 @@ export function Movies() {
     const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
     const searchRef = useRef<AnimatedSearchBarHandle>(null);
     const categoryMenuRef = useRef<CategoryMenuHandle>(null);
+    // Id do filme em foco, para o fetch (efeito de deps vazias, que não enxerga o
+    // foco atual) saber quem acompanhar quando a lista de hoje trocar a de ontem
+    const focoIdRef = useRef<number | null>(null);
+    const [ancoraId, setAncoraId] = useState<number | null>(null);
 
     // Fetch data
     useEffect(() => {
@@ -122,6 +140,10 @@ export function Movies() {
                 const gated = kidsFilter.apply(streamsData, categoriesData);
                 setStreams(gated.items);
                 setCategories(gated.categories);
+                // O foco é um número: com título novo no topo da lista de hoje, o
+                // mesmo número passaria a apontar para OUTRO filme. Anota quem
+                // estava em foco; a posição dele na lista nova sai no render.
+                if (servedFromCache) setAncoraId(focoIdRef.current);
                 // Ficha aberta sobre um item do cache: troca pelo completo, senão
                 // ela ficaria sem sinopse, elenco e trailer
                 if (servedFromCache) {
@@ -132,7 +154,7 @@ export function Movies() {
                 // Com o cache na tela, cair a rede não apaga o que o usuário já
                 // está navegando
                 if (!servedFromCache) {
-                    setError(err instanceof Error ? err.message : t('movies_error_load'));
+                    setError(err instanceof Error ? err.message : tt('movies_error_load'));
                 }
             } finally {
                 setLoading(false);
@@ -171,8 +193,6 @@ export function Movies() {
         'nota',
     ] as const;
     const HEADER_BASE = 2; // 0 = busca, 1 = menu de categorias
-    const toolbarFocusIndex = (item: string) =>
-        HEADER_BASE + toolbarItems.indexOf(item as typeof toolbarItems[number]);
     const maxHeaderIndex = HEADER_BASE + toolbarItems.length - 1;
 
     // ORDEM IMPORTA: filtra PRIMEIRO, agrupa DEPOIS. Agrupar antes fazia o
@@ -233,11 +253,7 @@ export function Movies() {
 
     const filteredStreams = useMemo(() => {
         if (!letterFilter) return ordenado;
-        return ordenado.filter(stream => {
-            const first = searchNameOf(stream).charAt(0).toUpperCase();
-            const letra = /[A-Z]/.test(first) ? first : '#';
-            return letra === letterFilter;
-        });
+        return ordenado.filter(stream => letraDe(stream) === letterFilter);
     }, [ordenado, letterFilter]);
 
     // Grade vazia numa TV e indistinguivel de defeito. Dizer QUAIS filtros
@@ -261,15 +277,87 @@ export function Movies() {
         // Sobre a lista SEM o filtro de letra: senão, ao escolher "S" a barra
         // passaria a mostrar só o "S" e não haveria como voltar às outras
         ordenado.forEach((stream, index) => {
-            const first = searchNameOf(stream).charAt(0).toUpperCase();
-            const letter = /[A-Z]/.test(first) ? first : '#';
+            const letter = letraDe(stream);
             if (!map.has(letter)) map.set(letter, index);
         });
         return map;
     }, [sortMode, ordenado]);
+    // A barra é fixa no canto direito: quando ela existe, a grade reserva a
+    // faixa dela (.movies-content.com-az), senão pinta por cima da última coluna (T024)
+    const temBarraAZ = !!alphabetIndex && alphabetIndex.size > 1;
 
     // Índice focado sempre no range (lista encolhe ao esconder assistidos)
     const safeMovieIndex = Math.min(focusedMovieIndex, Math.max(0, filteredStreams.length - 1));
+
+    // Escolher uma categoria no menu leva o foco ao primeiro filme — mas só se
+    // houver filme nela: com a grade vazia o anel sumiria da tela, então o foco
+    // fica no botão do menu (item 39). Ajuste durante o render, como o resto.
+    const [focarGradeAoEscolher, setFocarGradeAoEscolher] = useState(false);
+    if (focarGradeAoEscolher) {
+        setFocarGradeAoEscolher(false);
+        // Pela lista SEM a letra: trocar de categoria solta a letra, mas o
+        // setLetterFilter(null) só vale no render seguinte.
+        if (ordenado.length > 0) {
+            setFocusArea('movies');
+            setFocusedMovieIndex(0);
+        } else {
+            setFocusArea('categories');
+            setFocusedCategoryIndex(1);
+        }
+    }
+    const escolherCategoria = (id: string) => {
+        if (id !== selectedCategory) setFocarGradeAoEscolher(true);
+        setSelectedCategory(id);
+    };
+    const nomeDaCategoria = selectedCategory === 'all' ? ''
+        : categories.find(c => c.category_id === selectedCategory)?.category_name ?? '';
+
+    // A categoria aberta pela lista guardada sumiu da lista de hoje: volta para
+    // Todos, em vez de uma grade vazia sem foco. Ajuste durante o render. Com a
+    // ficha aberta espera: trocar a categoria limpa a ficha sem o onClose e o
+    // controle ficaria desligado; o ajuste vale quando ela fechar.
+    const categoriaSumiu = selectedCategory !== 'all' && categories.length > 0
+        && !categories.some(c => c.category_id === selectedCategory);
+    if (categoriaSumiu && !showModal) {
+        setSelectedCategory('all');
+    }
+    // Grade vazia com o foco nela (categoria sem título, filtro que esvaziou):
+    // não há card para o anel e OK/↓ ficariam mudos. O foco vai para o botão do
+    // menu de categorias, que sempre existe.
+    const [gradeTirouOFoco, setGradeTirouOFoco] = useState(false);
+    if (!loading && !categoriaSumiu && filteredStreams.length === 0 && focusArea === 'movies') {
+        setGradeTirouOFoco(true);
+        setFocusArea('categories');
+        setFocusedCategoryIndex(1);
+    }
+    // Foi o ajuste acima que tirou o foco e a pessoa não mexeu desde então: a
+    // grade voltou a ter título (busca limpa), o anel volta ao card.
+    if (gradeTirouOFoco && filteredStreams.length > 0) {
+        setGradeTirouOFoco(false);
+        if (focusArea === 'categories' && focusedCategoryIndex === 1) setFocusArea('movies');
+    }
+
+    // A lista de hoje chegou por baixo do foco: procura o filme que estava em
+    // foco NA LISTA JÁ FILTRADA E AGRUPADA. O representante do grupo de versões
+    // pode ter mudado, então vale também quem o tem como versão. Sumiu: a posição
+    // antiga fica, limitada ao fim pelo safeMovieIndex. Ajuste durante o render
+    // (como o lastFilterKey acima): setState em effect é proibido pelo lint.
+    // Só reancora quem já andou na grade: com o foco nos filtros ou no 1º card
+    // a grade fica onde está (senão os títulos novos do topo somem para cima).
+    if (ancoraId !== null) {
+        setAncoraId(null);
+        const naGrade = focusArea === 'movies' && focusZone === 'content' && focusedMovieIndex > 0;
+        const pos = filteredStreams.findIndex(stream =>
+            stream.stream_id === ancoraId ||
+            (versionsOf.get(String(stream.stream_id)) ?? []).some(v => v.stream_id === ancoraId));
+        if (naGrade) {
+            if (pos >= 0) {
+                if (pos !== focusedMovieIndex) setFocusedMovieIndex(pos);
+            } else if (safeMovieIndex !== focusedMovieIndex) {
+                setFocusedMovieIndex(safeMovieIndex);
+            }
+        }
+    }
 
     // Cards MONTADOS: uma janela de fileiras que anda com o foco e com a
     // rolagem, com teto (T020). A "fatia crescente" (`visibleCount`) ganhava
@@ -280,8 +368,12 @@ export function Movies() {
     const janela = useJanelaDaGrade({
         total: filteredStreams.length,
         foco: safeMovieIndex,
-        colunas: 6, // .movies-grid: repeat(6, 1fr); o D-pad abaixo usa o mesmo
+        colunas: COLUNAS_DOS_POSTERES, // o CSS (--ns-colunas-grade) e o D-pad usam o mesmo
         rolagemRef: scrollContainerRef,
+    });
+
+    useEffect(() => {
+        focoIdRef.current = filteredStreams[safeMovieIndex]?.stream_id ?? null;
     });
 
     // Reset on filter change
@@ -291,6 +383,7 @@ export function Movies() {
 
     // TV Navigation
     const handleNavigate = (direction: 'up' | 'down' | 'left' | 'right') => {
+        if (gradeTirouOFoco) setGradeTirouOFoco(false);
         if (focusArea === 'categories') {
             // Header: 0 busca, 1 categorias, 2 ordenar, 3 assistidos, 4 tags, 5 filtros
             if (direction === 'left') {
@@ -303,38 +396,25 @@ export function Movies() {
             } else if (direction === 'right') {
                 setFocusedCategoryIndex(prev => Math.min(maxHeaderIndex, prev + 1));
             } else if (direction === 'down') {
+                // Sem card, o foco fica no cabeçalho (o anel nunca some)
+                if (filteredStreams.length === 0) return;
                 setFocusArea('movies');
                 setFocusedMovieIndex(0);
             }
         } else if (focusArea === 'movies') {
-            const cols = 6;
-            const totalMovies = filteredStreams.length;
-            const currentCol = focusedMovieIndex % cols;
-
-            if (direction === 'up') {
-                if (focusedMovieIndex < cols) {
-                    setFocusArea('categories');
-                } else {
-                    setFocusedMovieIndex(prev => Math.max(0, prev - cols));
-                }
-            } else if (direction === 'down') {
-                // A janela da grade segue o foco sozinha (useJanelaDaGrade)
-                setFocusedMovieIndex(prev => Math.min(totalMovies - 1, prev + cols));
-            } else if (direction === 'left') {
-                if (currentCol === 0) {
-                    // At first column - go to sidebar
-                    setFocusZone('sidebar');
-                } else {
-                    setFocusedMovieIndex(prev => Math.max(0, prev - 1));
-                }
-            } else if (direction === 'right') {
-                // Última coluna + barra A-Z visível → entra na barra
-                if (currentCol === cols - 1 && alphabetIndex && alphabetIndex.size > 1) {
-                    setFocusArea('alphabet');
-                    setAlphabetIndexFocus(0);
-                    return;
-                }
-                setFocusedMovieIndex(prev => Math.min(totalMovies - 1, prev + 1));
+            const passo = setaNaGrade(direction, focusedMovieIndex, safeMovieIndex, filteredStreams.length,
+                !!alphabetIndex && alphabetIndex.size > 1);
+            if (passo.tipo === 'foco') {
+                setFocusedMovieIndex(passo.mover);
+            } else if (passo.tipo === 'cabecalho') {
+                setFocusArea('categories');
+            } else if (passo.tipo === 'sidebar') {
+                setFocusZone('sidebar');
+            } else if (alphabetIndex) {
+                setFocusArea('alphabet');
+                // Já na letra ativa: recomeçar do topo obrigava a descer tudo de novo
+                const ativa = letterFilter ? [...alphabetIndex.keys()].indexOf(letterFilter) : -1;
+                setAlphabetIndexFocus(Math.max(0, ativa));
             }
         } else if (focusArea === 'alphabet') {
             const letters = alphabetIndex ? [...alphabetIndex.keys()] : [];
@@ -345,26 +425,8 @@ export function Movies() {
     };
 
     // Scroll selected item into view when navigating with TV remote
-    useEffect(() => {
-        if (focusArea === 'movies' && focusZone === 'content') {
-            const container = scrollContainerRef.current;
-            const focusedItem = container?.querySelector('.movie-card.tv-focused') as HTMLElement;
-            
-            if (container && focusedItem) {
-                const containerRect = container.getBoundingClientRect();
-                const itemRect = focusedItem.getBoundingClientRect();
-                
-                // If item is below the view
-                if (itemRect.bottom > containerRect.bottom) {
-                    container.scrollTop += (itemRect.bottom - containerRect.bottom) + 20;
-                }
-                // If item is above the view
-                else if (itemRect.top < containerRect.top) {
-                    container.scrollTop -= (containerRect.top - itemRect.top) + 20;
-                }
-            }
-        }
-    }, [focusedMovieIndex, focusArea, focusZone]);
+    useRolarAoFoco(scrollContainerRef, '.movie-card.tv-focused', focusArea === 'movies' && focusZone === 'content',
+        safeMovieIndex, focusedMovieIndex);
 
     const cycleSort = () => {
         setSortMode(prev => {
@@ -442,7 +504,6 @@ export function Movies() {
         const movie = filteredStreams[safeMovieIndex];
         if (!movie) return;
         setContextItem(movie);
-        setContextIndex(0);
     };
 
     const contextActions = contextItem ? [
@@ -524,16 +585,25 @@ export function Movies() {
     // por letra/genero ficava preso na grade filtrada sem tecla de desfazer, e
     // sem caminho de volta pra sidebar. Degrau igual ao do LiveTV.
     const handleBack = () => {
-        if (focusArea !== 'movies') {
+        // Grade vazia: não há para onde devolver o foco, segue para a limpeza
+        if (focusArea !== 'movies' && filteredStreams.length > 0) {
             setFocusArea('movies');
             return;
         }
         // So os filtros MOMENTANEOS saem aqui. Decada e nota minima ficam:
         // sao preferencia gravada (catalogFilters.set) e apagar preferencia
         // com a tecla Voltar seria surpresa ruim.
-        if (searchQuery || letterFilter || genero || activeTags.length > 0 || selectedCategory !== 'all') {
-            setSearchQuery('');
+        // A letra sai SOZINHA no primeiro Voltar (era a única coisa que a pessoa
+        // tinha acabado de escolher na barra); o foco fica no mesmo título.
+        if (letterFilter) {
+            const atual = filteredStreams[safeMovieIndex];
+            const pos = atual ? ordenado.indexOf(atual) : -1;
             setLetterFilter(null);
+            setFocusedMovieIndex(Math.max(0, pos));
+            return;
+        }
+        if (searchQuery || genero || activeTags.length > 0 || selectedCategory !== 'all') {
+            setSearchQuery('');
             setGenero(null);
             setActiveTags([]);
             setSelectedCategory('all');
@@ -543,61 +613,39 @@ export function Movies() {
         setFocusZone('sidebar');
     };
 
+    // CH+/CH- pulam uma página inteira da grade (item 25). Vai pelo onPage do
+    // useTVNavigation, como em Séries: o ouvinte é o do hook (some junto com ele)
+    // e a tecla é reconhecida pelo keyCode quando a TV manda `key` 'Unidentified'.
+    const paginar = (direction: 'up' | 'down') => {
+        if (focusArea !== 'movies' || filteredStreams.length === 0) return;
+        setFocusedMovieIndex(paginaDaGrade(direction, safeMovieIndex, filteredStreams.length));
+    };
+
     useTVNavigation({
         onNavigate: handleNavigate,
         onEnter: handleEnter,
         onBack: handleBack,
+        onPage: paginar,
         onAction: (action) => {
             if (action === 'yellow' && focusArea === 'movies') openContextMenu();
+            // 🔵 = o ✕ da busca no controle (T043). Só a busca: VOLTAR na grade
+            // já limpa ela junto com letra/gênero/tags/categoria.
+            else if (action === 'blue' && searchQuery) {
+                searchRef.current?.clear();
+                setFocusedMovieIndex(0);
+            }
         },
         enabled: navEnabled,
     });
 
-    // Menu de contexto: navegação própria
-    useTVNavigation({
-        enabled: !!contextItem,
-        onNavigate: (direction) => {
-            if (direction === 'up') setContextIndex(prev => Math.max(0, prev - 1));
-            else if (direction === 'down') setContextIndex(prev => Math.min(contextActions.length - 1, prev + 1));
-            // A dica do menu diz "← Fechar"
-            else if (direction === 'left') setContextItem(null);
-        },
-        onEnter: () => {
-            const action = contextActions[contextIndex];
-            if (action) {
-                action.run();
-                setContextItem(null);
-            }
-        },
-        // Este hook só existe com o menu aberto (enabled: !!contextItem), então
-        // Voltar aqui é sempre "fecha o menu". O degrau da PÁGINA está no hook
-        // principal, acima.
-        onBack: () => setContextItem(null),
-    });
-
-    // CH+/CH- pulam uma página inteira da grade (item 25)
-    useEffect(() => {
-        if (!navEnabled || focusArea !== 'movies') return;
-        const cols = 6;
-        const pageSize = cols * 3;
-        const handlePageKeys = (event: KeyboardEvent) => {
-            const key = event.key || String(event.keyCode);
-            const code = event.keyCode;
-            const isUp = key === 'MediaChannelUp' || code === 427 || key === 'PageUp' || code === 33;
-            const isDown = key === 'MediaChannelDown' || code === 428 || key === 'PageDown' || code === 34;
-            if (!isUp && !isDown) return;
-            event.preventDefault();
-            setFocusedMovieIndex(prev => isUp
-                ? Math.max(0, prev - pageSize)
-                : Math.min(filteredStreams.length - 1, prev + pageSize));
-        };
-        window.addEventListener('keydown', handlePageKeys);
-        return () => window.removeEventListener('keydown', handlePageKeys);
-    }, [navEnabled, focusArea, filteredStreams.length]);
-
-    const handleImageError = (streamId: number) => {
+    // Estáveis, para o card React.memo não re-renderizar à toa (T022)
+    const handleImageError = useCallback((streamId: number) => {
         setBrokenImages(prev => new Set(prev).add(streamId));
-    };
+    }, []);
+    const abrirFilme = useCallback((movie: VODStream) => {
+        setSelectedMovie(movie);
+        setShowModal(true);
+    }, []);
 
     // Loading State
     if (loading) {
@@ -605,6 +653,15 @@ export function Movies() {
             <div className="movies-page">
                 <div className="movies-bg-gradient" />
                 <div className="movies-loading">
+                    {/* Esqueleto mudo numa TV não se distingue de tela quebrada */}
+                    <div className="catalog-loading-text" role="status">
+                        <span>{t('catalogo_filmes_carregando')}</span>
+                        <div className="loading-dots">
+                            {[0, 1, 2].map(i => (
+                                <span key={i} className="loading-dot" style={{ animationDelay: `${i * 0.2}s` }} />
+                            ))}
+                        </div>
+                    </div>
                     <div className="loading-grid">
                         {Array.from({ length: 15 }).map((_, i) => (
                             <div key={i} className="skeleton-card" style={{ animationDelay: `${i * 0.05}s` }}>
@@ -647,7 +704,7 @@ export function Movies() {
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder={t('movies_search')}
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 0}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 0}
             />
 
             {/* Category Menu (Hamburger Button) */}
@@ -655,59 +712,28 @@ export function Movies() {
                 ref={categoryMenuRef}
                 categories={categories}
                 selectedCategory={selectedCategory}
-                onSelectCategory={setSelectedCategory}
+                onSelectCategory={escolherCategoria}
                 type="vod"
-                tvFocused={focusArea === 'categories' && focusedCategoryIndex === 1}
+                tvFocused={noConteudo && focusArea === 'categories' && focusedCategoryIndex === 1}
                 onOpenChange={setCategoryMenuOpen}
             />
 
-            {/* Toolbar: ordenar + esconder assistidos */}
-            <div className="catalog-toolbar">
-                <button
-                    className={`toolbar-btn ${sortMode !== 'default' ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('sort') ? 'tv-focused' : ''}`}
-                    onClick={cycleSort}
-                    title={t('movies_tip_sort')}
-                >
-                    ↕ {SORT_LABELS[sortMode]}
-                </button>
-                <button
-                    className={`toolbar-btn ${hideWatchedOn ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('hidewatched') ? 'tv-focused' : ''}`}
-                    onClick={toggleHideWatched}
-                    title={t('movies_tip_hidewatched')}
-                >
-                    🙈
-                </button>
-                <button
-                    className={`toolbar-btn ${activeTags.length > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('tags') ? 'tv-focused' : ''}`}
-                    onClick={cycleTagFilter}
-                    title={t('movies_tip_tags')}
-                >
-                    {activeTags.length > 0 ? activeTags.join('+') : t('movies_tags_btn')}
-                </button>
-                <button
-                    className={`toolbar-btn ${filters.decade > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('decade') ? 'tv-focused' : ''}`}
-                    onClick={cycleFilters}
-                    title={t('movies_tip_decade')}
-                >
-                    {filters.decade > 0 ? `${filters.decade}s` : t('movies_decade_btn')}
-                </button>
-                {generosDoCatalogo.length > 0 && (
-                    <button
-                        className={`toolbar-btn ${genero ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('genero') ? 'tv-focused' : ''}`}
-                        onClick={cycleGenero}
-                        title={t('movies_tip_genre')}
-                    >
-                        {genero ? rotuloDoGenero(genero) : t('movies_genre_btn')}
-                    </button>
-                )}
-                <button
-                    className={`toolbar-btn ${filters.minRating > 0 ? 'active' : ''} ${focusArea === 'categories' && focusedCategoryIndex === toolbarFocusIndex('nota') ? 'tv-focused' : ''}`}
-                    onClick={cycleNota}
-                    title={t('movies_tip_rating')}
-                >
-                    {filters.minRating > 0 ? `⭐ ${filters.minRating}+` : t('movies_rating_btn')}
-                </button>
-            </div>
+            <TituloDaCategoria nome={nomeDaCategoria} total={filteredStreams.length} singular={t('catalogo_unid_filme')} plural={t('catalogo_unid_filmes')} />
+
+            {/* Toolbar: ordenar + esconder assistidos + filtros */}
+            <BarraDoCatalogo
+                focadoId={noConteudo && focusArea === 'categories' ? toolbarItems[focusedCategoryIndex - HEADER_BASE] ?? null : null}
+                botoes={[
+                    { id: 'sort', texto: `↕ ${SORT_LABELS[sortMode]}`, ativo: sortMode !== 'default', titulo: t('movies_tip_sort'), aoEscolher: cycleSort },
+                    { id: 'hidewatched', texto: hideWatchedOn ? t('catalogo_vistos_ocultos') : t('catalogo_vistos'), ativo: hideWatchedOn, titulo: t('movies_tip_hidewatched'), aoEscolher: toggleHideWatched },
+                    { id: 'tags', texto: activeTags.length > 0 ? activeTags.join('+') : t('movies_tags_btn'), ativo: activeTags.length > 0, titulo: t('movies_tip_tags'), aoEscolher: cycleTagFilter },
+                    { id: 'decade', texto: filters.decade > 0 ? `${filters.decade}s` : t('movies_decade_btn'), ativo: filters.decade > 0, titulo: t('movies_tip_decade'), aoEscolher: cycleFilters },
+                    ...(generosDoCatalogo.length > 0 ? [
+                        { id: 'genero', texto: genero ? rotuloDoGenero(genero) : t('movies_genre_btn'), ativo: !!genero, titulo: t('movies_tip_genre'), aoEscolher: cycleGenero },
+                    ] : []),
+                    { id: 'nota', texto: filters.minRating > 0 ? `⭐ ${filters.minRating}+` : t('movies_rating_btn'), ativo: filters.minRating > 0, titulo: t('movies_tip_rating'), aoEscolher: cycleNota },
+                ]}
+            />
 
             {/* Content Detail Modal */}
             {selectedMovie && (
@@ -782,7 +808,7 @@ export function Movies() {
                     title={playingMovie.name}
                     poster={playingMovie.stream_icon || playingMovie.cover}
                     container={playingMovie.container_extension}
-                    streamId={playingMovie.playStreamId ?? playingMovie.stream_id}
+                    streamId={playingMovie.playStreamId ?? idDaVersaoQueSumiu(playingMovie)}
                     onClose={() => {
                         setShowPlayer(false);
                         setPlayingMovie(null);
@@ -791,63 +817,43 @@ export function Movies() {
             )}
 
             {/* Movies Grid */}
-            <div ref={scrollContainerRef} className="movies-content">
+            <div ref={scrollContainerRef} className={`movies-content ${temBarraAZ ? 'com-az' : ''}`}>
                 {filteredStreams.length === 0 ? (
                     <div className="no-results">
                         <div className="no-results-icon">🎬</div>
-                        <p>{t('movies_none')}</p>
-                        <span>
-                            {filtrosLigados.length > 0
-                                ? t('movies_filters_on', { list: filtrosLigados.join(' · ') })
-                                : t('common_try_search')}
-                        </span>
+                        <KidsSemCategoriaAviso tipo="vod">
+                            <p>{t('movies_none')}</p>
+                            <span>
+                                {filtrosLigados.length > 0
+                                    ? t('movies_filters_on', { list: filtrosLigados.join(' · ') })
+                                    : t('common_try_search')}
+                            </span>
+                        </KidsSemCategoriaAviso>
                     </div>
                 ) : (
-                    <div className="movies-grid" ref={janela.gradeRef}>
+                    <div className="movies-grid" ref={janela.gradeRef} style={{ '--ns-colunas-grade': COLUNAS_DOS_POSTERES } as CSSProperties}>
                         {filteredStreams.slice(janela.inicio, janela.fim).map((movie, posicao) => {
                             // Índice na LISTA (o foco e o D-pad contam por ele), não na janela
                             const index = janela.inicio + posicao;
                             return (
-                            <div
-                                key={movie.stream_id}
-                                className={`movie-card ${focusArea === 'movies' && safeMovieIndex === index ? 'tv-focused' : ''} ${selectedMovie?.stream_id === movie.stream_id ? 'selected' : ''}`}
-                                onClick={() => {
-                                    setSelectedMovie(movie);
-                                    setShowModal(true);
-                                }}
-                                style={{ animationDelay: `${Math.min(index * 0.03, 0.5)}s` }}
-                            >
-                                {/* A capa só existe com o card perto da tela: `loading="lazy"`
-                                    não existe no Chromium 69 e a grade só cresce (T088). */}
-                                <PosterPreguicoso
-                                    className="movie-poster"
-                                    src={brokenImages.has(movie.stream_id) ? null : (movie.stream_icon || movie.cover)}
-                                    alt={movie.name}
+                                <CardDePoster
+                                    key={movie.stream_id}
+                                    tipo="movie"
+                                    item={movie}
+                                    id={movie.stream_id}
+                                    indice={index}
+                                    nome={movie?.name || ''}
+                                    capa={movie.stream_icon || movie.cover}
+                                    capaQuebrada={brokenImages.has(movie.stream_id)}
+                                    nota={movie.rating}
+                                    novo={isRecentlyAdded(movie, nowMs) ? 'novo' : null}
+                                    versoes={versionsOf.get(String(movie.stream_id))?.length ?? 0}
+                                    focado={noConteudo && focusArea === 'movies' && safeMovieIndex === index}
+                                    selecionado={selectedMovie?.stream_id === movie.stream_id}
                                     raiz={scrollContainerRef}
-                                    onError={() => handleImageError(movie.stream_id)}
-                                >
-                                    {brokenImages.has(movie.stream_id) && (
-                                        <div className="poster-placeholder">🎬</div>
-                                    )}
-                                    {isRecentlyAdded(movie, nowMs) && (
-                                        <div className="new-badge">{t('common_new')}</div>
-                                    )}
-                                    {(versionsOf.get(String(movie.stream_id))?.length ?? 0) > 1 && (
-                                        <div className="version-badge">
-                                            {t('movies_versions', { n: versionsOf.get(String(movie.stream_id))!.length })}
-                                        </div>
-                                    )}
-                                    {tagsOf(movie.name || '').filter(t => t !== 'H265').length > 0 && (
-                                        <div className="tag-badge">
-                                            {tagsOf(movie.name || '').filter(t => t !== 'H265').slice(0, 2).join(' ')}
-                                        </div>
-                                    )}
-                                    {movie.rating && parseFloat(movie.rating) > 0 && (
-                                        <div className="movie-rating">⭐ {movie.rating}</div>
-                                    )}
-                                </PosterPreguicoso>
-                                <div className="movie-title">{movie?.name || t('common_unnamed_movie')}</div>
-                            </div>
+                                    onAbrir={abrirFilme}
+                                    onErroCapa={handleImageError}
+                                />
                             );
                         })}
                     </div>
@@ -860,7 +866,7 @@ export function Movies() {
                     {[...alphabetIndex.keys()].map((letter, position) => (
                         <button
                             key={letter}
-                            className={`alphabet-letter ${letterFilter === letter ? 'active' : ''} ${focusArea === 'alphabet' && alphabetIndexFocus === position ? 'tv-focused' : ''}`}
+                            className={`alphabet-letter ${letterFilter === letter ? 'active' : ''} ${noConteudo && focusArea === 'alphabet' && alphabetIndexFocus === position ? 'tv-focused' : ''}`}
                             onClick={() => jumpToLetter(letter)}
                         >
                             {letter}
@@ -873,24 +879,7 @@ export function Movies() {
 
             {/* Menu de contexto do card (item 24) */}
             {contextItem && (
-                <div className="context-overlay" onClick={() => setContextItem(null)}>
-                    <div className="context-menu" onClick={(e) => e.stopPropagation()}>
-                        <div className="context-title">{contextItem.name}</div>
-                        {contextActions.map((action, index) => (
-                            <div
-                                key={action.label}
-                                className={`context-item ${contextIndex === index ? 'tv-focused' : ''}`}
-                                onClick={() => {
-                                    action.run();
-                                    setContextItem(null);
-                                }}
-                            >
-                                {action.label}
-                            </div>
-                        ))}
-                        <div className="context-hint">{t('hint_ctx')}</div>
-                    </div>
-                </div>
+                <MenuDeContexto titulo={contextItem.name} acoes={contextActions} onFechar={() => setContextItem(null)} />
             )}
 
             {/* Footer Hints */}
@@ -899,6 +888,7 @@ export function Movies() {
                 <span>{t('hint_ok_select')}</span>
                 <span>{t('hint_back')}</span>
                 <span>{t('movies_hint_yellow')}</span>
+                {searchQuery && <span>{t('catalogo_hint_limpar_busca')}</span>}
                 <span>{t('hint_ch_page')}</span>
             </div>
         </div>

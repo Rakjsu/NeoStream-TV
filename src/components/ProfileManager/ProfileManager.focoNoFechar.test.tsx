@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { render, cleanup, fireEvent, screen, act, waitFor } from '@testing-library/react';
 import { ProfileManager } from './ProfileManager';
+import { expandirVariaveis } from '../../testing/variaveisDoTema';
 
 const ENTER = { key: 'Enter', keyCode: 13 };
 const CIMA = { key: 'ArrowUp', keyCode: 38 };
@@ -38,7 +39,7 @@ function apertar(tecla: { key: string; keyCode: number }): void {
 }
 
 function botaoFechar(): HTMLButtonElement {
-    return screen.getByRole('button', { name: 'X' }) as HTMLButtonElement;
+    return screen.getByRole('button', { name: 'Fechar' }) as HTMLButtonElement;
 }
 
 /** Tudo o que pode acender um anel na lista: cartões de perfil e o "+". */
@@ -75,7 +76,7 @@ function aparencia(el: HTMLElement): Aparencia {
     const s = getComputedStyle(el);
     return {
         transform: s.transform,
-        boxShadow: s.boxShadow,
+        boxShadow: expandirVariaveis(s.boxShadow),
         borderColor: s.borderColor,
         background: s.background,
     };
@@ -160,8 +161,12 @@ describe('ProfileManager — foco do D-pad no X (fechar)', () => {
         await montar(() => { /* não interessa aqui */ });
         const x = botaoFechar();
 
-        // Principal e Kids na primeira fileira: ↓ do 1º cartão cai no "+" (índice 2)
-        apertar(BAIXO);
+        // A lista é uma fileira só (T049): ↓ não anda. →→→ chega no "+"
+        // (índice 2): o 1º → do Principal vai pro sub-foco Editar, o 2º sai
+        // pro Kids e o 3º pro "+"
+        apertar(DIREITA);
+        apertar(DIREITA);
+        apertar(DIREITA);
         await waitFor(() => expect(cartaoAdicionar().classList.contains('focused')).toBe(true));
 
         apertar(CIMA);
@@ -174,9 +179,11 @@ describe('ProfileManager — foco do D-pad no X (fechar)', () => {
         await montar(() => { /* não interessa aqui */ });
         const x = botaoFechar();
 
-        // ↓ cai no "+" (índice 2) e ← volta para o Kids (índice 1): o Kids não
-        // tem Editar/Excluir, então o ← é navegação de grade
-        apertar(BAIXO);
+        // →→→ chega no "+" (índice 2) e ← volta para o Kids (índice 1): o "+"
+        // não tem Editar/Excluir, então o ← é navegação de fileira
+        apertar(DIREITA);
+        apertar(DIREITA);
+        apertar(DIREITA);
         await waitFor(() => expect(cartaoAdicionar().classList.contains('focused')).toBe(true));
         apertar(ESQUERDA);
         await waitFor(() => expect(cartaoKids().classList.contains('focused')).toBe(true));

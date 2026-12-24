@@ -1,6 +1,6 @@
 # NeoStream TV
 
-IPTV player for Samsung Tizen and LG webOS Smart TVs.
+IPTV player for Samsung Tizen Smart TVs (LG webOS planned).
 
 Created by **Rakjsu**.
 
@@ -81,12 +81,9 @@ Use at your own risk. The creator and contributors are not responsible for how t
 - Real Kids profile with adult-category filtering, PIN management, and profile switching.
 - Themes: AMOLED background plus six accent colors, applied through CSS variables.
 - Usage statistics with a Wrapped-style recap.
-- Language choice (Portuguese, English, Spanish, German) on first launch and in Settings. Translated so far:
-  app, boot loading, category menu, channel agenda overlay, content detail modal, epg grid, error screen,
-  global search, home header, live panels, pin prompt, profile manager, reminders panel, remote guide,
-  setup wizard, sidebar, system overlays, trailer overlay, video player, wrapped overlay, favorites, home,
-  language selection, live tv, login, movies, my list, series, settings, welcome;
-- Optional TMDB metadata using a user-provided local API key.
+- The whole interface in Portuguese, English, Spanish, and German, chosen on first launch or in Settings.
+  Channel, movie, and category names stay as the provider sends them.
+- Optional TMDB metadata using a user-provided local API key (movie and series synopsis follow the chosen language).
 - Flexible Xtream server URL input, including bare domains, `http`, `https`, ports, and common
   Xtream endpoint paths.
 - Samsung Tizen build support with Vite legacy output.
@@ -109,6 +106,7 @@ npm run dev          # Start the Vite development server
 npm run build        # Alias for build:web
 npm run build:web    # Type-check and build the modern web app
 npm run build:tizen  # Type-check, build the Tizen bundle, and copy assets into tizen/
+npm run package:tizen # build:tizen + tizen build-web + tizen package (signs; stops at the first error)
 npm run lint         # Run ESLint
 npm test             # Run the test suite (Vitest)
 npm run test:watch   # Run the tests in watch mode
@@ -128,7 +126,7 @@ Every push and pull request runs [CI](.github/workflows/ci.yml):
 | `npx tsc -b` | The same type-check the build performs. `tsc --noEmit` lets errors through in a project with references. |
 | `npm run lint` | ESLint, including the React Hooks rules the project treats as errors. |
 | `npm test` | Vitest. Node environment by default; a test that needs the DOM declares `// @vitest-environment jsdom` on its first line. |
-| `npm run check:css` | CSS features Chromium 69 ignores. They break neither the build nor the browser — they only disappear on the TV. |
+| `npm run check:css` | CSS features Chromium 69 ignores (they break neither the build nor the browser — they only disappear on the TV), plus CSS classes no screen uses and `@keyframes` names reused with different content. |
 | `npm run build:tizen` | Fails if `tizen/index.html` points at assets the build did not produce (that ships a black screen). |
 | `npm run check:bundle` | Size budget. On a 2019 TV the cost of a large bundle is parse time and heap, not bandwidth. |
 
@@ -206,13 +204,20 @@ Widget ID: http://rakjsu.neostream.tv
 Visible name: NeoStreamTV
 ```
 
-After `npm run build:tizen`, package the app with Tizen Studio CLI and install it on a connected Samsung TV:
+One command builds, packages and signs, and stops at the first error:
 
 ```powershell
-& 'C:\tizen-studio\tools\ide\bin\tizen.bat' package -t wgt -s NeoStreamTV -o .\build-tizen -- .\tizen
+npm run package:tizen                 # profile NeoStreamTV; or: npm run package:tizen -- <profile>
+```
+
+It runs `build:tizen`, `tizen build-web` and `tizen package` (output: `build-tizen\NeoStreamTV.wgt`, built from `tizen\.buildResult`). Set `TIZEN_CLI` if the Tizen Studio CLI is not at `C:\tizen-studio\tools\ide\bin\tizen.bat` or on the PATH. Do not package `.\tizen` directly: that skips the build-web exclusion list and can ship an older `.buildResult`. Then install and run:
+
+```powershell
 & 'C:\tizen-studio\tools\ide\bin\tizen.bat' install -n 'NeoStreamTV.wgt' -s '<TV_IP>:26101' -- '<project>\build-tizen'
 & 'C:\tizen-studio\tools\ide\bin\tizen.bat' run -p RakjsuNeo1.NeoStreamTV -s '<TV_IP>:26101'
 ```
+
+The signing certificate expires (see "Certificado de assinatura" in `docs/CHECKLIST_TIZEN.md`); `npm run build:tizen` warns when the last signed package is within 30 days of it. The diagnostics screen shows the build id (git SHA + date), so you can tell whether the TV has the new bundle.
 
 If the Tizen CLI has trouble transferring `NeoStreamTV.wgt`, copy the same package to a temporary name such as `NeoFinal.wgt` and install that file. The app identity inside the package remains `RakjsuNeo1.NeoStreamTV`.
 
@@ -240,7 +245,8 @@ watching, profiles with parental filtering, themes, global search, multi-playlis
 resilience.
 
 Also delivered: the multi-channel program guide, program reminders, the "now on favorites" panel,
-embedded audio and subtitle track selection, per-profile data scoping, the test suite with CI, and
+embedded audio and subtitle track selection for HLS streams (movie and episode files only list extra audio
+tracks when the TV exposes them; embedded subtitles in files are not read), per-profile data scoping, the test suite with CI, and
 the whole catalog-and-discovery set (genre filter, collections, cast, trailers, per-episode detail,
 named lists, and the "because you watched" row).
 

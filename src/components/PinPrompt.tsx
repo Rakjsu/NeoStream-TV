@@ -8,7 +8,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
 import { useTranslation } from '../hooks/useTranslation';
-import { tt } from '../i18n';
 import { parentalService } from '../services/parentalService';
 import type { TravaVisivel } from '../services/pinLock';
 import './PinPrompt.css';
@@ -24,6 +23,9 @@ const PAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'] as c
 const COLUMNS = 3;
 // "Esqueci o PIN" fica abaixo do teclado, fora da grade (só existe com onForgot)
 const ESQUECI = PAD.length;
+
+/** O que o aviso de erro diz: guarda o motivo (não a frase) para a troca de idioma traduzir o aviso na tela. */
+type ErroDoPin = '' | 'incorreto' | { faltam: number };
 
 /** "2 min 05 s" lê melhor que "125 s" numa tela a três metros de distância. */
 function formatarEspera(segundos: number): string {
@@ -67,7 +69,7 @@ export function PinPrompt({ title, hint, onSubmit, onCancel, confirmLabel, paren
     const trava = travaRecebida ?? (parental ? TRAVA_PARENTAL : undefined);
     const [pin, setPin] = useState('');
     const [padIndex, setPadIndex] = useState(0);
-    const [error, setError] = useState('');
+    const [error, setError] = useState<ErroDoPin>('');
     const [checking, setChecking] = useState(false);
     // Espera da trava, em segundos. Sem mostrar isto o usuário via "PIN
     // incorreto" com o PIN CERTO e não tinha como saber o porquê.
@@ -94,7 +96,7 @@ export function PinPrompt({ title, hint, onSubmit, onCancel, confirmLabel, paren
         if (ok) return;
         setPin('');
         if (!trava) {
-            setError(t('pin_incorrect'));
+            setError('incorreto');
             return;
         }
         // A tentativa pode ter sido a que disparou a espera
@@ -105,10 +107,8 @@ export function PinPrompt({ title, hint, onSubmit, onCancel, confirmLabel, paren
             return;
         }
         const faltam = trava.tentativasRestantes();
-        setError(faltam <= 2
-            ? (faltam === 1 ? t('pin_incorrect_left_one', { n: faltam }) : t('pin_incorrect_left', { n: faltam }))
-            : t('pin_incorrect'));
-    }, [onSubmit, checking, trava, t]);
+        setError(faltam <= 2 ? { faltam } : 'incorreto');
+    }, [onSubmit, checking, trava]);
 
     const press = useCallback((keyId: string) => {
         if (travado) return; // digitar durante a espera só gasta o controle
@@ -192,7 +192,13 @@ export function PinPrompt({ title, hint, onSubmit, onCancel, confirmLabel, paren
                         {t('pin_locked', { time: formatarEspera(esperaSeg) })}
                     </div>
                 )}
-                {!travado && error && <div className="pin-error">{error}</div>}
+                {!travado && error && (
+                    <div className="pin-error">
+                        {error === 'incorreto'
+                            ? t('pin_incorrect')
+                            : t(error.faltam === 1 ? 'pin_incorrect_left_one' : 'pin_incorrect_left', { n: error.faltam })}
+                    </div>
+                )}
 
                 <div className="pin-pad">
                     {PAD.map((keyId, index) => (
@@ -200,6 +206,7 @@ export function PinPrompt({ title, hint, onSubmit, onCancel, confirmLabel, paren
                             key={keyId}
                             className={`pin-key ${keyId === 'ok' ? 'pin-key-ok' : ''} ${index === padIndex ? 'tv-focused' : ''} ${travado ? 'pin-key-locked' : ''}`}
                             onClick={() => press(keyId)}
+                            aria-label={keyId === 'del' ? t('pin_del_aria') : keyId === 'ok' ? t('pin_ok_aria') : undefined}
                         >
                             {keyId === 'del' ? '⌫' : keyId === 'ok' ? '✓' : keyId}
                         </button>
@@ -230,33 +237,46 @@ interface PinRecoveryProps {
     /** Voltar: devolve ao teclado do PIN, com a trava de pé. */
     onCancel: () => void;
     enabled?: boolean;
+    /**
+     * Quem confere a senha. Sem isto vale o resgate do PIN PARENTAL; o PIN de
+     * um perfil passa a conferência dele (item 54). Devolve true se removeu o PIN.
+     */
+    conferirSenha?: (senha: string) => Promise<boolean> | boolean;
+    /** A trava que a conferência acima alimenta (mostra a espera). */
+    trava?: TravaVisivel;
+    /** Texto de apoio; o padrão fala do PIN parental. */
+    descricao?: string;
 }
 
 /**
- * Resgate do PIN parental esquecido (T073): a senha da conta IPTV — a mesma
- * do login — remove o PIN e nada mais. Campo de texto comum com máscara por
- * CSS, como no Login: o Tizen tem bugs com type="password".
+ * Resgate do PIN esquecido (T073): a senha da conta IPTV — a mesma do login —
+ * remove o PIN e nada mais. Campo de texto comum com máscara por CSS, como no
+ * Login: o Tizen tem bugs com type="password".
  */
-export function PinRecovery({ onRecovered, onCancel, enabled = true }: PinRecoveryProps) {
+export function PinRecovery({
+    onRecovered, onCancel, enabled = true,
+    conferirSenha = (valor) => parentalService.resgatarComSenhaDaConta(valor),
+    trava = TRAVA_PARENTAL,
+    descricao,
+}: PinRecoveryProps) {
     const { t } = useTranslation();
     const [senha, setSenha] = useState('');
     const inputRef = useRef<HTMLInputElement>(null);
-    // Quem chega aqui depois de errar o PIN demais já encontra a espera
-    const [erro, setErro] = useState(() => {
-        const espera = Math.ceil(parentalService.travaRestanteMs() / 1000);
-        return espera > 0 ? tt('pin_locked', { time: formatarEspera(espera) }) : '';
+    // Quem chega aqui depois de errar o PIN demais já encontra a espera.
+    // Guarda o motivo (segundos de espera ou 'senha'), não a frase: a troca de idioma traduz o aviso.
+    const [erro, setErro] = useState<'' | 'senha' | { espera: number }>(() => {
+        const espera = Math.ceil(trava.restanteMs() / 1000);
+        return espera > 0 ? { espera } : '';
     });
 
-    const conferir = (valor: string) => {
-        if (parentalService.resgatarComSenhaDaConta(valor)) {
+    const conferir = async (valor: string) => {
+        if (await conferirSenha(valor)) {
             onRecovered();
             return;
         }
         setSenha('');
-        const espera = Math.ceil(parentalService.travaRestanteMs() / 1000);
-        setErro(espera > 0
-            ? t('pin_locked', { time: formatarEspera(espera) })
-            : t('pin_wrong_password'));
+        const espera = Math.ceil(trava.restanteMs() / 1000);
+        setErro(espera > 0 ? { espera } : 'senha');
     };
 
     useTVNavigation({
@@ -265,7 +285,7 @@ export function PinRecovery({ onRecovered, onCancel, enabled = true }: PinRecove
             // o React refazer este ouvinte com o texto novo
             const valor = inputRef.current?.value ?? senha;
             if (valor) {
-                conferir(valor);
+                void conferir(valor);
                 return;
             }
             // Campo vazio: OK abre o teclado. Vindo DE DENTRO do campo, não
@@ -280,9 +300,7 @@ export function PinRecovery({ onRecovered, onCancel, enabled = true }: PinRecove
         <div className="pin-overlay">
             <div className="pin-panel">
                 <div className="pin-title">{t('pin_recovery_title')}</div>
-                <div className="pin-hint">
-                    {t('pin_recovery_hint')}
-                </div>
+                <div className="pin-hint">{descricao ?? t('pin_recovery_hint')}</div>
 
                 <input
                     ref={inputRef}
@@ -297,7 +315,11 @@ export function PinRecovery({ onRecovered, onCancel, enabled = true }: PinRecove
                     spellCheck={false}
                 />
 
-                {erro && <div className="pin-error">{erro}</div>}
+                {erro && (
+                    <div className="pin-error">
+                        {erro === 'senha' ? t('pin_wrong_password') : t('pin_locked', { time: formatarEspera(erro.espera) })}
+                    </div>
+                )}
 
                 <div className="pin-footer">
                     <span>{t('pin_recovery_footer')}</span>

@@ -5,13 +5,15 @@
 // documentação que ele vai ler.
 //
 // ATENÇÃO ao editar: as color keys mudam de significado por tela (LiveTV usa
-// as quatro; Filmes e Séries usam só a 🟡). Guia errado é pior que guia nenhum.
+// as quatro; Filmes e Séries usam a 🟡 e a 🔵). Guia errado é pior que guia nenhum.
 // Tela nova que atende tecla colorida ganha seção aqui: o RemoteGuide.test.tsx
 // varre src/ e falha apontando o arquivo e a cor que ficaram de fora.
 
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import { useTranslation } from '../hooks/useTranslation';
+import type { TranslationKey } from '../i18n';
 import './RemoteGuide.css';
 
 interface KeyRow {
@@ -24,16 +26,8 @@ interface GuideSection {
     rows: KeyRow[];
 }
 
-interface RemoteGuideProps {
-    onClose: () => void;
-}
-
-export function RemoteGuide({ onClose }: RemoteGuideProps) {
-    const { t } = useTranslation();
-    // A lista é longa: o D-pad rola de seção em seção
-    const [sectionIndex, setSectionIndex] = useState(0);
-
-    const SECTIONS = useMemo<GuideSection[]>(() => [
+function montarSecoes(t: (chave: TranslationKey) => string): GuideSection[] {
+    return [
         {
             title: t('guide_s_any'),
             rows: [
@@ -52,10 +46,13 @@ export function RemoteGuide({ onClose }: RemoteGuideProps) {
         {
             title: t('guide_s_live'),
             rows: [
+                { keys: t('guide_key_guide'), what: t('guide_r_live_guide') },
+                { keys: t('guide_key_info'), what: t('guide_r_live_info') },
                 { keys: t('guide_key_red'), what: t('guide_r_live_red') },
                 { keys: t('guide_key_green'), what: t('guide_r_live_green') },
                 { keys: t('guide_key_yellow'), what: t('guide_r_live_yellow') },
                 { keys: t('guide_key_blue'), what: t('guide_r_live_blue') },
+                { keys: t('guide_key_back_grid'), what: t('guide_r_live_back') },
             ],
         },
         {
@@ -74,6 +71,7 @@ export function RemoteGuide({ onClose }: RemoteGuideProps) {
         {
             title: t('guide_s_epg'),
             rows: [
+                { keys: t('guide_key_guide'), what: t('guide_r_epg_close') },
                 { keys: t('guide_key_red'), what: t('guide_r_epg_red') },
                 { keys: t('guide_key_green'), what: t('guide_r_epg_green') },
                 { keys: t('guide_key_yellow'), what: t('guide_r_epg_yellow') },
@@ -84,6 +82,7 @@ export function RemoteGuide({ onClose }: RemoteGuideProps) {
             title: t('guide_s_vod'),
             rows: [
                 { keys: t('guide_key_yellow'), what: t('guide_r_vod_yellow') },
+                { keys: t('guide_key_blue'), what: t('guide_r_vod_blue') },
             ],
         },
         {
@@ -96,6 +95,7 @@ export function RemoteGuide({ onClose }: RemoteGuideProps) {
             title: t('guide_s_mylist'),
             rows: [
                 { keys: t('guide_key_red'), what: t('guide_r_mylist_red') },
+                { keys: t('guide_key_green'), what: t('guide_r_mylist_green') },
                 { keys: t('guide_key_yellow'), what: t('guide_r_mylist_yellow') },
                 { keys: t('guide_key_blue'), what: t('guide_r_mylist_blue') },
             ],
@@ -120,9 +120,23 @@ export function RemoteGuide({ onClose }: RemoteGuideProps) {
                 { keys: t('guide_key_red'), what: t('guide_r_settings_red') },
             ],
         },
-    ], [t]);
+    ];
+}
+
+interface RemoteGuideProps {
+    onClose: () => void;
+}
+
+export function RemoteGuide({ onClose }: RemoteGuideProps) {
+    const { t } = useTranslation();
+    const SECTIONS = useMemo(() => montarSecoes(t), [t]);
+    // A lista é longa: o D-pad rola de seção em seção
+    const [sectionIndex, setSectionIndex] = useState(0);
+    // O aviso de lembrete por cima assume a zona 'overlay' e é o dono das teclas
+    const { focusZone } = useFocusZone();
 
     useTVNavigation({
+        enabled: focusZone === 'content',
         onNavigate: (direction) => {
             if (direction === 'down') {
                 setSectionIndex(prev => Math.min(SECTIONS.length - 1, prev + 1));

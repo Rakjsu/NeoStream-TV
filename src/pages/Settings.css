@@ -1,6 +1,7 @@
 .settings-page {
     min-height: calc(100 * var(--ns-vh));
-    padding: 56px;
+    padding: 56px 56px 180px;
+    /* Folga no fim: sem ela a última linha não sobe e o aviso fixo cobre os botões */
     background:
         radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.18), transparent 32%),
         var(--bg-primary);
@@ -31,15 +32,12 @@
 }
 
 .settings-header p,
-.settings-help,
-.settings-status,
-.settings-message {
+.settings-status {
     color: var(--text-secondary);
     font-size: var(--font-size-base);
 }
 
-.settings-section,
-.settings-help {
+.settings-section {
     padding: 24px;
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
@@ -99,6 +97,10 @@
     background: var(--accent-gradient);
 }
 
+.settings-button.primary.focused {
+    box-shadow: var(--ns-focus-ring-vao);
+}
+
 .settings-button.secondary {
     border-color: var(--border-color);
     background: var(--bg-tertiary);
@@ -107,28 +109,6 @@
 .settings-button:disabled {
     cursor: not-allowed;
     opacity: 0.45;
-}
-
-.settings-message {
-    margin-top: 18px;
-    color: var(--accent-primary);
-}
-
-.settings-help {
-    margin-top: 20px;
-}
-
-.settings-help h2 {
-    margin-bottom: 12px;
-    color: var(--text-primary);
-}
-
-.settings-help ol {
-    padding-left: 24px;
-}
-
-.settings-help li + li {
-    margin-top: 8px;
 }
 
 /* ===== Fase 4: Aparência + Seu uso ===== */
@@ -141,7 +121,7 @@
 }
 
 .settings-muted {
-    color: rgba(255, 255, 255, 0.55);
+    color: var(--text-secondary);
     font-size: 15px;
     margin: 0 0 12px;
 }
@@ -168,12 +148,16 @@
 }
 
 .settings-option.selected {
-    border-color: var(--ns-accent);
-    background: rgba(var(--ns-accent-rgb), 0.25);
+    border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* Escolhido leva ✓ e borda neutra; preenchido na cor de destaque parecia focado */
+.settings-option.selected::before {
+    content: '✓ ';
 }
 
 .settings-option.focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: var(--ns-focus-ring);
     transform: scale(1.05);
 }
 
@@ -225,7 +209,7 @@
 
 .usage-label {
     font-size: 14px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     margin-top: 4px;
 }
 
@@ -245,7 +229,7 @@
 }
 
 .usage-top-time {
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
     font-size: 14px;
 }
 
@@ -259,13 +243,13 @@
 }
 
 .playlist-remove {
-    margin-left: 10px;
-    color: rgba(255, 255, 255, 0.5);
-    font-size: 13px;
+    margin-left: 12px;
+    color: #fca5a5;
+    font-size: 15px;
 }
 
-.playlist-remove:hover {
-    color: #ef4444;
+.settings-option.settings-option-armado {
+    border-color: #ef4444;
 }
 
 /* Linhas rotulo/valor da secao TV ao Vivo (R2) */
@@ -288,15 +272,80 @@
 }
 
 .settings-value.focused {
-    box-shadow: 0 0 0 3px rgba(var(--ns-accent-rgb), 0.8);
+    box-shadow: var(--ns-focus-ring);
 }
 
 /* R6: estados especiais de valor */
 
 /* Trava parental ligada mas sem PIN definido = inativa */
 .settings-value.settings-value-off {
-    opacity: 0.45;
-    text-decoration: line-through;
+    opacity: 0.55;
+}
+
+.settings-value-aviso {
+    margin-left: 14px;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 15px;
+    white-space: nowrap;
+}
+
+/* Ligado e Desligado se leem de longe pela cor e pelo ✓, sem decifrar a palavra */
+.settings-value.settings-value-ligado {
+    color: #86efac;
+    background: rgba(34, 197, 94, 0.18);
+    border-color: rgba(34, 197, 94, 0.55);
+}
+
+.settings-value.settings-value-ligado::before {
+    content: '✓ ';
+}
+
+.settings-value.settings-value-desligado {
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+/* Dado que não muda (usuário, validade...) é texto, não botão */
+.settings-value.settings-value-leitura {
+    background: none;
+    border-color: transparent;
+    padding-right: 0;
+}
+
+/* A linha inteira acende no foco: o nome da opção e o valor ficam a ~700 px um do outro */
+.settings-row.settings-row-foco {
+    background: rgba(var(--ns-accent-rgb), 0.18);
+    box-shadow: inset 6px 0 0 var(--ns-accent);
+    padding-left: 16px;
+    padding-right: 16px;
+    border-radius: 8px;
+}
+
+.settings-row .settings-label {
+    margin-bottom: 0;
+    /* o nome ocupa o espaço e o valor (e o aviso ao lado) ficam colados à direita */
+    flex: 1;
+}
+
+/* Aviso fixo no rodapé: a resposta ao que a pessoa fez tem de aparecer onde ela olha */
+.settings-toast {
+    position: fixed;
+    bottom: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 1100px;
+    max-width: calc(80 * var(--ns-vw));
+    margin: 0;
+    padding: 16px 28px;
+    box-sizing: border-box;
+    text-align: center;
+    background: rgba(10, 10, 20, 0.96);
+    border: 1px solid rgba(var(--ns-accent-rgb), 0.7);
+    border-radius: 12px;
+    color: #fff;
+    font-size: 22px;
+    line-height: 1.35;
+    z-index: 4000;
 }
 
 /* Reset armado: o próximo OK apaga */
@@ -315,4 +364,41 @@
     color: #fde68a;
     font-size: 15px;
     line-height: 1.45;
+}
+
+/* Com o foco no menu lateral a opção da página fica só marcada (selected), sem
+   anel: senão o item do menu e a opção acesos têm o mesmo anel e a pessoa não
+   sabe qual vale. No fim do arquivo e com mais especificidade que as regras acima. */
+.settings-page.sem-foco .focused {
+    box-shadow: none;
+    transform: none;
+    outline: none;
+}
+
+html[data-contrast="alto"] .settings-page.sem-foco .focused {
+    outline: none !important;
+}
+
+/* A linha inteira e os campos também apagam: antes só o anel do valor (.focused)
+   sumia e 21 das 30 posições seguiam acesas junto do item do menu. */
+.settings-page.sem-foco .settings-row.settings-row-foco {
+    background: none;
+    box-shadow: none;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+.settings-page.sem-foco .settings-input.focused,
+.settings-page.sem-foco .settings-input:focus {
+    border-color: var(--border-color);
+}
+
+.settings-page.sem-foco .settings-button.primary.focused {
+    border-color: transparent;
+}
+
+/* No alto contraste o botão primário focado vira preto; sem foco volta ao normal */
+html[data-contrast="alto"] .settings-page.sem-foco .settings-button.primary.focused {
+    background: var(--accent-gradient);
+    color: var(--text-primary);
 }

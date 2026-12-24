@@ -283,8 +283,8 @@ describe('TV ao vivo: ⏰ Meus lembretes', () => {
         await abrirLembretesPeloControle();
         expect(titulos()).toEqual(['Daqui a pouco']);
 
-        // Relógio controlado a partir daqui: reset() re-agenda com o setTimeout falso
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        // Relógio controlado a partir daqui: reset() re-agenda com o setTimeout falso (e o Date anda junto: o disparo confere a hora)
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
         reminderService.reset();
         act(() => { vi.advanceTimersByTime(90 * MIN); });
 
@@ -339,6 +339,34 @@ describe('TV ao vivo: ⏰ Meus lembretes', () => {
         rerender(arvore('content'));
         await assentar();
         tecla('Enter');
+        expect(reminderService.list()).toHaveLength(0);
+    });
+
+    it('memória cheia na agenda do canal: o aviso diz que não coube, não "removido"', async () => {
+        const futuro = Date.now() + 60 * MIN;
+        vi.spyOn(epgService, 'getDayEpg').mockResolvedValue([
+            { title: 'Jogo de logo mais', description: '', start: futuro, end: futuro + 90 * MIN },
+        ]);
+        await montarPagina();
+        act(() => { document.querySelector<HTMLElement>('.channel-card')!.click(); });
+        await screen.findByText(/Agenda/);
+        const botao = Array.from(document.querySelectorAll<HTMLElement>('.info-button'))
+            .find(b => /Agenda/.test(b.textContent ?? ''));
+        expect(botao, 'a ficha do canal tem de ter o botão da agenda').toBeTruthy();
+        act(() => { botao!.click(); });
+        await screen.findByText(/Jogo de logo mais/);
+        await assentar();
+
+        // Memória toda ocupada por dado do usuário: nada a podar, a gravação falha
+        // (o fakeStorage troca o localStorage inteiro: espia o objeto, não o protótipo)
+        const setItem = localStorage.setItem.bind(localStorage);
+        vi.spyOn(localStorage, 'setItem').mockImplementation((chave: string, valor: string) => {
+            if (chave.includes('neostream_reminders')) throw new DOMException('cheio', 'QuotaExceededError');
+            setItem(chave, valor);
+        });
+        tecla('Enter');
+        const aviso = await screen.findByText(/memória da TV está cheia/);
+        expect(aviso.textContent).not.toMatch(/removido/i);
         expect(reminderService.list()).toHaveLength(0);
     });
 });

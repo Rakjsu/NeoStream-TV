@@ -32,11 +32,15 @@ import './SetupWizard.css';
 
 type StepId = 'fundo' | 'cor' | 'tamanho';
 
+const STEP_IDS: StepId[] = ['fundo', 'cor', 'tamanho'];
+
 interface SetupWizardProps {
     onFinish: () => void;
+    /** Falso quando outra coisa é dona das teclas (o aviso de lembrete): uma tecla, uma ação */
+    enabled?: boolean;
 }
 
-export function SetupWizard({ onFinish }: SetupWizardProps) {
+export function SetupWizard({ onFinish, enabled = true }: SetupWizardProps) {
     const { t } = useTranslation();
     const STEPS = useMemo<Array<{ id: StepId; title: string; help: string }>>(() => [
         { id: 'fundo', title: t('wiz_step_bg'), help: t('wiz_step_bg_help') },
@@ -47,7 +51,15 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
     const [background, setBackground] = useState<BackgroundId>(() => themeService.getBackground());
     const [accent, setAccent] = useState<AccentId>(() => themeService.getAccent());
     const [textScale, setTextScale] = useState<TextScale>(() => a11yService.getTextScale());
-    const [optionIndex, setOptionIndex] = useState(0);
+    // O foco de cada passo nasce na opção JÁ ESCOLHIDA: nascendo na primeira,
+    // voltar um passo e apertar OK trocava a escolha (Azul virava Roxo)
+    const indiceEscolhido = useCallback((id: StepId): number => {
+        const indice = id === 'fundo' ? BACKGROUND_IDS.indexOf(background)
+            : id === 'cor' ? ACCENT_IDS.indexOf(accent)
+            : TEXT_SCALES.indexOf(textScale);
+        return Math.max(0, indice);
+    }, [background, accent, textScale]);
+    const [optionIndex, setOptionIndex] = useState(() => Math.max(0, BACKGROUND_IDS.indexOf(themeService.getBackground())));
 
     const step = STEPS[stepIndex];
 
@@ -76,14 +88,14 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
     }, [step.id, background, accent, textScale]);
 
     const goNext = useCallback(() => {
-        if (stepIndex < STEPS.length - 1) {
+        if (stepIndex < STEP_IDS.length - 1) {
             setStepIndex(prev => prev + 1);
-            setOptionIndex(0);
+            setOptionIndex(indiceEscolhido(STEP_IDS[stepIndex + 1]));
             return;
         }
         setupWizard.markDone();
         onFinish();
-    }, [stepIndex, onFinish]);
+    }, [stepIndex, onFinish, indiceEscolhido]);
 
     const goBack = useCallback(() => {
         if (stepIndex === 0) {
@@ -94,10 +106,11 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
             return;
         }
         setStepIndex(prev => prev - 1);
-        setOptionIndex(0);
-    }, [stepIndex, onFinish]);
+        setOptionIndex(indiceEscolhido(STEP_IDS[stepIndex - 1]));
+    }, [stepIndex, onFinish, indiceEscolhido]);
 
     useTVNavigation({
+        enabled,
         onNavigate: (direction) => {
             if (direction === 'left') setOptionIndex(prev => Math.max(0, prev - 1));
             else if (direction === 'right') setOptionIndex(prev => Math.min(options.length - 1, prev + 1));
@@ -145,7 +158,7 @@ export function SetupWizard({ onFinish }: SetupWizardProps) {
                 </div>
 
                 <div className="wizard-footer">
-                    {t('wiz_footer')} {stepIndex === 0 ? t('wiz_skip') : t('wiz_prev')}
+                    {stepIndex === 0 ? t('wiz_footer_skip') : t('wiz_footer_back')}
                 </div>
             </div>
         </div>

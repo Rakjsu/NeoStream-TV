@@ -8,9 +8,24 @@
 //
 // As classes (.home-header etc.) vêm do Home.css, importado pela Home.
 
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { useTranslation } from '../hooks/useTranslation';
 import { getLocale } from '../i18n';
+
+// Formatadores montados UMA vez por idioma: toLocale*String com opções constrói
+// um Intl.DateTimeFormat novo a cada chamada, caro na TV.
+const formatosPorLocale = new Map<string, { hora: Intl.DateTimeFormat; data: Intl.DateTimeFormat }>();
+function formatosDe(locale: string) {
+    let formatos = formatosPorLocale.get(locale);
+    if (!formatos) {
+        formatos = {
+            hora: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
+            data: new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }),
+        };
+        formatosPorLocale.set(locale, formatos);
+    }
+    return formatos;
+}
 
 /** Saudação pelo horário (como no app original). */
 function saudacao(agora: Date): 'home_greeting_morning' | 'home_greeting_afternoon' | 'home_greeting_evening' {
@@ -29,15 +44,8 @@ export const HomeHeader = memo(function HomeHeader() {
     const { t } = useTranslation();
     const [agora, setAgora] = useState(() => new Date());
 
-    // Formatadores refeitos quando o idioma muda: toLocale*String com opções
-    // constrói um Intl.DateTimeFormat novo a cada chamada.
-    const { formatoHora, formatoData } = useMemo(() => {
-        const locale = getLocale();
-        return {
-            formatoHora: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
-            formatoData: new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }),
-        };
-    }, [t]);
+    // O `t` muda quando o idioma muda, e o relógio redesenha junto
+    const { hora: formatoHora, data: formatoData } = formatosDe(getLocale());
 
     // Tique alinhado à VIRADA do minuto. O setInterval de 60 s contava da
     // montagem: aberta às 10:00:30, a Home mostrava "10:00" até 10:01:30. O

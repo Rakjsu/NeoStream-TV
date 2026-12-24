@@ -18,14 +18,16 @@ interface TrailerOverlayProps {
     youtubeKey: string;
     title: string;
     onClose: () => void;
+    /** Falso enquanto outro aviso (lembrete) tem as teclas */
+    enabled?: boolean;
 }
 
-export function TrailerOverlay({ youtubeKey, title, onClose }: TrailerOverlayProps) {
+export function TrailerOverlay({ youtubeKey, title, onClose, enabled = true }: TrailerOverlayProps) {
     const { t } = useTranslation();
     const painelRef = useRef<HTMLDivElement>(null);
 
     // O overlay é dono exclusivo das teclas: OK e Voltar fecham.
-    useTVNavigation({ onEnter: onClose, onBack: onClose });
+    useTVNavigation({ onEnter: onClose, onBack: onClose, enabled });
 
     // Tira o foco do iframe a cada montagem. Sem isto, um clique de mouse
     // dentro do player deixaria o foco lá e as teclas parariam de chegar —

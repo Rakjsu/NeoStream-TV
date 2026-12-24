@@ -1,7 +1,8 @@
 // Profile Service for NeoStream TV
-import type { Profile, ProfilesData, CreateProfileData, UpdateProfileData } from '../types/profiles';
+import type { Profile, ProfilesData, CreateProfileData, UpdateProfileData } from '../types/profile';
 import { purgeProfileData } from './profileScope';
 import { writeJson, writeRaw, removeKey } from './safeStorage';
+import { storage } from './storage';
 import { criarTravaDePin, estaVazia, normalizarEstado, SEM_TRAVA, type EstadoTrava, type TravaDePin, type TravaVisivel } from './pinLock';
 
 const STORAGE_KEY = 'neostream_tv_profiles';
@@ -75,6 +76,28 @@ async function hashPin(pin: string): Promise<string> {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * Impressão da conta IPTV (url + usuário + senha). Amarra o "Esqueci o PIN" à
+ * conta do dono: a senha de OUTRA conta (um teste grátis) não resgata. Sincrona
+ * porque o resgate e o botão dele são; a senha já está em claro no aparelho,
+ * então isto não expõe nada a mais.
+ */
+function impressaoDaConta(): string | null {
+    const c = storage.getCredentials();
+    if (!c?.password) return null;
+    const texto = `${c.url}\n${c.username}\n${c.password}`;
+    let h1 = 0xdeadbeef;
+    let h2 = 0x41c6ce57;
+    for (let i = 0; i < texto.length; i++) {
+        const ch = texto.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
 // Get all data from storage
 function getStorageData(): ProfilesData {
     try {
@@ -128,13 +151,6 @@ export const profileService = {
         return saveStorageData(data);
     },
 
-    // Clear active profile
-    clearActiveProfile(): void {
-        const data = getStorageData();
-        data.activeProfileId = null;
-        saveStorageData(data);
-    },
-
     // Create new profile
     async createProfile(profileData: CreateProfileData): Promise<Profile | null> {
         const data = getStorageData();
@@ -160,6 +176,8 @@ export const profileService = {
             name: profileData.name.trim(),
             avatar: profileData.avatar || '👤',
             pin: profileData.pin ? await hashPin(profileData.pin) : undefined,
+            // '' = sem conta salva agora: nunca confere, só sai acertando o PIN
+            pinConta: profileData.pin ? impressaoDaConta() ?? '' : undefined,
             isKids: profileData.isKids || false,
             createdAt: now,
             lastUsed: now
@@ -198,8 +216,11 @@ export const profileService = {
         if (updates.pin !== undefined) {
             if (updates.pin === null) {
                 delete profile.pin;
+                delete profile.pinConta;
             } else {
                 profile.pin = await hashPin(updates.pin);
+                const conta = impressaoDaConta();
+                profile.pinConta = conta ?? '';
             }
         }
 
@@ -222,9 +243,9 @@ export const profileService = {
         const index = data.profiles.findIndex(p => p.id === profileId);
         if (index === -1) return false;
 
-        // Cannot delete kids profile
-        if (data.profiles[index].isKids) {
-            console.error('Cannot delete Kids profile');
+        // Sempre sobra um Kids: é ele que o modo infantil precisa encontrar
+        if (data.profiles[index].isKids && data.profiles.filter(p => p.isKids).length <= 1) {
+            console.error('Cannot delete the last Kids profile');
             return false;
         }
 
@@ -247,13 +268,65 @@ export const profileService = {
         const profile = data.profiles.find(p => p.id === profileId);
         if (!profile) return false;
 
-        // Perfil sem PIN nao "aceita qualquer PIN": quem chama pergunta antes
-        // com hasPin(). O fail-open aqui fazia o modo Kids ser contornavel.
+        // Perfil sem PIN nao "aceita qualquer PIN": quem chama confere antes
+        // que o perfil tem PIN. O fail-open aqui fazia o modo Kids ser contornavel.
         if (!profile.pin) return false;
 
         // 5 erros e vem a espera (T048); durante ela nem o PIN certo passa
         const stored = profile.pin;
-        return travaDoPerfil(profileId).conferir(async () => (await hashPin(pin)) === stored);
+        const ok = await travaDoPerfil(profileId).conferir(async () => (await hashPin(pin)) === stored);
+        // PIN certo na conta de agora: é ela a dona do PIN daqui pra frente
+        // (quem trocou de provedor recarimba acertando o PIN uma vez)
+        if (ok) this.carimbarContaDoPin(profileId);
+        return ok;
+    },
+
+    /** Grava a conta atual como a dona do PIN deste perfil (sem conta salva, não mexe). */
+    carimbarContaDoPin(profileId: string): void {
+        const conta = impressaoDaConta();
+        if (!conta) return;
+        const data = getStorageData();
+        const profile = data.profiles.find(p => p.id === profileId);
+        if (!profile?.pin || profile.pinConta === conta) return;
+        profile.pinConta = conta;
+        saveStorageData(data);
+    },
+
+    /**
+     * Resgate do PIN de perfil esquecido (item 54): a senha da conta IPTV salva no
+     * aparelho tira SÓ o PIN deste perfil (favoritos e progresso ficam). É o
+     * segredo do dono, que a criança não tem, e cada senha errada conta no
+     * MESMO limite do PIN do perfil: não vira um jeito de tentar sem fim.
+     */
+    resgatarPinComSenhaDaConta(profileId: string, senha: string): boolean {
+        const data = getStorageData();
+        const profile = data.profiles.find(p => p.id === profileId);
+        if (!profile?.pin) return false;
+        const trava = travaDoPerfil(profileId);
+        if (trava.restanteMs() > 0) return false;
+        const esperada = storage.getCredentials()?.password || '';
+        // Só a conta de quando o PIN foi criado resgata: a senha de uma conta
+        // nova (trocada com o Kids ativo) não abre o perfil do adulto
+        if (!esperada || senha !== esperada || !this.contaDonaDoPin(profile)) {
+            trava.registrarErro();
+            return false;
+        }
+        delete profile.pin;
+        if (!saveStorageData(data)) return false;
+        trava.limpar();
+        return true;
+    },
+
+    /** Há PIN neste perfil e senha de conta pra conferir? Sem ela, não há resgate. */
+    podeResgatarPin(profileId: string): boolean {
+        const profile = getStorageData().profiles.find(p => p.id === profileId);
+        return !!profile?.pin && !!storage.getCredentials()?.password && this.contaDonaDoPin(profile);
+    },
+
+    /** A conta salva agora é a que criou/acertou o PIN? PIN sem carimbo não resgata. */
+    contaDonaDoPin(profile: Profile): boolean {
+        const conta = impressaoDaConta();
+        return !!conta && profile.pinConta === conta;
     },
 
     /**
@@ -300,5 +373,35 @@ export const profileService = {
             data.activeProfileId = 'default';
             saveStorageData(data);
         }
+        // PIN gravado antes do carimbo existir: migra UMA vez. Sem conta salva
+        // agora fica '' (nunca confere), senão uma conta qualquer logada depois
+        // viraria a dona do PIN do adulto.
+        const conta = impressaoDaConta();
+        let mudou = false;
+        for (const p of data.profiles) {
+            if (p.pin && p.pinConta === undefined) {
+                p.pinConta = conta ?? '';
+                mudou = true;
+            }
+        }
+        if (mudou) saveStorageData(data);
+    },
+
+    /**
+     * Quem está DENTRO do perfil já pode editar e tirar o PIN sem digitá-lo,
+     * então a conta de agora (provedor ou senha trocados) passa a ser a dona.
+     * Só vale com o perfil de fato aberto: na pergunta "Quem está assistindo?"
+     * o último perfil é o ativo mas ninguém digitou o PIN, e recarimbar ali
+     * deixava uma conta nova resgatar o PIN de outra. Com o Kids ativo o PIN do
+     * adulto não é tocado.
+     */
+    recarimbarPerfilAtivo(): void {
+        const conta = impressaoDaConta();
+        if (!conta) return;
+        const data = getStorageData();
+        const ativo = data.profiles.find(p => p.id === data.activeProfileId);
+        if (!ativo?.pin || ativo.pinConta === conta) return;
+        ativo.pinConta = conta;
+        saveStorageData(data);
     }
 };

@@ -6,6 +6,8 @@
 import type { EpgProgram } from './epgService';
 import type { LiveStream } from '../types';
 import { scopedKey } from './profileScope';
+import { writeJson } from './safeStorage';
+import { variantBaseName } from './channelVariants';
 
 // ---- Jogos de hoje (item 12) ----
 
@@ -15,6 +17,8 @@ const MATCH_PATTERNS = [
     /\s+vs\.?\s+/i,
     /\bao vivo\b/i,
 ];
+
+const CONFRONTO = MATCH_PATTERNS.slice(0, 2);
 
 const SPORT_CATEGORY_HINTS = ['esporte', 'sport', 'futebol', 'football', 'dazn', 'premiere', 'espn', 'combate'];
 
@@ -34,21 +38,59 @@ export function looksLikeMatch(title: string): boolean {
     return MATCH_PATTERNS.some(pattern => pattern.test(title));
 }
 
-/** Eventos de HOJE (do início do dia local até o fim), ordenados por horário. */
+/** Madrugada que ainda conta como "hoje" na TV: o jogo da 0h30 é da rodada de hoje. */
+const FIM_DO_DIA_HORA = 5;
+
+const CODEC_SOLTO = /\s+(h\.?26[456]|hevc|avc)\s*$/i;
+
+/**
+ * Chave única do canal: tira o codec solto no fim ANTES da qualidade, senão
+ * "ESPN FHD H265" vira "espn fhd" e não casa com "ESPN FHD" ("espn").
+ */
+export function chaveDeCanal(nome: string): string {
+    return variantBaseName(nome.replace(CODEC_SOLTO, ''));
+}
+
+/** Um canal por chave, preferindo o que não é só a cópia em H265. Mantém a ordem. */
+export function umCanalPorChave<T extends { name: string }>(canais: T[]): T[] {
+    const porChave = new Map<string, T>();
+    for (const canal of canais) {
+        const chave = chaveDeCanal(canal.name);
+        const atual = porChave.get(chave);
+        if (!atual || (CODEC_SOLTO.test(atual.name) && !CODEC_SOLTO.test(canal.name))) porChave.set(chave, canal);
+    }
+    return Array.from(porChave.values());
+}
+
+/**
+ * Eventos de HOJE ordenados por horário: o que ainda não acabou e começa até as
+ * 5h do dia seguinte. O que começou ontem à noite e segue no ar entra (às 0h10
+ * o jogo das 23h30 ainda está passando). O mesmo jogo em canais de qualidade
+ * diferente (mesmo título e horário) aparece uma vez só.
+ */
 export function collectTodaysEvents(
     entries: Array<{ channel: LiveStream; programs: EpgProgram[] }>,
     nowMs: number
 ): SportsEvent[] {
-    const dayStart = new Date(nowMs);
-    dayStart.setHours(0, 0, 0, 0);
-    const dayEnd = dayStart.getTime() + 24 * 60 * 60 * 1000;
+    const hoje = new Date(nowMs);
+    const dayEnd = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() + 1, FIM_DO_DIA_HORA).getTime();
 
     const events: SportsEvent[] = [];
+    const vistos = new Set<string>();
     for (const entry of entries) {
         for (const program of entry.programs) {
-            if (program.start < dayStart.getTime() || program.start >= dayEnd) continue;
             if (program.end <= nowMs) continue; // já acabou
+            if (program.start >= dayEnd) continue;
             if (!looksLikeMatch(program.title)) continue;
+            // Só o confronto ("x"/"vs") identifica a partida entre canais. Título
+            // que casou só por "ao vivo" ("Brasileirão - Ao Vivo") pode ser
+            // jogo diferente em cada canal: junta apenas o mesmo canal em
+            // outra qualidade ou com o codec solto no fim do nome
+            const identificaPartida = CONFRONTO.some(p => p.test(program.title));
+            const dono = identificaPartida ? '' : chaveDeCanal(entry.channel.name);
+            const chave = `${program.title.trim().toLowerCase()}|${program.start}|${dono}`;
+            if (vistos.has(chave)) continue;
+            vistos.add(chave);
             events.push({ channel: entry.channel, program });
         }
     }
@@ -98,11 +140,8 @@ function readOrder(): number[] {
 }
 
 function writeOrder(order: number[]): void {
-    try {
-        localStorage.setItem(ORDER_KEY(), JSON.stringify(order));
-    } catch {
-        // quota
-    }
+    // Pelo safeStorage: com a quota cheia poda os caches antes de desistir
+    writeJson(ORDER_KEY(), order);
 }
 
 export const favoriteOrder = {
@@ -137,13 +176,5 @@ export const favoriteOrder = {
         [ids[index], ids[target]] = [ids[target], ids[index]];
         writeOrder(ids);
         return ids;
-    },
-
-    reset(): void {
-        try {
-            localStorage.removeItem(ORDER_KEY());
-        } catch {
-            // sem drama
-        }
     },
 };

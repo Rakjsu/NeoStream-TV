@@ -125,12 +125,6 @@ export const listsService = {
         gravar(ler().filter(lista => lista.id !== id));
     },
 
-    /** true se o item está na lista. */
-    has(id: string, itemId: string, tipo: SavedContentItem['type']): boolean {
-        const lista = this.get(id);
-        return !!lista?.itens.some(item => item.id === itemId && item.type === tipo);
-    },
-
     /**
      * Liga/desliga o item na lista; devolve true se ficou DENTRO.
      * Id colide entre filme e série, então tudo aqui é chaveado por id+tipo —
@@ -154,12 +148,5 @@ export const listsService = {
         lista.itens.push({ ...item, addedAt: Date.now() });
         gravar(listas);
         return true;
-    },
-
-    /** Em quantas listas nomeadas este item está (selo no card). */
-    countListsWith(itemId: string, tipo: SavedContentItem['type']): number {
-        return ler().filter(
-            lista => lista.itens.some(item => item.id === itemId && item.type === tipo)
-        ).length;
     },
 };

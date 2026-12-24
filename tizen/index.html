@@ -63,18 +63,19 @@
     // Textos da tela de boot por idioma: esta tela aparece ANTES do bundle,
     // então não dá pra usar o i18n do app — lê o mesmo localStorage.
     var __BOOT_I18N__ = {
-      pt: { loading: 'Carregando NeoStream', preparing: 'Preparando o app para a TV...', errTitle: 'Erro ao carregar NeoStream' },
-      en: { loading: 'Loading NeoStream', preparing: 'Preparing the app for TV...', errTitle: 'Failed to load NeoStream' },
-      es: { loading: 'Cargando NeoStream', preparing: 'Preparando la app para la TV...', errTitle: 'Error al cargar NeoStream' },
-      de: { loading: 'NeoStream wird geladen', preparing: 'App wird für den TV vorbereitet...', errTitle: 'NeoStream konnte nicht geladen werden' }
+      pt: { loading: 'Carregando NeoStream', preparing: 'Preparando o app para a TV...', errTitle: 'Erro ao carregar NeoStream', errNotOpened: 'O app nao terminou de abrir.', errNoBundle: 'Nao foi possivel carregar ' },
+      en: { loading: 'Loading NeoStream', preparing: 'Preparing the app for TV...', errTitle: 'Failed to load NeoStream', errNotOpened: 'The app did not finish opening.', errNoBundle: 'Could not load ' },
+      es: { loading: 'Cargando NeoStream', preparing: 'Preparando la app para la TV...', errTitle: 'Error al cargar NeoStream', errNotOpened: 'La app no terminó de abrirse.', errNoBundle: 'No se pudo cargar ' },
+      de: { loading: 'NeoStream wird geladen', preparing: 'App wird für den TV vorbereitet...', errTitle: 'NeoStream konnte nicht geladen werden', errNotOpened: 'Die App wurde nicht vollständig geöffnet.', errNoBundle: 'Nicht geladen: ' }
     };
-    window.__BOOT_TXT__ = __BOOT_I18N__.pt;
+    window.__BOOT_LANG__ = 'pt';
     try {
       var __cfg = JSON.parse(localStorage.getItem('neostream_settings') || '{}');
-      if (__cfg.language && __BOOT_I18N__[__cfg.language]) {
-        window.__BOOT_TXT__ = __BOOT_I18N__[__cfg.language];
+      if (Object.prototype.hasOwnProperty.call(__BOOT_I18N__, __cfg.language)) {
+        window.__BOOT_LANG__ = __cfg.language;
       }
     } catch (e) { /* sem settings: fica em pt */ }
+    window.__BOOT_TXT__ = __BOOT_I18N__[window.__BOOT_LANG__];
 
     window.__NEOSTREAM_BOOTED__ = false;
     window.__NEOSTREAM_BOOT_ERROR__ = function (message) {
@@ -133,10 +134,22 @@
     css.href = './assets/style.css?v=' + version;
     document.head.appendChild(css);
 
+    // Fora do portugues (que vai no bundle), a tabela do idioma salvo e um arquivo
+    // a parte. Pedida junto com o app, ela carrega em paralelo; com async = false
+    // os dois EXECUTAM nesta ordem, e o app ja nasce no idioma certo. Se ela
+    // falhar, o app abre assim mesmo e tenta de novo (src/i18n/carregarTabela.tizen.ts).
+    if (window.__BOOT_LANG__ !== 'pt') {
+      var textos = document.createElement('script');
+      textos.async = false;
+      textos.src = './assets/idioma-' + window.__BOOT_LANG__ + '.js?v=' + version;
+      document.body.appendChild(textos);
+    }
+
     // O bundle e um IIFE unico (vite.tizen.config.ts: format 'iife',
     // renderLegacyChunks desligado). Nao ha mais SystemJS pra importar:
     // e uma tag <script> comum, com onerror pra tela de erro do boot.
     var app = document.createElement('script');
+    app.async = false;
     app.src = './assets/index.js?v=' + version;
     app.onload = function () {
       // O primeiro commit do React nao tem hora pra acontecer: numa CPU de TV
@@ -156,12 +169,12 @@
           // que deixar um retangulo preto mudo. Se o app subir depois disso, o
           // __NEOSTREAM_PRONTO__ do main.tsx ainda tira a tela da frente.
           clearInterval(conferir);
-          window.__NEOSTREAM_BOOT_ERROR__('O app nao terminou de abrir.');
+          window.__NEOSTREAM_BOOT_ERROR__(window.__BOOT_TXT__.errNotOpened);
         }
       }, 100);
     };
     app.onerror = function () {
-      window.__NEOSTREAM_BOOT_ERROR__('Nao foi possivel carregar assets/index.js.');
+      window.__NEOSTREAM_BOOT_ERROR__(window.__BOOT_TXT__.errNoBundle + 'assets/index.js.');
     };
     document.body.appendChild(app);
   </script>

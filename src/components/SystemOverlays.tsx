@@ -6,8 +6,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { useTVNavigation } from '../hooks/useTVNavigation';
+import { useFocusZone } from '../contexts/FocusContext';
 import { useTranslation } from '../hooks/useTranslation';
-import { tt } from '../i18n';
+import type { TranslationKey, TranslationVars } from '../i18n';
 import {
     deviceReport,
     getErrorLog,
@@ -15,7 +16,7 @@ import {
     measureProviderLatency,
     type LoggedError,
 } from '../services/diagnostics';
-import { measureProviderSpeed, speedVerdict } from '../services/speedTest';
+import { measureProviderSpeed, descreverVelocidade } from '../services/speedTest';
 import { accountService } from '../services/accountService';
 import { backupSize, MAX_PAYLOAD_BYTES } from '../services/backupService';
 import './SystemOverlays.css';
@@ -30,12 +31,16 @@ function formatWhen(at: number): string {
 
 type DiagAction = 'latency' | 'speed' | 'clear' | 'close';
 
-const ACTION_LABELS: Record<DiagAction, () => string> = {
-    latency: () => tt('diag_action_latency'),
-    speed: () => tt('diag_action_speed'),
-    clear: () => tt('diag_action_clear'),
-    close: () => tt('diag_action_close'),
+const ACTION_LABELS: Record<DiagAction, TranslationKey> = {
+    latency: 'diag_action_latency',
+    speed: 'diag_action_speed',
+    clear: 'diag_action_clear',
+    close: 'diag_action_close',
 };
+
+// Leitura que ainda não existe, em andamento ou já pronta: guarda a CHAVE (não a
+// frase) para a tela acompanhar o idioma se ele mudar com o diagnóstico aberto.
+type Medida = { chave: TranslationKey } | { texto: string } | null;
 
 interface DiagnosticsOverlayProps {
     onClose: () => void;
@@ -48,8 +53,9 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
     const device = useMemo(() => deviceReport(), []);
     const account = useMemo(() => accountService.get(), []);
     const [errors, setErrors] = useState<LoggedError[]>(() => getErrorLog());
-    const [latency, setLatency] = useState('—');
-    const [speed, setSpeed] = useState('—');
+    const [latency, setLatency] = useState<Medida>(null);
+    const [speed, setSpeed] = useState<Medida>(null);
+    const medida = (m: Medida): string => (m === null ? '—' : 'chave' in m ? t(m.chave) : m.texto);
     const [busy, setBusy] = useState(false);
     const [actionIndex, setActionIndex] = useState(0);
     // Fechar a tela no meio do teste tem que SOLTAR a conexão: o provedor
@@ -57,6 +63,8 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
     const speedAbortRef = useRef<AbortController | null>(null);
     // A lista de erros passa de 6 linhas e não há mouse pra rolar
     const errorsRef = useRef<HTMLDivElement>(null);
+    // O aviso de lembrete por cima assume a zona 'overlay' e é o dono das teclas
+    const { focusZone } = useFocusZone();
 
     useEffect(() => {
         return () => speedAbortRef.current?.abort();
@@ -72,25 +80,23 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
 
     const runLatency = useCallback(async () => {
         setBusy(true);
-        setLatency(t('diag_measuring'));
+        setLatency({ chave: 'diag_measuring' });
         const result = await measureProviderLatency();
-        setLatency(result.ms != null ? `${result.ms} ms` : (result.error || t('diag_failed')));
+        setLatency(result.ms != null ? { texto: `${result.ms} ms` } : result.error ? { texto: result.error } : { chave: 'diag_failed' });
         setBusy(false);
-    }, [t]);
+    }, []);
 
     const runSpeed = useCallback(async () => {
         if (speedTestStreamId == null) return;
         setBusy(true);
-        setSpeed(t('diag_downloading'));
+        setSpeed({ chave: 'diag_downloading' });
         const controller = new AbortController();
         speedAbortRef.current = controller;
         const result = await measureProviderSpeed(speedTestStreamId, { signal: controller.signal });
         speedAbortRef.current = null;
-        setSpeed(result.mbps != null
-            ? `${result.mbps.toFixed(1)} Mbps — ${speedVerdict(result.mbps)}`
-            : (result.error || t('diag_failed')));
+        setSpeed({ texto: descreverVelocidade(result) });
         setBusy(false);
-    }, [speedTestStreamId, t]);
+    }, [speedTestStreamId]);
 
     const run = useCallback((action: DiagAction) => {
         if (busy) return;
@@ -101,6 +107,7 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
     }, [busy, runLatency, runSpeed, onClose]);
 
     useTVNavigation({
+        enabled: focusZone === 'content',
         onNavigate: (direction) => {
             if (direction === 'left') setActionIndex(prev => Math.max(0, prev - 1));
             else if (direction === 'right') setActionIndex(prev => Math.min(actions.length - 1, prev + 1));
@@ -121,6 +128,7 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
 
                 <div className="sysov-grid">
                     <div className="sysov-row"><span>{t('diag_version')}</span><b>{device.version} ({device.target})</b></div>
+                    {device.buildId && <div className="sysov-row"><span>{t('diag_build')}</span><b>{device.buildId}</b></div>}
                     <div className="sysov-row"><span>{t('diag_screen')}</span><b>{device.screen}</b></div>
                     <div className="sysov-row">
                         <span>{t('diag_mem_device')}</span>
@@ -139,8 +147,8 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
                         <span>{t('diag_stored')}</span>
                         <b>{device.storageUsedKb != null ? `${device.storageUsedKb} KB` : '—'}</b>
                     </div>
-                    <div className="sysov-row"><span>{t('diag_latency')}</span><b>{latency}</b></div>
-                    <div className="sysov-row"><span>{t('diag_speed')}</span><b>{speed}</b></div>
+                    <div className="sysov-row"><span>{t('diag_latency')}</span><b>{medida(latency)}</b></div>
+                    <div className="sysov-row"><span>{t('diag_speed')}</span><b>{medida(speed)}</b></div>
                     {account && (
                         <div className="sysov-row"><span>{t('diag_server')}</span><b>{account.serverUrl || '—'}</b></div>
                     )}
@@ -170,7 +178,7 @@ export function DiagnosticsOverlay({ onClose, speedTestStreamId }: DiagnosticsOv
                             className={`sysov-btn ${index === actionIndex ? 'tv-focused' : ''}`}
                             onClick={() => run(action)}
                         >
-                            {ACTION_LABELS[action]()}
+                            {t(ACTION_LABELS[action])}
                         </button>
                     ))}
                 </div>
@@ -193,11 +201,14 @@ function qrPath(qr: ReturnType<typeof qrcode>, count: number): string {
     return parts.join('');
 }
 
+/** Erro do QR: ou a chave da frase (traduzida no render) ou a mensagem crua da biblioteca. */
+type ErroDoQr = { chave: TranslationKey; vars?: TranslationVars } | { texto: string };
+
 interface QrResult {
     count: number;
     path: string;
     bytes: number;
-    error?: string;
+    error?: ErroDoQr;
 }
 
 interface QrBackupOverlayProps {
@@ -205,7 +216,9 @@ interface QrBackupOverlayProps {
 }
 
 export function QrBackupOverlay({ onClose }: QrBackupOverlayProps) {
-    useTVNavigation({ onEnter: onClose, onBack: onClose });
+    const { t } = useTranslation();
+    const { focusZone } = useFocusZone();
+    useTVNavigation({ onEnter: onClose, onBack: onClose, enabled: focusZone === 'content' });
 
     // useState com inicializador preguicoso em vez de useMemo: gerar o QR e
     // caro e roda UMA vez: o compilador do React nao consegue provar a
@@ -217,7 +230,7 @@ export function QrBackupOverlay({ onClose }: QrBackupOverlayProps) {
                 count: 0,
                 path: '',
                 bytes,
-                error: tt('qr_too_big', { bytes, max: MAX_PAYLOAD_BYTES }),
+                error: { chave: 'qr_too_big', vars: { bytes, max: MAX_PAYLOAD_BYTES } },
             };
         }
         try {
@@ -233,7 +246,7 @@ export function QrBackupOverlay({ onClose }: QrBackupOverlayProps) {
                 count: 0,
                 path: '',
                 bytes,
-                error: error instanceof Error ? error.message : tt('qr_gen_failed'),
+                error: error instanceof Error ? { texto: error.message } : { chave: 'qr_gen_failed' },
             };
         }
     });
@@ -243,10 +256,10 @@ export function QrBackupOverlay({ onClose }: QrBackupOverlayProps) {
     return (
         <div className="sysov-overlay">
             <div className="sysov-panel sysov-panel-qr">
-                <h2 className="sysov-title">{tt('qr_title')}</h2>
+                <h2 className="sysov-title">{t('qr_title')}</h2>
 
                 {result.error ? (
-                    <p className="sysov-empty">{result.error}</p>
+                    <p className="sysov-empty">{'chave' in result.error ? t(result.error.chave, result.error.vars) : result.error.texto}</p>
                 ) : (
                     <div className="sysov-qr-wrap">
                         <svg
@@ -258,14 +271,14 @@ export function QrBackupOverlay({ onClose }: QrBackupOverlayProps) {
                             <path d={result.path} fill="#000" />
                         </svg>
                         <p className="sysov-qr-caption">
-                            {tt('qr_caption_a')}
+                            {t('qr_caption_a')}
                             <br />
-                            {tt('qr_caption_b', { bytes: result.bytes })}<b>{tt('qr_caption_c')}</b>{tt('qr_caption_d')}
+                            {t('qr_caption_b', { bytes: result.bytes })}<b>{t('qr_caption_c')}</b>{t('qr_caption_d')}
                         </p>
                     </div>
                 )}
 
-                <div className="sysov-hint">{tt('qr_hint')}</div>
+                <div className="sysov-hint">{t('qr_hint')}</div>
             </div>
         </div>
     );

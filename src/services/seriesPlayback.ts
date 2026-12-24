@@ -3,7 +3,20 @@
 // Series, MyList, Favorites e Home (continuar assistindo).
 
 import { api } from './api';
+import { newEpisodes } from './catalogExtras';
+import type { SeriesInfo } from '../types';
 import { tt } from '../i18n';
+
+/**
+ * Abrir a ficha de uma série por Favoritos, Minha Lista ou busca é ver o
+ * episódio novo: o selo NOVOS EPS some também na Home e em Séries. Usa o
+ * last_modified da lista que o app já tem na memória; sem ela não inventa marca.
+ */
+export function marcarSerieVista(seriesId: string | number, lastModified?: string): void {
+    const modificada = lastModified || api.serieJaCarregada(seriesId)?.last_modified;
+    if (!modificada) return;
+    newEpisodes.markSeenAvancando(String(seriesId), modificada);
+}
 
 export interface QueueEpisode {
     id: string;
@@ -26,9 +39,11 @@ export async function buildEpisodeQueue(
     seriesName: string,
     poster?: string,
     season?: number,
-    episode?: number
+    episode?: number,
+    /** Resposta que a ficha já baixou: monta a fila na hora, sem rede (T44). */
+    infoPronto?: SeriesInfo | null
 ): Promise<EpisodeQueue | null> {
-    const info = await api.getSeriesInfo(Number(seriesId));
+    const info = infoPronto ?? await api.getSeriesInfo(Number(seriesId));
     const episodes: QueueEpisode[] = [];
     const seasonKeys = Object.keys(info?.episodes || {}).sort((a, b) => Number(a) - Number(b));
     for (const key of seasonKeys) {
@@ -58,8 +73,9 @@ export async function buildEpisodeQueue(
 // console — e a TV não tem console: a ficha fechava (Séries) ou ficava imóvel
 // (Home, Minha Lista, Favoritos, busca) sem uma palavra. Quem chama recebe a
 // fila OU a frase que tem de ir pra tela; não há terceiro caminho mudo.
+// Funções: a frase é montada na hora, no idioma de agora
 const AVISO_SERIE_SEM_EPISODIOS = () => tt('series_no_episodes');
-const AVISO_SERIE_FALHOU = () => tt('series_load_failed');
+export const AVISO_SERIE_FALHOU = () => tt('series_load_failed');
 /** Quanto tempo o aviso fica na tela — a três metros, uma frase inteira. */
 export const DURACAO_DO_AVISO_DE_SERIE_MS = 5000;
 
@@ -72,10 +88,11 @@ export async function montarFilaOuAviso(
     seriesName: string,
     poster?: string,
     season?: number,
-    episode?: number
+    episode?: number,
+    infoPronto?: SeriesInfo | null
 ): Promise<FilaOuAviso> {
     try {
-        const fila = await buildEpisodeQueue(seriesId, seriesName, poster, season, episode);
+        const fila = await buildEpisodeQueue(seriesId, seriesName, poster, season, episode, infoPronto);
         return fila ? { fila, aviso: null } : { fila: null, aviso: AVISO_SERIE_SEM_EPISODIOS() };
     } catch (err) {
         console.error('Erro ao montar a fila de episódios:', err);
@@ -103,4 +120,16 @@ export function hasNext(queue: EpisodeQueue): boolean {
 
 export function hasPrevious(queue: EpisodeQueue): boolean {
     return queue.index > 0;
+}
+
+/** O que a ficha entrega ao onPlay além de temporada e episódio (T44). */
+export interface ContextoDoPlay {
+    /** get_series_info que a ficha já tem; evita baixar tudo de novo no OK. */
+    info: SeriesInfo | null;
+    /**
+     * false quando a ficha fechou ou trocou de título, ou veio outro OK, desde
+     * o pedido. Quem faz `await` deve conferir antes de abrir o player: sem
+     * isso a resposta atrasada abria o player depois de a pessoa desistir.
+     */
+    vale: () => boolean;
 }

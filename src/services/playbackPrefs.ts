@@ -44,7 +44,12 @@ export const playbackPrefs = {
     get(): PlaybackPrefs {
         try {
             const raw = localStorage.getItem(KEY);
-            return raw ? { ...DEFAULTS, ...JSON.parse(raw) } : DEFAULTS;
+            if (!raw) return DEFAULTS;
+            const lido = { ...DEFAULTS, ...JSON.parse(raw) } as PlaybackPrefs;
+            // Perfil fora da lista (armazenamento corrompido, versão antiga)
+            // deixava buffers() sem valor e derrubava o player
+            if (!BUFFER_PROFILES.includes(lido.bufferProfile)) lido.bufferProfile = DEFAULTS.bufferProfile;
+            return lido;
         } catch {
             return DEFAULTS;
         }
@@ -54,7 +59,7 @@ export const playbackPrefs = {
         try {
             localStorage.setItem(KEY, JSON.stringify({ ...this.get(), ...patch }));
         } catch {
-            // quota — segue com o valor em memória desta sessão
+            // quota — a escolha não vale nem nesta sessão: get() relê o localStorage
         }
     },
 

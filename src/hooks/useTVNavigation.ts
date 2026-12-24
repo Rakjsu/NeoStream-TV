@@ -1,6 +1,7 @@
 // TV Navigation Hook - Handles D-pad navigation for Smart TVs
 
 import { useEffect, useCallback } from 'react';
+import { lerFocado } from '../services/guiaDeVoz';
 
 // Key codes for TV remotes
 const TV_KEYS = {
@@ -25,6 +26,13 @@ const TV_KEYS = {
     YELLOW: ['ColorF2Yellow', '405'],
     BLUE: ['ColorF3Blue', '406'],
 
+    // GUIA e INFO do controle Samsung. O código numérico NÃO está aqui de
+    // propósito: muda de modelo para modelo, então o App pergunta à TV, em
+    // tempo de execução, por tizen.tvinputdevice.getKey(nome).code e o guarda
+    // com `aprenderCodigoDaTecla`. O nome (event.key) é a segunda via.
+    GUIDE: ['Guide'],
+    INFO: ['Info'],
+
     // CH+/CH− (427/428 no Tizen, registradas em App.tsx como 'ChannelUp'/
     // 'ChannelDown') e PageUp/PageDown do teclado: paginam listas longas.
     // 'MediaChannelUp' fica pela convenção do player e da grade de filmes.
@@ -33,7 +41,15 @@ const TV_KEYS = {
 };
 
 type Direction = 'up' | 'down' | 'left' | 'right';
-type TVAction = 'enter' | 'back' | 'play' | 'pause' | 'stop' | 'red' | 'green' | 'yellow' | 'blue';
+type TVAction = 'enter' | 'back' | 'play' | 'pause' | 'stop' | 'red' | 'green' | 'yellow' | 'blue' | 'guide' | 'info';
+
+/** Guarda o código que a própria TV informou para GUIA/INFO (ver TV_KEYS). */
+export function aprenderCodigoDaTecla(tecla: 'Guide' | 'Info', codigo: unknown): void {
+    if (typeof codigo !== 'number' || !Number.isInteger(codigo) || codigo <= 0) return;
+    const lista = tecla === 'Guide' ? TV_KEYS.GUIDE : TV_KEYS.INFO;
+    const texto = String(codigo);
+    if (!lista.includes(texto)) lista.push(texto);
+}
 type TizenHardwareKeyEvent = Event & { keyName?: string };
 
 interface UseTVNavigationOptions {
@@ -68,12 +84,34 @@ interface UseTVNavigationOptions {
 // Backspace esta na lista do BACK).
 const ehNumero = (codigo: string) => /^\d+$/.test(codigo);
 
-const matchKey = (event: KeyboardEvent, codes: string[]): boolean => {
+const matchKey = (event: Pick<KeyboardEvent, 'key' | 'keyCode'>, codes: string[]): boolean => {
     const nome = event.key;
     if (nome && nome !== 'Unidentified' && codes.some(c => !ehNumero(c) && c === nome)) return true;
     const numero = String(event.keyCode);
     return event.keyCode > 0 && codes.some(c => ehNumero(c) && c === numero);
 };
+
+// Teclado nativo da TV (IME): "Concluído" manda keyCode 65376 e "Cancelar"
+// 65385 (documentação Samsung, Keyboard/IME), com event.key 'Unidentified'.
+// O app é quem tem de tirar o foco do campo; sem isto as setas ficavam mortas.
+const TECLA_CONCLUIDO = ['65376'];
+const TECLA_CANCELAR = ['65385'];
+
+/**
+ * Tecla que, DENTRO de um campo de texto, fecha o teclado: OK, Concluído,
+ * Cancelar e as de Voltar. Para os onKeyDown próprios dos campos (Login e
+ * chave TMDB), onde o hook está desligado ou não pode decidir sozinho.
+ */
+export function teclaFechaCampo(event: Pick<KeyboardEvent, 'key' | 'keyCode'>): boolean {
+    return event.key === 'Done' || event.key === 'Go' || event.key === 'Escape' ||
+        matchKey(event, ['Enter', '13', '29443', 'Select', '10009', '461', 'XF86Back', ...TECLA_CONCLUIDO, ...TECLA_CANCELAR]);
+}
+
+const TECLAS_QUE_MEXEM_O_FOCO = [
+    TV_KEYS.UP, TV_KEYS.DOWN, TV_KEYS.LEFT, TV_KEYS.RIGHT,
+    TV_KEYS.PAGE_UP, TV_KEYS.PAGE_DOWN, TV_KEYS.ENTER, TV_KEYS.BACK,
+    TV_KEYS.GUIDE, TV_KEYS.INFO,
+];
 
 /** Quanto tempo o elemento focado fica "apertado" depois do OK. */
 const PRESSIONADO_MS = 140;
@@ -99,11 +137,19 @@ function piscarFocado(): void {
     });
 }
 
+// A tecla que está sendo tratada é auto-repeat (OK segurado)? Lido de dentro de
+// onEnter por quem não pode agir em repetição (ex.: alternar uma permissão).
+let teclaEmRepeticao = false;
+export function teclaAtualRepete(): boolean {
+    return teclaEmRepeticao;
+}
+
 export function useTVNavigation(options: UseTVNavigationOptions = {}) {
     const { onNavigate, onAction, onBack, onEnter, onPage, enabled = true } = options;
 
     const handleKeyDown = useCallback((event: KeyboardEvent) => {
         if (!enabled) return;
+        teclaEmRepeticao = event.repeat === true;
 
                 // Ignore events if user is currently focused on an input/textarea
         // This allows the native TV keyboard (IME) to handle Backspace, Left, Right, etc.
@@ -111,7 +157,14 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
         if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
             // Dentro de input, espaço (32) é TEXTO — só Enter/OK de verdade
             // fecha o teclado (buscar "ESPN 2" precisa do espaço)
-            if (matchKey(event, ['Enter', '13', '29443', 'Select'])) {
+            if (matchKey(event, TECLA_CANCELAR)) {
+                // Cancelar do teclado: só fecha, não é pedido de Voltar da tela
+                event.preventDefault();
+                event.stopPropagation();
+                target.blur();
+                return;
+            }
+            if (matchKey(event, ['Enter', '13', '29443', 'Select', ...TECLA_CONCLUIDO])) {
                 event.preventDefault();
                 event.stopPropagation();
                 target.blur();
@@ -142,6 +195,10 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
             return;
         }
 
+        // Guia de Voz da TV: o foco é só uma classe CSS, então o leitor de
+        // tela precisa ser avisado de onde ele foi parar
+        if (TECLAS_QUE_MEXEM_O_FOCO.some(codes => matchKey(event, codes))) lerFocado();
+
         // Navigation
         if (matchKey(event, TV_KEYS.UP)) {
             if (onNavigate) { event.preventDefault(); onNavigate('up'); }
@@ -159,6 +216,14 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
             if (onPage) { event.preventDefault(); onPage('down'); }
         }
         // Actions
+        else if (event.repeat && (matchKey(event, TV_KEYS.ENTER) || matchKey(event, TV_KEYS.RED)
+            || matchKey(event, TV_KEYS.GREEN) || matchKey(event, TV_KEYS.YELLOW) || matchKey(event, TV_KEYS.BLUE)
+            || matchKey(event, TV_KEYS.GUIDE) || matchKey(event, TV_KEYS.INFO))) {
+            // Segurar OK ou uma tecla colorida repete o keydown: cada repetição
+            // valia como um novo toque e confirmava sozinha o "aperte de novo"
+            // de ações sem volta (🔴 remover playlist, restaurar ponto, Sair)
+            if (onEnter || onAction) event.preventDefault();
+        }
         else if (matchKey(event, TV_KEYS.ENTER)) {
             if (onEnter || onAction) {
                 event.preventDefault();
@@ -190,6 +255,12 @@ export function useTVNavigation(options: UseTVNavigationOptions = {}) {
             if (onAction) { event.preventDefault(); onAction('yellow'); }
         } else if (matchKey(event, TV_KEYS.BLUE)) {
             if (onAction) { event.preventDefault(); onAction('blue'); }
+        }
+        // GUIA e INFO (o repeat já foi engolido acima: segurar não abre e fecha)
+        else if (matchKey(event, TV_KEYS.GUIDE)) {
+            if (onAction) { event.preventDefault(); onAction('guide'); }
+        } else if (matchKey(event, TV_KEYS.INFO)) {
+            if (onAction) { event.preventDefault(); onAction('info'); }
         }
     }, [enabled, onNavigate, onAction, onBack, onEnter, onPage]);
 

@@ -40,6 +40,7 @@ function abrirPlayer() {
             src="http://provedor.invalid/filme.mp4"
             title="Filme"
             contentType="movie"
+            autoPlay
             onClose={() => {}}
         />
     );

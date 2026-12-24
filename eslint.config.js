@@ -17,7 +17,7 @@ export default defineConfig([
       reactHooks.configs.flat.recommended,
       reactRefresh.configs.vite,
       // API de navegador nova demais pra TV. O build já cuida da SINTAXE
-      // (build.target chrome69) e dos polyfills de LINGUAGEM (modernPolyfills
+      // (modernTargets chrome >= 69 no vite.tizen.config.ts) e dos polyfills de LINGUAGEM (modernPolyfills
       // do plugin-legacy); o que ninguém cobria era API de DOM/BOM, que
       // core-js não polifila. `structuredClone`, `Element.replaceChildren` e
       // `navigator.clipboard` compilam, passam no navegador e explodem na TV.
@@ -32,6 +32,24 @@ export default defineConfig([
       // O que o build do Tizen entrega polifilado. A lista é CONFERIDA contra o
       // bundle gerado em scripts/build-tizen.mjs — ver scripts/tizen-polyfills.mjs.
       polyfills: POLYFILLS_DO_BUILD,
+    },
+    rules: {
+      // Atributo de HTML que o Chromium 69 descarta calado (T038). O compat
+      // acima só olha API de JS e o scripts/check-tizen-css.mjs só lê .css:
+      // `loading="lazy"` (Chrome 77) compilava, passava no lint, funcionava no
+      // navegador e na TV baixava a imagem na hora — passou sete vezes. Casa
+      // na árvore sintática: comentário e texto que só CITAM o atributo não contam.
+      'no-restricted-syntax': ['error', ...[
+        "JSXAttribute[name.name='loading'] :matches(Literal[value='lazy'], TemplateElement[value.cooked='lazy'])",
+        "CallExpression[callee.property.name='setAttribute'][arguments.0.value='loading'][arguments.1.value='lazy']",
+        "AssignmentExpression[left.property.name='loading'][right.value='lazy']",
+        "Property[key.name='loading'][value.value='lazy']",
+      ].map(selector => ({
+        selector,
+        message: 'loading="lazy" chegou no Chrome 77 e a TV roda 69: lá o atributo é ignorado e a imagem '
+          + 'baixa na hora. Use <ImagemPreguicosa> / <PosterPreguicoso> (IntersectionObserver, Chrome 51), '
+          + 'ou só tire o atributo se a lista já monta apenas o que está na tela.',
+      }))],
     },
   },
   {

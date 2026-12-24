@@ -2,14 +2,14 @@
 //
 // 📺 A lista de canais do player só andava de um em um (T004).
 //
-// O overlay 📺 mostra 9 linhas de uma lista que numa conta Xtream comum tem
+// O overlay 📺 mostra 12 linhas de uma lista que numa conta Xtream comum tem
 // milhares de canais, e o único jeito de andar nela era ↓ uma vez por canal:
 // do canal 40 ao 900 eram 860 toques. As duas teclas que qualquer um tenta no
 // sofá — CH+/CH− para rolar de tela em tela e os dígitos para pular direto —
 // eram engolidas com a lista aberta (o listener de teclas extras só ouvia a
 // camada de controles), embora funcionassem com a lista fechada.
 //
-// Agora, com a lista aberta: CH± saltam uma página (9 linhas) e os dígitos
+// Agora, com a lista aberta: CH± saltam uma página (12 linhas) e os dígitos
 // levam o FOCO ao canal daquele número, sem trocar nada — quem confirma
 // continua sendo o OK. O número pendente morre com a lista (fechar não pode
 // trocar de canal "sozinho" 1,4 s depois) e com a seta ou o CH± (quem voltou a
@@ -110,7 +110,7 @@ function espiarDigito() {
 }
 
 describe('VideoPlayer — lista 📺: CH± saltam uma página', () => {
-    it('CH− desce 9 linhas e CH+ sobe 9, sem trocar de canal', () => {
+    it('CH− desce 12 linhas e CH+ sobe 12, sem trocar de canal', () => {
         render(<Pagina lista={canais(40)} />);
         abrirLista();
         expect(focado()).toBe('1');
@@ -118,11 +118,11 @@ describe('VideoPlayer — lista 📺: CH± saltam uma página', () => {
         expect(document.querySelector('.zap-overlay-hint')?.textContent).toContain('CH± Página');
 
         chMenos();
-        expect(focado()).toBe('10');
+        expect(focado()).toBe('13');
         chMenos();
-        expect(focado()).toBe('19');
+        expect(focado()).toBe('25');
         chMais();
-        expect(focado()).toBe('10');
+        expect(focado()).toBe('13');
 
         // Rolar a lista não é trocar de canal: nem na hora, nem depois
         passar(10_000);
@@ -147,7 +147,7 @@ describe('VideoPlayer — lista 📺: CH± saltam uma página', () => {
         abrirLista();
 
         tecla('PageDown', 34);
-        expect(focado()).toBe('10');
+        expect(focado()).toBe('13');
         tecla('PageUp', 33);
         expect(focado()).toBe('1');
     });
@@ -159,7 +159,7 @@ describe('VideoPlayer — lista 📺: CH± saltam uma página', () => {
 
         chMenos();
         ok();
-        expect(trocas).toEqual([lista[9].stream_id]);
+        expect(trocas).toEqual([lista[12].stream_id]);
         expect(listaAberta()).toBe(false);
     });
 });
@@ -220,20 +220,21 @@ describe('VideoPlayer — lista 📺: dígitos levam o foco ao canal', () => {
         const lista = canais(40);
         render(<Pagina lista={lista} />);
         abrirLista();
-        chMenos(); // foco no 10
+        chMenos(); // foco no 13
 
         digitar('999');
         passar(DIGITO_MS);
-        expect(focado()).toBe('10');
+        expect(focado()).toBe('13');
 
         // ...e o OK com número inexistente pendente não troca pra canal nenhum
         digitar('555');
         ok();
         expect(trocas).toEqual([]);
         expect(listaAberta()).toBe(true);
-        // O OK consumiu o número: ele some da tela na hora, não 1,4 s depois
-        expect(document.querySelector('.digit-osd')).toBeNull();
-        expect(focado()).toBe('10');
+        // O OK consumiu o número: ele some da tela na hora, não 1,4 s depois,
+        // e no lugar dele fica o aviso de que o canal não existe
+        expect(document.querySelector('.digit-osd')?.textContent).toBe('Canal 555 não está nesta lista');
+        expect(focado()).toBe('13');
     });
 
     it('fechar a lista com número pendente descarta o número e desarma a pausa', () => {
@@ -268,13 +269,13 @@ describe('VideoPlayer — lista 📺: dígitos levam o foco ao canal', () => {
     it('a seta pra CIMA também descarta o número, não só a de baixo', () => {
         render(<Pagina lista={canais(40)} />);
         abrirLista();
-        chMenos(); // foco no 10
+        chMenos(); // foco no 13
 
         digitar('30');
         cima();
         expect(document.querySelector('.digit-osd')).toBeNull();
         passar(10 * DIGITO_MS);
-        expect(focado()).toBe('9');
+        expect(focado()).toBe('12');
         expect(trocas).toEqual([]);
     });
 
@@ -289,7 +290,7 @@ describe('VideoPlayer — lista 📺: dígitos levam o foco ao canal', () => {
         expect(document.querySelector('.digit-osd')).toBeNull();
         expect(espera.desarmou(timer), 'o CH± não desarmou a pausa do dígito').toBe(true);
         passar(10 * DIGITO_MS);
-        expect(focado()).toBe('10');
+        expect(focado()).toBe('13');
         expect(trocas).toEqual([]);
     });
 

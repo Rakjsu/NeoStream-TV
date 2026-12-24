@@ -17,11 +17,11 @@
     background:
         radial-gradient(ellipse at 20% 20%, rgba(20, 184, 166, 0.15) 0%, transparent 50%),
         radial-gradient(ellipse at 80% 80%, rgba(8, 145, 178, 0.12) 0%, transparent 50%);
-    animation: backdropPulse 8s ease-in-out infinite;
+    animation: mylistBackdropPulse 8s ease-in-out infinite;
     pointer-events: none;
 }
 
-@keyframes backdropPulse {
+@keyframes mylistBackdropPulse {
 
     0%,
     100% {
@@ -42,13 +42,13 @@
     margin-bottom: 32px;
 }
 
-.header-title {
+.mylist-page .header-title {
     display: flex;
     align-items: center;
     gap: 18px;
 }
 
-.title-icon {
+.mylist-page .title-icon {
     width: 56px;
     height: 56px;
     display: flex;
@@ -69,13 +69,13 @@
     text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
 }
 
-.subtitle {
-    color: rgba(255, 255, 255, 0.6);
-    font-size: 14px;
+.mylist-page .subtitle {
+    color: var(--text-secondary);
+    font-size: 16px;
     margin-top: 4px;
 }
 
-.clear-btn {
+.mylist-page .clear-btn {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -84,24 +84,27 @@
     border: 1px solid rgba(239, 68, 68, 0.3);
     border-radius: 12px;
     color: #f87171;
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.25s ease;
 }
 
-.clear-btn:hover {
+.mylist-page .clear-btn:hover {
     background: rgba(239, 68, 68, 0.25);
     border-color: #ef4444;
     transform: translateY(-2px);
 }
 
 /* Tabs */
-.tabs-container {
+.mylist-page .tabs-container {
     position: relative;
     display: flex;
     gap: 12px;
-    margin-bottom: 28px;
+    /* Respiro para o anel de foco (4px + 2px de afastamento): o overflow
+       abaixo corta o que passa da aba. A margem negativa devolve o espaço. */
+    padding: 12px;
+    margin: -12px -12px 16px;
     /* A fileira cresce com as listas nomeadas e passa da largura da tela.
        Sem rolar, a aba focada saia de vista — e o scrollIntoView do TSX
        so funciona se houver por onde rolar. */
@@ -109,7 +112,7 @@
     scrollbar-width: none;
 }
 
-.tab {
+.mylist-page .tab {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -118,34 +121,31 @@
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 14px;
     color: rgba(255, 255, 255, 0.7);
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.25s ease;
 }
 
-.tab:hover {
+.mylist-page .tab:hover {
     background: rgba(20, 184, 166, 0.15);
     border-color: rgba(20, 184, 166, 0.3);
     color: white;
 }
 
-.tab.active {
+.mylist-page .tab.active {
     background: linear-gradient(135deg, rgba(20, 184, 166, 0.25), rgba(8, 145, 178, 0.2));
     border-color: rgba(20, 184, 166, 0.5);
     color: white;
     box-shadow: 0 4px 20px rgba(20, 184, 166, 0.2);
 }
 
-.tab.tv-focused {
-    outline: 3px solid rgba(20, 184, 166, 0.8);
+.mylist-page .tab.tv-focused {
+    outline: 4px solid rgba(var(--ns-accent-rgb), 0.9);
     outline-offset: 2px;
-    box-shadow: 0 0 30px rgba(20, 184, 166, 0.3);
+    box-shadow: 0 0 30px rgba(var(--ns-accent-rgb), 0.3);
 }
 
-/* Favorites.css tem um `.tab-count` GLOBAL de 12px: o segundo seletor dá à
-   Minha Lista especificidade pra não depender da ordem das folhas no bundle */
-.tab-count,
 .mylist-page .tab-count {
     padding: 4px 10px;
     background: rgba(255, 255, 255, 0.1);
@@ -153,14 +153,16 @@
     font-size: 16px;
 }
 
-.tab.active .tab-count {
+.mylist-page .tab.active .tab-count {
     background: rgba(20, 184, 166, 0.3);
 }
 
 /* Cards Grid */
 .mylist-page .cards-grid {
+    position: relative;
+    z-index: 10;
     display: grid;
-    grid-template-columns: repeat(6, 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 24px;
     padding-bottom: 80px;
 }
@@ -196,10 +198,10 @@
 }
 
 .mylist-page .card.tv-focused {
-    outline: 3px solid rgba(20, 184, 166, 0.8);
+    outline: 4px solid rgba(var(--ns-accent-rgb), 0.9);
     outline-offset: 2px;
     transform: scale(1.05);
-    box-shadow: 0 0 40px rgba(20, 184, 166, 0.3);
+    box-shadow: 0 0 40px rgba(var(--ns-accent-rgb), 0.3);
 }
 
 .mylist-page .card.removing {
@@ -275,8 +277,16 @@
     opacity: 1;
 }
 
-.mylist-page .remove-btn,
-.mylist-page .play-btn {
+/* Controle remoto não tem hover (T035): sem esta regra o 🗑️ e o ▶ ficavam
+   invisíveis a vida inteira na TV. O card em foco mostra os dois, cada um
+   com a cor da tecla que faz a mesma coisa (.card-overlay-tecla). */
+.mylist-page .card.tv-focused .card-overlay {
+    opacity: 1;
+}
+
+.mylist-page .card-overlay .remove-btn,
+.mylist-page .card-overlay .play-btn {
+    position: relative;
     width: 44px;
     height: 44px;
     display: flex;
@@ -291,7 +301,12 @@
     backdrop-filter: blur(8px);
 }
 
-.mylist-page .play-btn {
+.mylist-page .card-overlay .play-btn {
+    /* ContentDetailModal.css tem um `.play-btn` solto (flex: 1, min-width: 200px,
+       brilho animado) que esticava o círculo num oval do tamanho do card */
+    flex: none;
+    min-width: 0;
+    animation: none;
     width: 56px;
     height: 56px;
     background: linear-gradient(135deg, #14b8a6, #0891b2);
@@ -299,15 +314,24 @@
     box-shadow: 0 4px 20px rgba(20, 184, 166, 0.4);
 }
 
-.mylist-page .remove-btn:hover {
+.mylist-page .card-overlay .remove-btn:hover {
     background: rgba(239, 68, 68, 0.6);
     border-color: #ef4444;
     transform: scale(1.1);
 }
 
-.mylist-page .play-btn:hover {
+.mylist-page .card-overlay .play-btn:hover {
     transform: scale(1.15);
     box-shadow: 0 8px 30px rgba(20, 184, 166, 0.5);
+}
+
+/* A tecla colorida no canto do botão: 🔴 no 🗑️, 🟢 no ▶ */
+.mylist-page .card-overlay-tecla {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    font-size: 16px;
+    line-height: 1;
 }
 
 .mylist-page .card-info {
@@ -319,6 +343,7 @@
     font-weight: 600;
     color: white;
     margin: 0 0 6px;
+    padding: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -328,18 +353,21 @@
     display: flex;
     gap: 12px;
     font-size: 16px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
 }
 
 /* Empty State */
 .mylist-page .empty-state {
     position: relative;
+    z-index: 10;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     min-height: calc(70 * var(--ns-vh));
     text-align: center;
+    padding: 40px;
+    animation: fadeIn 0.5s ease;
 }
 
 .mylist-page .empty-icon-container {
@@ -366,12 +394,12 @@
     bottom: -20px;
     left: -20px;
     background: radial-gradient(circle, rgba(20, 184, 166, 0.3) 0%, transparent 70%);
-    animation: glowPulse 3s ease-in-out infinite;
+    animation: mylistGlowPulse 3s ease-in-out infinite;
     border-radius: 50%;
     z-index: -1;
 }
 
-@keyframes glowPulse {
+@keyframes mylistGlowPulse {
 
     0%,
     100% {
@@ -389,15 +417,15 @@
     font-size: 28px;
     font-weight: 700;
     color: white;
-    margin-bottom: 12px;
+    margin: 0 0 12px;
 }
 
 .mylist-page .empty-text {
     font-size: 16px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     max-width: 400px;
     line-height: 1.6;
-    margin-bottom: 28px;
+    margin: 0 0 28px;
 }
 
 .mylist-page .empty-text strong {
@@ -407,6 +435,8 @@
 .mylist-page .empty-suggestions {
     display: flex;
     gap: 16px;
+    flex-wrap: wrap;
+    justify-content: center;
 }
 
 .mylist-page .suggestion-btn {
@@ -418,7 +448,7 @@
     border: 1px solid rgba(20, 184, 166, 0.3);
     border-radius: 12px;
     color: #5eead4;
-    font-size: 14px;
+    font-size: 18px;
     font-weight: 600;
     cursor: pointer;
     transition: all 0.25s ease;
@@ -446,7 +476,11 @@
     display: flex;
     gap: 24px;
     padding: 12px 24px;
-    background: rgba(0, 0, 0, 0.7);
+    /* Acima do card focado (z-index 10 do .tv-focused global). Sem
+       backdrop-filter no Chromium 69, o fundo quase sólido é o que impede o
+       nome do card de vazar por trás da legenda. */
+    z-index: 20;
+    background: rgba(0, 0, 0, 0.92);
     backdrop-filter: blur(12px);
     border-radius: 30px;
     border: 1px solid rgba(255, 255, 255, 0.1);
@@ -454,21 +488,31 @@
 
 .mylist-hints span {
     font-size: 18px;
-    color: rgba(255, 255, 255, 0.6);
+    color: var(--text-secondary);
     font-weight: 500;
 }
 
 /* ---- Listas nomeadas (item 30) ----
    Espaçamento por `margin`: sem `gap` em flexbox, sem depender do fallback do
    Chromium 69. */
-.mylist-aviso {
-    margin: 0 48px 12px;
+.mylist-page .mylist-aviso {
+    /* Fora do fluxo: a página rola com o foco, e no topo o aviso ficava fora
+       da tela da 2ª fileira em diante (e ainda empurrava a grade). Fixo logo
+       acima da barra de dicas; sem backdrop-filter no Chromium 69, o fundo é
+       quase sólido. */
+    position: fixed;
+    bottom: 96px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100 * var(--ns-vw) - 96px);
+    z-index: 25;
     padding: 10px 16px;
-    background: rgba(var(--ns-accent-rgb), 0.14);
-    border: 1px solid rgba(var(--ns-accent-rgb), 0.35);
+    background: rgba(8, 40, 38, 0.96);
+    border: 1px solid rgba(var(--ns-accent-rgb), 0.5);
     border-radius: 10px;
     color: #fff;
-    font-size: 16px;
+    font-size: 18px;
 }
 
 .mylist-overlay {
@@ -503,8 +547,8 @@
 
 .mylist-overlay-dica {
     margin: 0 0 18px;
-    font-size: 15px;
-    color: #8b93b5;
+    font-size: 16px;
+    color: var(--text-secondary);
 }
 
 .mylist-sugestoes {
@@ -553,12 +597,12 @@
     border-color: var(--ns-accent);
 }
 
-.tabs-container::-webkit-scrollbar {
+.mylist-page .tabs-container::-webkit-scrollbar {
     height: 0;
 }
 
 /* A aba nao pode encolher: com muitas listas, o flex espremia todas ate o
    texto virar reticencias e nenhuma ficar legivel a tres metros. */
-.tabs-container .tab {
+.mylist-page .tabs-container .tab {
     flex: 0 0 auto;
 }

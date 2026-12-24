@@ -14,6 +14,8 @@
 //
 // Módulo PURO: sem DOM, sem rede, sem armazenamento.
 
+import { tt, type TranslationKey } from '../i18n';
+
 export interface Genero {
     id: string;
     rotulo: string;
@@ -150,8 +152,6 @@ export function generosDisponiveis(
     const presentes = new Set(mapaDeGeneros(categorias).values());
     return GENEROS.filter(genero => presentes.has(genero.id));
 }
-
-import { tt, type TranslationKey } from '../i18n';
 
 const ROTULO_KEY: Record<string, TranslationKey> = {
     acao: 'genre_action',
