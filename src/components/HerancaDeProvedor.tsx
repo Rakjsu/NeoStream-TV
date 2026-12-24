@@ -63,7 +63,7 @@ export function HerancaDeProvedor({ onDone, enabled = true, adiarAoVoltar = fals
             return;
         }
         if (!passouOPrimeiroSegundo) return;
-        // Sem espaço para guardar os ocultos do Kids no provedor, não responde: pergunta de novo
+        // Sem espaço para anotar a resposta, não responde: pergunta de novo
         if (!recusarHeranca()) {
             setAviso('Sem espaço na TV para guardar sua escolha. Tente de novo depois de limpar algo em Configurações.');
             return;

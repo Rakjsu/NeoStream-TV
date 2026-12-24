@@ -1,6 +1,6 @@
 // Revisão da integração dos provedores (item 18): o que a primeira versão deixava para trás.
 //  - dado de antes da separação servia a todas as playlists: a pergunta não pode dizer "nada seu";
-//  - o que o adulto bloqueou no Kids acompanha o provedor (endereço novo e usuário renovado);
+//  - o que o adulto bloqueou no Kids vale em toda lista (endereço novo e usuário renovado);
 //  - o "sim" que junta não repete nome de lista nem corta lista em silêncio;
 //  - qualidade e zoom lembrados por conteúdo não passam de um provedor para outro.
 
@@ -11,8 +11,7 @@ import { storage } from './storage';
 import { parentalService } from './parentalService';
 import { qualityByContent } from './playerPrefs';
 import { aspectPrefs } from './liveExtras';
-import { listaAtivaId, listaAtivaIdAntigo } from './kidsFilter';
-import { idAntigoDaLista } from './kidsTabela';
+import { listaAtivaId } from './kidsFilter';
 import { garantirDonoDosDados, origensDaHeranca, aceitarHerancaComResumo, aceitarHeranca, adiarHeranca, scopedKey } from './profileScope';
 
 const A = { url: 'http://painel-a.tv:8080', username: 'u', password: 'p' };
@@ -69,83 +68,55 @@ describe('dado de antes da separação, com duas playlists', () => {
     });
 });
 
-describe('o que o adulto bloqueou no Kids acompanha o provedor', () => {
-    const bloquear = () => parentalService.setKidsEscolha('k1', listaAtivaId(), 'barulhento', 'bloquear', listaAtivaIdAntigo() ?? undefined);
-    const escolhas = () => parentalService.getKidsEscolhas('k1', listaAtivaId(), listaAtivaIdAntigo() ?? undefined);
+describe('o que o adulto bloqueou no Kids vale em toda lista do perfil', () => {
+    const bloquear = () => parentalService.setKidsEscolha('k1', listaAtivaId(), 'barulhento', 'bloquear');
+    const escolhas = () => parentalService.getKidsEscolhas('k1', listaAtivaId());
 
-    it('endereço novo do provedor: "Trazer tudo" leva o bloqueio e a liberação', () => {
+    it('endereço novo do provedor: o bloqueio segue valendo, a liberação o adulto dá de novo, e "Trazer tudo" não muda isso', () => {
         entrar(A);
         garantirDonoDosDados();
         storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'abertos', 'liberar', listaAtivaIdAntigo() ?? undefined);
+        parentalService.setKidsEscolha('k1', listaAtivaId(), 'abertos', 'liberar');
         expect(bloquear()).toBe(true);
 
         entrar({ ...A, url: 'http://a2.tv' });
-        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: [] });
+        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: ['barulhento'] });
         expect(aceitarHeranca()).toBe(true);
-
-        expect(escolhas()).toEqual({ liberadas: ['abertos'], bloqueadas: ['barulhento'] });
+        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: ['barulhento'] });
     });
 
-    it('na junção o bloqueio vence: o que um lado bloqueou o outro não libera', () => {
+    it('a liberação explícita numa lista vale nela; a outra lista segue bloqueando', () => {
         entrar(A);
         garantirDonoDosDados();
         storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
         bloquear();
+        const idA = listaAtivaId();
         entrar({ ...A, url: 'http://a2.tv' });
-        parentalService.setKidsEscolha('k1', listaAtivaId(), 'barulhento', 'liberar', listaAtivaIdAntigo() ?? undefined);
+        expect(parentalService.setKidsEscolha('k1', listaAtivaId(), 'barulhento', 'liberar')).toBe(true);
         expect(aceitarHeranca()).toBe(true);
-        expect(escolhas().bloqueadas).toEqual(['barulhento']);
-        expect(escolhas().liberadas).toEqual([]);
+        expect(escolhas()).toEqual({ liberadas: ['barulhento'], bloqueadas: [] });
+        expect(parentalService.getKidsEscolhas('k1', idA).bloqueadas).toEqual(['barulhento']);
     });
 
-    it('o mesmo servidor com usuário renovado (e http -> https) continua bloqueado, sem pergunta', () => {
+    it('usuário renovado no mesmo servidor (e http -> https): o bloqueio continua, sem pergunta', () => {
         entrar(A);
         garantirDonoDosDados();
         bloquear();
-        const id = listaAtivaId();
 
         entrar({ ...A, username: 'novo' });
-        expect(listaAtivaId()).toBe(id);
         expect(escolhas().bloqueadas).toEqual(['barulhento']);
 
         entrar({ ...A, url: 'https://painel-a.tv:8080' });
-        expect(listaAtivaId()).toBe(id);
         expect(escolhas().bloqueadas).toEqual(['barulhento']);
     });
 
-    it('quem já tinha escolhido pela chave antiga continua vendo a escolha, e a gravação nova parte dela', () => {
-        entrar(A);
-        const antiga = idAntigoDaLista(A.url, A.username);
-        localStorage.setItem('neostream_kids_categorias', JSON.stringify({
-            k1: { [antiga]: { liberadas: ['abertos'], bloqueadas: ['barulhento'] } },
-        }));
-        expect(escolhas()).toEqual({ liberadas: ['abertos'], bloqueadas: ['barulhento'] });
-
-        expect(parentalService.setKidsEscolha('k1', listaAtivaId(), 'outro', 'liberar', listaAtivaIdAntigo() ?? undefined)).toBe(true);
-        expect(escolhas()).toEqual({ liberadas: ['abertos', 'outro'], bloqueadas: ['barulhento'] });
-    });
-
-    it('o boot copia a chave antiga enquanto a playlist existe, e a escolha sobrevive a Sair', () => {
-        entrar(A);
-        localStorage.setItem('neostream_kids_categorias', JSON.stringify({
-            k1: { [idAntigoDaLista(A.url, A.username)]: { liberadas: [], bloqueadas: ['barulhento'] } },
-        }));
-        garantirDonoDosDados();
-        playlistService.clearAll();
-        storage.clearCredentials();
-        entrar({ ...A, url: 'http://a2.tv' }); // nada de playlist antiga para consultar
-        expect(aceitarHerancaComResumo().ok).toBe(false); // sem dado de lista para trazer: não há origem
-        const tabela = JSON.parse(localStorage.getItem('neostream_kids_categorias') as string);
-        expect(Object.keys(tabela.k1).some(k => k.startsWith('prov-'))).toBe(true);
-    });
-
-    it('outro provedor de verdade não herda o bloqueio do primeiro (nem o libera)', () => {
+    it('outro provedor de verdade também herda o bloqueio do primeiro, mas não a liberação', () => {
         entrar(A);
         garantirDonoDosDados();
+        parentalService.setKidsEscolha('k1', listaAtivaId(), 'abertos', 'liberar');
         bloquear();
         entrar(B);
-        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: [] });
+        expect(escolhas()).toEqual({ liberadas: [], bloqueadas: ['barulhento'] });
     });
 });
 

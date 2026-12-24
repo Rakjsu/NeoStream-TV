@@ -72,7 +72,7 @@ describe('chave da categoria', () => {
 });
 
 describe('a escolha do adulto sobrevive a Sair e entrar na mesma conta', () => {
-    it('o id da playlist muda, a chave da lista não; o usuário renovado no mesmo painel mantém a escolha', () => {
+    it('o id da playlist muda, a chave da lista não; outra conta tem outra chave', () => {
         const conta = { url: 'http://prov.exemplo:8080', username: 'ana', password: 'x' };
         playlistService.registerFromLogin(conta);
         const antes = listaAtivaId();
@@ -85,17 +85,8 @@ describe('a escolha do adulto sobrevive a Sair e entrar na mesma conta', () => {
         expect(kidsFilter.getEscolhas().bloqueadas.has('desenhos')).toBe(true);
         expect(antes).not.toContain('ana');
 
-        // Usuário renovado no MESMO painel: a escolha do adulto segue o provedor, como os
-        // favoritos. Com a chave por usuário, o que ele bloqueou voltava a aparecer para a
-        // criança sem aviso (e a herança de "Trazer tudo" não alcançava isso).
         playlistService.clearAll();
         playlistService.registerFromLogin({ ...conta, username: 'bia' });
-        expect(listaAtivaId()).toBe(antes);
-        expect(kidsFilter.getEscolhas().bloqueadas.has('desenhos')).toBe(true);
-
-        // Outro provedor de verdade tem a sua própria escolha
-        playlistService.clearAll();
-        playlistService.registerFromLogin({ ...conta, url: 'http://outro.exemplo:8080' });
         expect(listaAtivaId()).not.toBe(antes);
     });
 });

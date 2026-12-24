@@ -1,15 +1,14 @@
 // Segunda revisão dos provedores: o Kids que não perde o que os pais ocultaram (endereço novo
-// e resposta da pergunta), a origem que também era do legado traz só os bloqueios, contas do
-// mesmo servidor sem liberação emprestada, mostrar de volta o último oculto, as marcas do
-// legado com a memória cheia e o reset dos perfis.
+// e resposta da pergunta), o bloqueio do Kids que vale em todas as listas e a liberação que não,
+// mostrar de volta o último oculto, as marcas do legado com a memória cheia e o reset dos perfis.
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { installFakeStorage } from '../testing/fakeStorage';
 import { playlistService } from './playlistService';
 import { storage } from './storage';
 import { hiddenChannels, hiddenCategories } from './liveExtras';
-import { listaAtivaId, listaAtivaIdAntigo } from './kidsFilter';
-import { idAntigoDaLista, lerTabelaKids, type EscolhasKids } from './kidsTabela';
+import { listaAtivaId } from './kidsFilter';
+import { parentalService, type EscolhasKids } from './parentalService';
 import {
     garantirDonoDosDados, aceitarHeranca, recusarHeranca, origensDaHeranca, ativoEraDoLegado,
     legadoTemDadoCompartilhado, scopedKey,
@@ -49,13 +48,7 @@ function comKids() {
     }));
 }
 
-function tabela(escolhas: Record<string, EscolhasKids>) {
-    localStorage.setItem('neostream_kids_categorias', JSON.stringify({ k1: escolhas }));
-}
-const escolhasAtivas = (): EscolhasKids => {
-    const porLista = lerTabelaKids().k1 ?? {};
-    return porLista[listaAtivaId()] ?? (listaAtivaIdAntigo() ? porLista[listaAtivaIdAntigo() as string] : undefined) ?? { liberadas: [], bloqueadas: [] };
-};
+const escolhasAtivas = (): EscolhasKids => parentalService.getKidsEscolhas('k1', listaAtivaId());
 const marcaDe = (trecho: string) => origensDaHeranca().find(o => o.nome.includes(trecho))!.marca;
 
 beforeEach(() => {
@@ -114,39 +107,31 @@ describe('responder a pergunta não devolve ao Kids o que os pais ocultaram', ()
     });
 });
 
-describe('origem que também era do legado traz só os bloqueios', () => {
-    it('do B para o A: a liberação que só o B tinha não vai para o A, o bloqueio sim', () => {
-        tabela({
-            [idAntigoDaLista(B.url, B.username)]: { liberadas: ['filmes'], bloqueadas: ['kids barulhento'] },
-        });
+describe('o Kids por lista, com a pergunta da herança no meio', () => {
+    it('do B para o A (legado): a liberação que só o B tinha não vai para o A, o bloqueio dele vale no A', () => {
         tvAntiga([{ id: 'a', ...A }, { id: 'b', ...B }], 'a');
         localStorage.setItem('neostream_favorites', FAV);
         garantirDonoDosDados();
         playlistService.setActive('b');
         storage.addFavorite({ id: '7', type: 'channel', title: 'Canal B' });
+        parentalService.setKidsEscolha('k1', listaAtivaId(), 'filmes', 'liberar');
+        parentalService.setKidsEscolha('k1', listaAtivaId(), 'kids barulhento', 'bloquear');
         playlistService.setActive('a');
         expect(ativoEraDoLegado()).toBe(true);
+        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
         expect(aceitarHeranca(marcaDe('painel-b'))).toBe(true);
         expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
     });
 
-    it('endereço novo de verdade (fora da lista de antes) continua trazendo tudo', () => {
-        tabela({ [idAntigoDaLista(A.url, A.username)]: { liberadas: ['filmes'], bloqueadas: [] } });
+    it('endereço novo de verdade: o bloqueio segue valendo, a liberação o adulto dá de novo', () => {
         entrar(A);
         garantirDonoDosDados();
         storage.addFavorite({ id: '120', type: 'channel', title: 'Globo' });
+        parentalService.setKidsEscolha('k1', listaAtivaId(), 'filmes', 'liberar');
+        parentalService.setKidsEscolha('k1', listaAtivaId(), 'kids barulhento', 'bloquear');
         entrar({ ...A, url: 'http://novo-a.tv:8080' });
+        expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
         expect(aceitarHeranca()).toBe(true);
-        expect(escolhasAtivas().liberadas).toEqual(['filmes']);
-    });
-});
-
-describe('duas contas no mesmo servidor', () => {
-    it('a categoria que só a outra conta liberou não aparece na conta em uso, o bloqueio dela vale', () => {
-        const u2 = { ...A, username: 'u2' };
-        tabela({ [idAntigoDaLista(u2.url, u2.username)]: { liberadas: ['filmes'], bloqueadas: ['kids barulhento'] } });
-        tvAntiga([{ id: 'a', ...A }, { id: 'a2', ...u2 }], 'a');
-        garantirDonoDosDados();
         expect(escolhasAtivas()).toEqual({ liberadas: [], bloqueadas: ['kids barulhento'] });
     });
 });
@@ -204,14 +189,27 @@ describe('apagar favoritos e progresso de TODOS os perfis', () => {
         expect(legadoTemDadoCompartilhado()).toBe(false);
     });
 
-    it('sobrando ocultos, a marca fica para protegê-los mas a pergunta não fala de favoritos', () => {
+    it('sobrando ocultos, a marca fica mas a pergunta não fala de favoritos; o oculto do Kids segue', () => {
+        comKids();
+        tresAntigas();
+        // O do Kids não é dado de provedor: quem mantém a marca é o do adulto
+        localStorage.setItem(scopedKey('neostream_hidden_channels'), JSON.stringify([11]));
+        localStorage.setItem('neostream_hidden_channels', JSON.stringify([10]));
+        resetGroup('perfis');
+        playlistService.setActive('c');
+        expect(ativoEraDoLegado()).toBe(true);
+        expect(legadoTemDadoCompartilhado()).toBe(false);
+        expect([...hiddenChannels.get()]).toEqual([11]);
+        expect(localStorage.getItem('neostream_hidden_channels')).toBe('[10]');
+    });
+
+    it('só com ocultos do Kids, a marca do legado some: nada de provedor para proteger', () => {
         comKids();
         tresAntigas();
         localStorage.setItem(scopedKey('neostream_hidden_channels'), JSON.stringify([10]));
         resetGroup('perfis');
         playlistService.setActive('c');
-        expect(ativoEraDoLegado()).toBe(true);
-        expect(legadoTemDadoCompartilhado()).toBe(false);
+        expect(localStorage.getItem('neostream_heranca_legado')).toBeNull();
         expect([...hiddenChannels.get()]).toEqual([10]);
     });
 });

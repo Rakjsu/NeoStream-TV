@@ -10,9 +10,7 @@
 import { profileService } from './profileService';
 import { parentalService } from './parentalService';
 import { playlistService } from './playlistService';
-import { storage } from './storage';
-import { marcaDoProvedorAtivo, bloqueiosKidsDaReserva } from './profileScope';
-import { idAntigoDaLista, idDoProvedor, type EscolhasKids } from './kidsTabela';
+import { normalizarUrlDoServidor } from './api';
 import type { Category } from '../types';
 
 /** Minúsculas, sem acento, pontuação e '_' viram espaço: "XXX_HD" → "xxx hd". */
@@ -129,48 +127,27 @@ export function estaLiberada(estado: EstadoDaCategoria): boolean {
 }
 
 /**
- * Chave de ANTES da lista ativa (URL + usuário): só para ler o que o adulto já
- * tinha escolhido, até a escolha ser regravada na chave do provedor.
- */
-export function listaAtivaIdAntigo(): string | null {
-    // A credencial em uso é quem diz o provedor (listaAtivaId também parte dela). Com a memória
-    // cheia no login a playlist nova não entra na lista, que ainda aponta a anterior: ler a
-    // chave dela devolveria ao outro provedor a liberação do primeiro.
-    const cred = storage.getCredentials();
-    if (cred?.url) return idAntigoDaLista(cred.url, cred.username ?? '');
-    const id = playlistService.getActiveId();
-    const entrada = id ? playlistService.list().find(p => p.id === id) : undefined;
-    return entrada ? idAntigoDaLista(entrada.url, entrada.username) : null;
-}
-
-/**
- * Lista ativa: a escolha do adulto vale por PROVEDOR (o servidor, sem protocolo
- * nem usuário), como os favoritos. Não pelo id da playlist, que renasce a cada
- * Sair; e não pelo usuário, que renova no mesmo painel: o que o adulto bloqueou
- * voltaria a aparecer no Kids sem aviso.
+ * Lista (playlist) ativa: a escolha do adulto vale por lista. A chave sai da URL
+ * e do usuário (sem a senha, e sem gravar o usuário em claro), não do id da
+ * playlist: quem sai da conta e entra de novo ganha id novo, e o que o adulto
+ * bloqueou voltaria a aparecer no Kids sem aviso.
  */
 export function listaAtivaId(): string {
-    const marca = marcaDoProvedorAtivo();
-    if (marca) return idDoProvedor(marca);
     const id = playlistService.getActiveId();
-    return listaAtivaIdAntigo() ?? (id || 'default');
+    const entrada = id ? playlistService.list().find(p => p.id === id) : undefined;
+    if (!entrada) return id || 'default';
+    let url = entrada.url;
+    try { url = normalizarUrlDoServidor(entrada.url); } catch { /* fica a URL como veio */ }
+    const texto = `${url}|${entrada.username}`;
+    let h = 5381;
+    for (let i = 0; i < texto.length; i++) h = ((h * 33) ^ texto.charCodeAt(i)) >>> 0;
+    return `lista-${h.toString(36)}`;
 }
 
-/**
- * O que o adulto escolheu para o perfil Kids na lista ativa. Enquanto o provedor não respondeu a
- * pergunta da herança e ainda não tem escolha sua, somam-se os BLOQUEIOS da origem (nunca as
- * liberações): o endereço novo não mostra à criança a categoria que o adulto bloqueou.
- */
-export function escolhasDoKids(perfilId: string): EscolhasKids {
-    const guardadas = parentalService.getKidsEscolhas(perfilId, listaAtivaId(), listaAtivaIdAntigo() ?? undefined);
-    const extras = bloqueiosKidsDaReserva(perfilId);
-    if (extras.length === 0) return guardadas;
-    const bloqueadas = Array.from(new Set([...guardadas.bloqueadas, ...extras]));
-    return { liberadas: guardadas.liberadas.filter(c => !bloqueadas.includes(c)), bloqueadas };
-}
-
-function escolhasDoPerfil(perfilId: string | undefined): EscolhasAtivas {
-    const guardadas = perfilId ? escolhasDoKids(perfilId) : { liberadas: [], bloqueadas: [] };
+function escolhasDoPerfil(perfilId: string | undefined, listaId: string): EscolhasAtivas {
+    const guardadas = perfilId
+        ? parentalService.getKidsEscolhas(perfilId, listaId)
+        : { liberadas: [], bloqueadas: [] };
     return { liberadas: new Set(guardadas.liberadas), bloqueadas: new Set(guardadas.bloqueadas) };
 }
 
@@ -186,7 +163,7 @@ export const kidsFilter = {
 
     /** O que o adulto escolheu para o perfil ativo nesta lista. */
     getEscolhas(): EscolhasAtivas {
-        return escolhasDoPerfil(profileService.getActiveProfile()?.id);
+        return escolhasDoPerfil(profileService.getActiveProfile()?.id, listaAtivaId());
     },
 
     /**
@@ -198,7 +175,7 @@ export const kidsFilter = {
         const perfil = profileService.getActiveProfile();
         if (!perfil?.isKids) return '';
         const listaId = listaAtivaId();
-        return `${perfil.id}|${listaId}|${JSON.stringify(escolhasDoKids(perfil.id))}`;
+        return `${perfil.id}|${listaId}|${JSON.stringify(parentalService.getKidsEscolhas(perfil.id, listaId))}`;
     },
 
     /** Ids das categorias ADULTAS (sempre calculável; só APLICAR quando kids). */

@@ -106,6 +106,36 @@ describe('KidsCategoriasEditor (revisão)', () => {
         expect(rotulos()).toEqual(['✅ Liberada (infantil)', '⛔ Bloqueada']);
     });
 
+    it('categoria bloqueada por OUTRA lista: o OK libera nesta (mesmo sendo liberada de fábrica) e o seguinte bloqueia', async () => {
+        localStorage.setItem('neostream_kids_categorias', JSON.stringify({
+            k1: { 'lista-0': { liberadas: [], bloqueadas: ['infantil', 'esportes'] } },
+        }));
+        mock([cat('1', 'INFANTIL'), cat('2', 'ESPORTES')]);
+        const { container } = render(<KidsCategoriasEditor onClose={() => undefined} />);
+        await assentar();
+        const rotulos = () => linhas(container).map(l => l.querySelector('.kids-cats-estado')?.textContent);
+        // ordem: ESPORTES (bloqueada de fábrica), INFANTIL (liberada de fábrica)
+        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada por você']);
+        const nesta = () => parentalService.getKidsEscolhas('k1', 'lista-1');
+        // fábrica bloqueada + outra lista bloqueia: liberar escreve, bloquear de novo apaga a escolha
+        tecla('Enter');
+        expect(rotulos()).toEqual(['✅ Liberada por você', '⛔ Bloqueada por você']);
+        expect(nesta().liberadas).toEqual(['esportes']);
+        tecla('Enter');
+        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada por você']);
+        expect(nesta().liberadas).toEqual([]);
+        // fábrica liberada + outra lista bloqueia: liberar TEM de escrever, senão o botão não responde
+        tecla('ArrowDown');
+        tecla('Enter');
+        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '✅ Liberada por você']);
+        expect(nesta().liberadas).toEqual(['infantil']);
+        tecla('Enter');
+        expect(rotulos()).toEqual(['⛔ Bloqueada por você', '⛔ Bloqueada por você']);
+        expect(nesta().liberadas).toEqual([]);
+        // a outra lista continua como estava
+        expect(parentalService.getKidsEscolhas('k1', 'lista-0').bloqueadas).toEqual(['infantil', 'esportes']);
+    });
+
     it('um dos três pedidos falhando avisa qual faltou; lista vazia por falha não diz que a lista não tem categorias', async () => {
         vi.spyOn(api, 'getLiveCategories').mockResolvedValue([cat('1', 'ESPORTES')]);
         vi.spyOn(api, 'getVodCategories').mockRejectedValue(new Error('x'));
